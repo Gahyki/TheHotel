@@ -1,0 +1,166 @@
+import type { HotelDeps } from '../core/deps.ts';
+import { HotelError } from '../core/errors.ts';
+import type { LocalizedText, TierKind } from '../core/types.ts';
+import type { HotelQueryable } from '../db/client.ts';
+import type { PhotoView, PlaceView, RatingSummary, TierView } from './types.ts';
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Ids are uuids; anything else matches no row (and would be a cast error in Postgres). */
+export function isUuid(value: unknown): value is string {
+  return typeof value === 'string' && UUID.test(value);
+}
+
+export function tierView(tier: {
+  id: string;
+  kind: TierKind;
+  rank: number;
+  code: string;
+  name: LocalizedText;
+}): TierView {
+  return { id: tier.id, kind: tier.kind, rank: tier.rank, code: tier.code, name: tier.name };
+}
+
+export function photoView(photo: {
+  src: string;
+  width: number;
+  height: number;
+  alt: LocalizedText;
+}): PhotoView {
+  return { src: photo.src, width: photo.width, height: photo.height, alt: photo.alt };
+}
+
+export interface Places {
+  region(code: string): PlaceView & { sortOrder: number };
+  area(regionCode: string, code: string): PlaceView & { sortOrder: number };
+}
+
+/** Every region and area (small tables), for names and sort orders. */
+export async function loadPlaces(db: HotelQueryable): Promise<Places> {
+  const [regions, areas] = await Promise.all([
+    db.orm.public.Region.all(),
+    db.orm.public.Area.all(),
+  ]);
+  const regionByCode = new Map(regions.map((region) => [region.code, region]));
+  const areaByKey = new Map(areas.map((area) => [`${area.regionCode}/${area.code}`, area]));
+  const found = <T extends { code: string; name: LocalizedText; sortOrder: number }>(
+    row: T | undefined,
+    what: string,
+  ) => {
+    if (!row) throw new Error(`missing ${what}`);
+    return { code: row.code, name: row.name, sortOrder: row.sortOrder };
+  };
+  return {
+    region: (code) => found(regionByCode.get(code), `region ${code}`),
+    area: (regionCode, code) => found(areaByKey.get(`${regionCode}/${code}`), `area ${code}`),
+  };
+}
+
+export function placeView(place: PlaceView): PlaceView {
+  return { code: place.code, name: place.name };
+}
+
+export function compareText(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/** Region sort order, then area sort order, then slug. */
+export function byPlaceThenSlug<T extends { region: string; area: string; slug: string }>(
+  places: Places,
+): (a: T, b: T) => number {
+  return (a, b) =>
+    places.region(a.region).sortOrder - places.region(b.region).sortOrder ||
+    places.area(a.region, a.area).sortOrder - places.area(b.region, b.area).sortOrder ||
+    compareText(a.slug, b.slug);
+}
+
+export interface ReviewStats {
+  count: number;
+  sum: number;
+  samples: number;
+}
+
+/** Mean of every counted review, one decimal; null without reviews. */
+export function ratingSummary(stats: ReviewStats | undefined): RatingSummary | null {
+  if (!stats || stats.count === 0) return null;
+  return {
+    average: Math.round((stats.sum * 10) / stats.count) / 10,
+    count: stats.count,
+    includesSamples: stats.samples > 0,
+  };
+}
+
+export function combineStats(all: Iterable<ReviewStats | undefined>): ReviewStats {
+  const total = { count: 0, sum: 0, samples: 0 };
+  for (const stats of all) {
+    if (!stats) continue;
+    total.count += stats.count;
+    total.sum += stats.sum;
+    total.samples += stats.samples;
+  }
+  return total;
+}
+
+/** Review count, rating sum and sample count per property, from stored reviews. */
+export async function loadReviewStats(
+  db: HotelQueryable,
+  propertyIds: readonly string[],
+): Promise<Map<string, ReviewStats>> {
+  const stats = new Map<string, ReviewStats>();
+  if (propertyIds.length === 0) return stats;
+  const ids = [...propertyIds];
+  const [totals, samples] = await Promise.all([
+    db.orm.public.Review.where((review) => review.propertyId.in(ids))
+      .groupBy('propertyId')
+      .aggregate((aggregate) => ({ count: aggregate.count(), sum: aggregate.sum('rating') })),
+    db.orm.public.Review.where((review) => review.propertyId.in(ids))
+      .where({ source: 'sample' })
+      .groupBy('propertyId')
+      .aggregate((aggregate) => ({ count: aggregate.count() })),
+  ]);
+  const sampleCount = new Map(samples.map((row) => [row.propertyId, row.count]));
+  for (const row of totals) {
+    stats.set(row.propertyId, {
+      count: row.count,
+      sum: row.sum ?? 0,
+      samples: sampleCount.get(row.propertyId) ?? 0,
+    });
+  }
+  return stats;
+}
+
+/** The cover of each property: its own photo (no room type) with the lowest sortOrder. */
+export async function loadCoverPhotos(
+  db: HotelQueryable,
+  propertyIds: readonly string[],
+): Promise<Map<string, PhotoView>> {
+  const covers = new Map<string, PhotoView>();
+  if (propertyIds.length === 0) return covers;
+  const ids = [...propertyIds];
+  const photos = await db.orm.public.Photo.where((photo) => photo.propertyId.in(ids))
+    .where({ roomTypeId: null })
+    .orderBy([(photo) => photo.sortOrder.asc(), (photo) => photo.id.asc()])
+    .all();
+  for (const photo of photos) {
+    if (!covers.has(photo.propertyId)) covers.set(photo.propertyId, photoView(photo));
+  }
+  return covers;
+}
+
+/** PROPERTY_NOT_FOUND unless an active property has this slug or id. */
+export async function findActiveProperty(
+  deps: Pick<HotelDeps, 'db'>,
+  key: { slug: string } | { id: string },
+) {
+  const orm = deps.db.orm.public;
+  const property =
+    'slug' in key
+      ? typeof key.slug === 'string'
+        ? await orm.Property.where({ slug: key.slug, active: true }).first()
+        : null
+      : isUuid(key.id)
+        ? await orm.Property.where({ id: key.id, active: true }).first()
+        : null;
+  if (!property) throw new HotelError('PROPERTY_NOT_FOUND', 'Property not found', { ...key });
+  return property;
+}
