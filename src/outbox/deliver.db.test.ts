@@ -369,32 +369,58 @@ describeDb('deliverPendingMessages', (database) => {
   it('lets a worker whose claim was taken over write nothing (compare-and-set)', async () => {
     const { db } = database();
     const row = await message(db);
-    let release!: () => void;
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    let calls = 0;
+    const gates: Array<() => void> = [];
+    const outcomes = [new Error('timed out'), null];
     const slow: MailTransport = {
       async send() {
-        calls += 1;
-        if (calls === 1) {
-          await gate;
-          throw new Error('timed out');
-        }
+        const outcome = outcomes[gates.length];
+        await new Promise<void>((resolve) => gates.push(resolve));
+        if (outcome) throw outcome;
       },
     };
     const deps = delivery(db, clock, slow);
+    const waitFor = async (count: number) => {
+      while (gates.length < count) await new Promise((resolve) => setTimeout(resolve, 5));
+    };
+    const state = () => db.orm.public.OutboundMessage.where({ id: row.id }).first();
+    // The first worker stalls; past the stale limit a second takes the message over.
     const first = deliverPendingMessages(deps);
-    while (calls === 0) await new Promise((resolve) => setTimeout(resolve, 5));
+    await waitFor(1);
     clock.advance({ minutes: STALE_CLAIM_MINUTES + 1 });
-    expect(await deliverPendingMessages(deps)).toEqual({ sent: 1, retried: 0, failed: 0 });
-    release();
+    const second = deliverPendingMessages(deps);
+    await waitFor(2);
+    expect(await state()).toMatchObject({ status: 'sending', attempts: 2 });
+    // The first worker's failure lands while the second still holds the claim: it must not touch it.
+    gates[0]?.();
     expect(await first).toEqual({ sent: 0, retried: 0, failed: 0 });
-    expect(await db.orm.public.OutboundMessage.where({ id: row.id }).first()).toMatchObject({
-      status: 'sent',
-      attempts: 2,
-      lastError: null,
-    });
+    expect(await state()).toMatchObject({ status: 'sending', attempts: 2, lastError: null });
+    gates[1]?.();
+    expect(await second).toEqual({ sent: 1, retried: 0, failed: 0 });
+    expect(await state()).toMatchObject({ status: 'sent', attempts: 2, lastError: null });
+  });
+
+  it("does not let a stalled worker's success overwrite a newer claim", async () => {
+    const { db } = database();
+    const row = await message(db);
+    const gates: Array<() => void> = [];
+    const transport: MailTransport = {
+      send: () => new Promise<void>((resolve) => gates.push(resolve)),
+    };
+    const deps = delivery(db, clock, transport);
+    const waitFor = async (count: number) => {
+      while (gates.length < count) await new Promise((resolve) => setTimeout(resolve, 5));
+    };
+    const first = deliverPendingMessages(deps);
+    await waitFor(1);
+    clock.advance({ minutes: STALE_CLAIM_MINUTES + 1 });
+    const second = deliverPendingMessages(deps);
+    await waitFor(2);
+    gates[0]?.();
+    expect(await first).toEqual({ sent: 0, retried: 0, failed: 0 });
+    const between = await db.orm.public.OutboundMessage.where({ id: row.id }).first();
+    expect(between).toMatchObject({ status: 'sending', attempts: 2, sentAt: null });
+    gates[1]?.();
+    expect(await second).toEqual({ sent: 1, retried: 0, failed: 0 });
   });
 
   it('refuses bad options', async () => {
