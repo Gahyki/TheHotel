@@ -1,6 +1,107 @@
-import { notImplemented } from '../core/errors.ts';
+import type { BookingStatus, IsoDate, Locale, LocalizedText, LocalTime } from '../core/types.ts';
 import type { HotelTx } from '../db/client.ts';
-import type { MessageKind } from './types.ts';
+import { toJsonColumn } from '../db/json.ts';
+import { localize } from '../i18n/locale.ts';
+import type { PriceQuote } from '../pricing/types.ts';
+import type { BookingMessageLine, BookingMessagePayload, MessageKind } from './types.ts';
+
+export interface MessageSource {
+  booking: {
+    id: string;
+    reference: string;
+    status: BookingStatus;
+    locale: Locale;
+    guestGivenName: string | null;
+    guestFamilyName: string | null;
+    guestGivenNameLatin: string | null;
+    guestFamilyNameLatin: string | null;
+    checkIn: IsoDate;
+    checkOut: IsoDate;
+    nights: number;
+    rooms: number;
+    adults: number;
+    children: number;
+    quote: PriceQuote;
+    policyText: string;
+    paidYen: number;
+    cancellationFeeYen: number | null;
+  };
+  property: {
+    name: LocalizedText;
+    postalCode: string;
+    prefecture: string;
+    municipality: string;
+    streetAddress: string;
+    building: string | null;
+    romanizedAddress: string;
+    checkInTime: LocalTime;
+    checkOutTime: LocalTime;
+  };
+  roomTypeName: LocalizedText;
+}
+
+const LATIN_NAME = /^[\p{Script=Latin}\p{Mark}\s'.-]+$/u;
+
+/** Latin names given name first; names in other scripts family name first, as written there. */
+export function guestDisplayName(booking: MessageSource['booking']): string {
+  const given = booking.guestGivenName ?? booking.guestGivenNameLatin ?? '';
+  const family = booking.guestFamilyName ?? booking.guestFamilyNameLatin ?? '';
+  return LATIN_NAME.test(`${given}${family}`) ? `${given} ${family}`.trim() : `${family}${given}`;
+}
+
+/** Readers of Japanese and Chinese get the address in Japanese; everyone else the romanized one. */
+function address(property: MessageSource['property'], locale: Locale): string {
+  if (locale === 'en' || locale === 'ko') return property.romanizedAddress;
+  const building = property.building ? ` ${property.building}` : '';
+  return `〒${property.postalCode} ${property.prefecture}${property.municipality}${property.streetAddress}${building}`;
+}
+
+export function buildBookingMessagePayload(
+  kind: MessageKind,
+  source: MessageSource,
+): BookingMessagePayload {
+  const { booking, property } = source;
+  const { locale, quote } = booking;
+  const lines: BookingMessageLine[] = quote.lines.map((line) => ({
+    kind: line.kind,
+    code: line.code,
+    name: line.name ? localize(line.name, locale) : null,
+    date: line.date,
+    quantity: line.quantity,
+    unitYen: line.unitYen,
+    amountYen: line.amountYen,
+  }));
+  const cancelled = kind === 'booking_cancellation';
+  return {
+    version: 1,
+    bookingId: booking.id,
+    reference: booking.reference,
+    status: booking.status,
+    locale,
+    guestName: guestDisplayName(booking),
+    propertyName: localize(property.name, locale),
+    propertyAddress: address(property, locale),
+    roomTypeName: localize(source.roomTypeName, locale),
+    checkIn: booking.checkIn,
+    checkOut: booking.checkOut,
+    checkInTime: property.checkInTime,
+    checkOutTime: property.checkOutTime,
+    timezone: 'Asia/Tokyo',
+    nights: booking.nights,
+    rooms: booking.rooms,
+    adults: booking.adults,
+    children: booking.children,
+    currency: 'JPY',
+    lines,
+    roomSubtotalYen: quote.roomSubtotalYen,
+    feesYen: quote.feesYen,
+    taxYen: quote.taxYen,
+    totalYen: quote.totalYen,
+    policyText: booking.policyText,
+    cancellationFeeYen: cancelled ? (booking.cancellationFeeYen ?? 0) : null,
+    refundYen: cancelled ? Math.max(0, booking.paidYen - (booking.cancellationFeeYen ?? 0)) : null,
+  };
+}
 
 /**
  * Inside the booking transaction. Builds the BookingMessagePayload in the booking's locale (names,
@@ -8,8 +109,41 @@ import type { MessageKind } from './types.ts';
  * Skips bookings with no guest email.
  */
 export async function enqueueBookingMessage(
-  _tx: HotelTx,
-  _input: { kind: MessageKind; bookingId: string; now: Date },
+  tx: HotelTx,
+  input: { kind: MessageKind; bookingId: string; now: Date },
 ): Promise<void> {
-  return notImplemented('enqueueBookingMessage');
+  const orm = tx.orm.public;
+  const booking = await orm.Booking.where({ id: input.bookingId }).first();
+  if (!booking) throw new Error(`booking ${input.bookingId} not found`);
+  if (!booking.guestEmail) return;
+  const property = await orm.Property.where({ id: booking.propertyId }).first();
+  const roomType = await orm.RoomType.where({ id: booking.roomTypeId }).select('name').first();
+  if (!property || !roomType) throw new Error(`booking ${booking.id} lost its property`);
+  const locale = booking.locale as Locale;
+  const payload = buildBookingMessagePayload(input.kind, {
+    booking: {
+      ...booking,
+      locale,
+      checkIn: booking.checkIn as IsoDate,
+      checkOut: booking.checkOut as IsoDate,
+      quote: booking.priceBreakdown as unknown as PriceQuote,
+    },
+    property,
+    roomTypeName: roomType.name,
+  });
+  await orm.OutboundMessage.createAndCount(
+    [
+      {
+        kind: input.kind,
+        status: 'pending',
+        dedupeKey: `${input.kind}:${booking.id}`,
+        locale,
+        toEmail: booking.guestEmail,
+        bookingId: booking.id,
+        payload: toJsonColumn(payload),
+        availableAt: input.now,
+      },
+    ],
+    { onConflict: 'skip' },
+  );
 }
