@@ -13,51 +13,20 @@ const KANA = /[\p{Script=Hiragana}\p{Script=Katakana}]/u;
 const HANGUL = /\p{Script=Hangul}/u;
 // U+FFFD and the usual marks of UTF-8 read as Latin-1.
 const BROKEN = /\uFFFD|Ã|â€|ï¼/u;
-// Pairs of [simplified, traditional] used in the copy: zh-CN must not use the second, zh-TW not the first.
-const HAN_PAIRS = [
-  ['请', '請'],
-  ['时', '時'],
-  ['价', '價'],
-  ['选', '選'],
-  ['确', '確'],
-  ['订', '訂'],
-  ['过', '過'],
-  ['无', '無'],
-  ['费', '費'],
-  ['将', '將'],
-  ['总', '總'],
-  ['间', '間'],
-  ['数', '數'],
-  ['码', '碼'],
-  ['页', '頁'],
-  ['开', '開'],
-  ['发', '發'],
-  ['处', '處'],
-  ['银', '銀'],
-  ['额', '額'],
-  ['释', '釋'],
-  ['预', '預'],
-  ['验', '驗'],
-  ['证', '證'],
-  ['务', '務'],
-  ['电', '電'],
-  ['邮', '郵'],
-  ['护', '護'],
-  ['国', '國'],
-  ['资', '資'],
-  ['标', '標'],
-  ['级', '級'],
-  ['华', '華'],
-  ['双', '雙'],
-  ['问', '問'],
-  ['题', '題'],
-  ['联', '聯'],
-  ['络', '絡'],
-  ['余', '餘'],
-  ['统', '統'],
-  ['应', '應'],
-  ['刷新', '重新整理'],
-] as const;
+// Every character of the Chinese copy whose simplified and traditional forms differ, in the same
+// order: zh-CN must use none of the traditional ones and zh-TW none of the simplified ones.
+const SIMPLIFIED = [
+  '误请检标栏该从历选择时间确须于数过线预订减暂这么远输写与护电',
+  '邮国区码话号无临费级顺双价开资尝试当询释状态处变认总后内刚页',
+  '绝银务响应结会复网络连个几钟让动读没访问权统现题余额对发验证',
+  '笔并骤联机构钱准备随将论为华较圆',
+].join('');
+const TRADITIONAL = [
+  '誤請檢標欄該從曆選擇時間確須於數過線預訂減暫這麼遠輸寫與護電',
+  '郵國區碼話號無臨費級順雙價開資嘗試當詢釋狀態處變認總後內剛頁',
+  '絕銀務響應結會複網絡連個幾鐘讓動讀沒訪問權統現題餘額對發驗證',
+  '筆並驟聯機構錢準備隨將論為華較圓',
+].join('');
 
 function expectScript(text: string, locale: Locale, label: string): void {
   expect(text.trim(), label).not.toBe('');
@@ -77,9 +46,11 @@ function expectScript(text: string, locale: Locale, label: string): void {
       expect(text, label).toMatch(HAN);
       expect(text, label).not.toMatch(KANA);
       expect(text, label).not.toMatch(HANGUL);
-      const other = locale === 'zh-CN' ? 1 : 0;
-      for (const pair of HAN_PAIRS)
-        expect(text, `${label}: ${pair[other]}`).not.toContain(pair[other]);
+      const foreign = [...(locale === 'zh-CN' ? TRADITIONAL : SIMPLIFIED)];
+      expect(
+        foreign.filter((char) => text.includes(char)),
+        label,
+      ).toEqual([]);
       break;
     }
     case 'ko':
@@ -89,6 +60,11 @@ function expectScript(text: string, locale: Locale, label: string): void {
       break;
   }
 }
+
+it('pairs each simplified character with its traditional form', () => {
+  expect([...SIMPLIFIED]).toHaveLength([...TRADITIONAL].length);
+  expect([...SIMPLIFIED].filter((char, i) => char === [...TRADITIONAL][i])).toEqual([]);
+});
 
 describe('every locale is written in its own script, without broken characters', () => {
   it('error messages', () => {
