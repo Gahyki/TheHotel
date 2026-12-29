@@ -1365,7 +1365,8 @@ export function buildDemoSeed(options: DemoSeedOptions): DemoSeed {
     return { propertyId: fixture.property.id, roomTypeId: roomType.id, stay };
   });
 
-  return {
+  // A copy, so a caller that edits its seed never changes the next one.
+  return structuredClone({
     today,
     leapDay,
     properties,
@@ -1375,7 +1376,7 @@ export function buildDemoSeed(options: DemoSeedOptions): DemoSeed {
     bookings,
     fullyBooked,
     leapStay,
-  };
+  });
 }
 
 /** Writes buildDemoSeed into an empty database. Refuses (CONFLICT) if properties already exist. */

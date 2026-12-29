@@ -15,7 +15,18 @@ function texts(value: unknown): string[] {
 }
 
 describe('buildDemoSeed', () => {
-  it('is deterministic for a clock', () => {
+  it('is deterministic for a clock, and each seed is its own copy', () => {
+    const first = buildDemoSeed({ clock: createTestClock(SEASON) });
+    const name = first.amenities[0]?.name;
+    if (name) name.en = 'changed';
+    const property = first.properties[0]?.property;
+    if (property) property.name.ja = 'changed';
+    expect(buildDemoSeed({ clock: createTestClock(SEASON) }).amenities[0]?.name.en).not.toBe(
+      'changed',
+    );
+    expect(
+      buildDemoSeed({ clock: createTestClock(SEASON) }).properties[0]?.property.name.ja,
+    ).not.toBe('changed');
     expect(buildDemoSeed({ clock: createTestClock(SEASON) })).toEqual(
       buildDemoSeed({ clock: createTestClock(SEASON) }),
     );
