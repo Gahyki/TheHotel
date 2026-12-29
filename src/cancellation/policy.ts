@@ -1,24 +1,99 @@
-import { notImplemented } from '../core/errors.ts';
+import { type FieldIssue, HotelError } from '../core/errors.ts';
 import type { CancellationRule, IsoDate, LocalTime, PolicySnapshot, Yen } from '../core/types.ts';
+import { HOTEL_TIME_ZONE, hotelLocalToInstant, parseIsoDate } from '../dates/calendar.ts';
 import type { CancellationEvaluation } from './types.ts';
+
+const HOUR_MS = 3_600_000;
+const FULL_CHARGE = 10_000;
+
+function isYen(value: unknown): value is Yen {
+  return Number.isSafeInteger(value) && (value as number) >= 0;
+}
+
+function invalidRules(issues: FieldIssue[], message: string): HotelError {
+  return new HotelError('CANCELLATION_RULES_INVALID', message, { issues });
+}
 
 /**
  * Throws CANCELLATION_RULES_INVALID unless hours are distinct non-negative integers, charges are
  * integers in 0..10000, and, sorted largest hours first, the charge never falls (cancelling later
  * never costs less). Returns them sorted, largest hours first.
  */
-export function validateCancellationRules(_rules: readonly CancellationRule[]): CancellationRule[] {
-  return notImplemented('validateCancellationRules');
+export function validateCancellationRules(rules: readonly CancellationRule[]): CancellationRule[] {
+  if (!Array.isArray(rules)) {
+    throw invalidRules([{ path: 'rules', code: 'CANCELLATION_RULES_INVALID' }], 'Not a list');
+  }
+  const issues: FieldIssue[] = [];
+  const seen = new Set<unknown>();
+  const entries = rules.map((rule: Partial<CancellationRule> | null, index) => {
+    const hours = rule?.hoursBeforeCheckIn;
+    const charge = rule?.chargeBasisPoints;
+    if (!Number.isSafeInteger(hours) || (hours as number) < 0 || seen.has(hours)) {
+      issues.push({
+        path: `rules.${index}.hoursBeforeCheckIn`,
+        code: 'CANCELLATION_RULES_INVALID',
+      });
+    }
+    if (!Number.isInteger(charge) || (charge as number) < 0 || (charge as number) > FULL_CHARGE) {
+      issues.push({ path: `rules.${index}.chargeBasisPoints`, code: 'CANCELLATION_RULES_INVALID' });
+    }
+    seen.add(hours);
+    return {
+      index,
+      rule: { hoursBeforeCheckIn: hours as number, chargeBasisPoints: charge as number },
+    };
+  });
+  if (issues.length > 0) throw invalidRules(issues, 'Invalid cancellation rules');
+  entries.sort((a, b) => b.rule.hoursBeforeCheckIn - a.rule.hoursBeforeCheckIn);
+  entries.forEach((entry, position) => {
+    const earlier = entries[position - 1];
+    if (earlier && entry.rule.chargeBasisPoints < earlier.rule.chargeBasisPoints) {
+      issues.push({
+        path: `rules.${entry.index}.chargeBasisPoints`,
+        code: 'CANCELLATION_RULES_INVALID',
+      });
+    }
+  });
+  if (issues.length > 0) {
+    throw invalidRules(issues, 'A cancellation closer to check-in must never cost less');
+  }
+  return entries.map((entry) => entry.rule);
 }
 
-export function buildPolicySnapshot(_input: {
+/** Rules are validated and sorted; a non-refundable rate has none (CANCELLATION_RULES_INVALID otherwise). */
+export function buildPolicySnapshot(input: {
   refundable: boolean;
   policyCode: string | null;
   rules: readonly CancellationRule[];
   checkIn: IsoDate;
   checkInTime: LocalTime;
 }): PolicySnapshot {
-  return notImplemented('buildPolicySnapshot');
+  const checkIn = parseIsoDate(input.checkIn, 'checkIn');
+  const checkInAt = hotelLocalToInstant(checkIn, input.checkInTime);
+  if (!input.refundable && input.rules.length > 0) {
+    throw invalidRules(
+      [{ path: 'rules', code: 'CANCELLATION_RULES_INVALID' }],
+      'A non-refundable rate has no cancellation windows',
+    );
+  }
+  return {
+    version: 1,
+    refundable: input.refundable,
+    policyCode: input.policyCode,
+    rules: input.refundable ? validateCancellationRules(input.rules) : [],
+    timezone: HOTEL_TIME_ZONE,
+    checkIn,
+    checkInTime: input.checkInTime,
+    checkInAt: checkInAt.toISOString(),
+  };
+}
+
+function checkInInstant(snapshot: PolicySnapshot): Date {
+  const checkInAt = new Date(snapshot.checkInAt);
+  if (Number.isNaN(checkInAt.getTime())) {
+    throw new RangeError(`snapshot has no valid checkInAt: ${snapshot.checkInAt}`);
+  }
+  return checkInAt;
 }
 
 /**
@@ -28,13 +103,42 @@ export function buildPolicySnapshot(_input: {
  * and refundYen = paidYen - feeYen, so refund + fee = paid and neither is negative.
  */
 export function evaluateCancellation(
-  _snapshot: PolicySnapshot,
-  _input: { at: Date; totalYen: Yen; paidYen: Yen },
+  snapshot: PolicySnapshot,
+  input: { at: Date; totalYen: Yen; paidYen: Yen },
 ): CancellationEvaluation {
-  return notImplemented('evaluateCancellation');
+  const atMs = input.at.getTime();
+  if (Number.isNaN(atMs)) throw new RangeError('at is not a valid instant');
+  if (!isYen(input.totalYen) || !isYen(input.paidYen)) {
+    throw new RangeError('totalYen and paidYen must be integer yen');
+  }
+  const leftMs = checkInInstant(snapshot).getTime() - atMs;
+  let ruleIndex: number | null = null;
+  let chargeBasisPoints = FULL_CHARGE;
+  let windowHours = -1;
+  for (const [index, rule] of (snapshot.refundable ? snapshot.rules : []).entries()) {
+    if (rule.hoursBeforeCheckIn * HOUR_MS <= leftMs && rule.hoursBeforeCheckIn > windowHours) {
+      windowHours = rule.hoursBeforeCheckIn;
+      ruleIndex = index;
+      chargeBasisPoints = rule.chargeBasisPoints;
+    }
+  }
+  const policyFee = Number((BigInt(input.totalYen) * BigInt(chargeBasisPoints)) / 10_000n);
+  const feeYen = Math.min(policyFee, input.paidYen);
+  return {
+    hoursBeforeCheckIn: leftMs / HOUR_MS,
+    ruleIndex,
+    chargeBasisPoints,
+    feeYen,
+    refundYen: input.paidYen - feeYen,
+    freeCancellation: chargeBasisPoints === 0,
+  };
 }
 
 /** The last instant a guest can cancel for free (the smallest free window's start), or null if never free. */
-export function freeCancellationDeadline(_snapshot: PolicySnapshot): Date | null {
-  return notImplemented('freeCancellationDeadline');
+export function freeCancellationDeadline(snapshot: PolicySnapshot): Date | null {
+  if (!snapshot.refundable) return null;
+  const free = snapshot.rules.filter((rule) => rule.chargeBasisPoints === 0);
+  if (free.length === 0) return null;
+  const hours = Math.min(...free.map((rule) => rule.hoursBeforeCheckIn));
+  return new Date(checkInInstant(snapshot).getTime() - hours * HOUR_MS);
 }
