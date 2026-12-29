@@ -14,7 +14,7 @@ export const errors: Record<ErrorCode, string> = {
   NAME_ROMANIZATION_REQUIRED: '請同時填寫與護照相同的英文拼音姓名。',
   EMAIL_INVALID: '請輸入有效的電子郵件地址。',
   PHONE_INVALID: '請輸入包含國碼（例如 +886）的有效電話號碼。',
-  CANCELLATION_RULES_INVALID: '取消政策無效：越接近入住時取消，費用不能越低。',
+  CANCELLATION_RULES_INVALID: '取消政策無效，請檢查每個時段的小時數和收費比例。',
   TIER_LADDER_INVALID: '房型等級順序無效，最高等級必須是雙特大床房。',
   PROPERTY_NOT_FOUND: '找不到此住宿。',
   ROOM_TYPE_NOT_FOUND: '找不到此房型。',

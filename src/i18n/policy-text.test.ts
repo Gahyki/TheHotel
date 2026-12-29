@@ -5,6 +5,7 @@ import {
   type CancellationRule,
   type IsoDate,
   LOCALES,
+  type Locale,
   type PolicySnapshot,
 } from '../core/types.ts';
 import { formatHotelDateTime } from './format.ts';
@@ -154,7 +155,21 @@ describe('renderPolicyText', () => {
     );
   });
 
-  it('refuses a stored snapshot whose rules are not valid', () => {
+  it('renders the longest window validation allows', () => {
+    expect(
+      renderPolicyText(snapshot([{ hoursBeforeCheckIn: 87_600, chargeBasisPoints: 0 }]), 'en'),
+    ).toContain(
+      'Free cancellation until Sun, Mar 4, 2018, 15:00 JST (87600 hours before check-in).',
+    );
+  });
+
+  it('falls back to English for a locale it does not know', () => {
+    for (const locale of ['fr', 'toString'] as unknown as Locale[]) {
+      expect(renderPolicyText(snapshot(), locale)).toBe(renderPolicyText(snapshot(), 'en'));
+    }
+  });
+
+  it('treats a stored snapshot that is not valid as a server fault, not a guest error', () => {
     const broken = {
       ...snapshot(),
       rules: [
@@ -162,7 +177,14 @@ describe('renderPolicyText', () => {
         { hoursBeforeCheckIn: 48, chargeBasisPoints: 0 },
       ],
     };
-    expect(() => renderPolicyText(broken, 'en')).toThrow(HotelError);
+    let error: unknown;
+    try {
+      renderPolicyText(broken, 'en');
+    } catch (caught) {
+      error = caught;
+    }
+    expect(error).toBeInstanceOf(RangeError);
+    expect((error as Error).cause).toBeInstanceOf(HotelError);
     expect(() => renderPolicyText({ ...snapshot(), checkInAt: 'later' }, 'en')).toThrow(RangeError);
   });
 });

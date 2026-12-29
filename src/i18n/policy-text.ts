@@ -1,9 +1,15 @@
-import { validateCancellationRules } from '../cancellation/policy.ts';
-import { DEFAULT_LOCALE, type Locale, type PolicySnapshot } from '../core/types.ts';
+import {
+  FULL_CHARGE,
+  instantBeforeCheckIn,
+  validateCancellationRules,
+} from '../cancellation/policy.ts';
+import {
+  type CancellationRule,
+  DEFAULT_LOCALE,
+  type Locale,
+  type PolicySnapshot,
+} from '../core/types.ts';
 import { formatHotelDateTime } from './format.ts';
-
-const HOUR_MS = 3_600_000;
-const FULL_CHARGE = 10_000;
 
 interface PolicyCopy {
   /** The window's end relative to check-in, e.g. "48 hours before check-in". */
@@ -96,20 +102,24 @@ function percent(basisPoints: number): string {
 /**
  * The exact cancellation policy text shown at review and confirmation and stored on the booking,
  * one sentence per line. States deadlines as Asia/Tokyo (JST) date and time. Windows with the same
- * charge read as one, and the windows charging 100% merge into the closing sentence. Throws
- * CANCELLATION_RULES_INVALID for rules validateCancellationRules refuses.
+ * charge read as one, and the windows charging 100% merge into the closing sentence. A stored
+ * snapshot is never guest input, so one that is not valid throws a RangeError (a server fault).
  */
 export function renderPolicyText(snapshot: PolicySnapshot, locale: Locale): string {
   const copy = Object.hasOwn(COPY, locale) ? COPY[locale] : COPY[DEFAULT_LOCALE];
-  const checkInMs = new Date(snapshot.checkInAt).getTime();
-  if (Number.isNaN(checkInMs)) throw new RangeError('snapshot has no valid checkInAt');
-  const at = (hours: number) => formatHotelDateTime(new Date(checkInMs - hours * HOUR_MS), locale);
+  const at = (hours: number) => formatHotelDateTime(instantBeforeCheckIn(snapshot, hours), locale);
   const lines: string[] = [];
   if (!snapshot.refundable) {
     lines.push(copy.nonRefundable);
   } else {
+    let rules: CancellationRule[];
+    try {
+      rules = validateCancellationRules(snapshot.rules);
+    } catch (error) {
+      throw new RangeError('snapshot has invalid cancellation rules', { cause: error });
+    }
     const windows: Array<{ hours: number; chargeBasisPoints: number }> = [];
-    for (const rule of validateCancellationRules(snapshot.rules)) {
+    for (const rule of rules) {
       if (rule.chargeBasisPoints >= FULL_CHARGE) break;
       const last = windows.at(-1);
       if (last && last.chargeBasisPoints === rule.chargeBasisPoints) {
@@ -135,6 +145,6 @@ export function renderPolicyText(snapshot: PolicySnapshot, locale: Locale): stri
     const last = windows.at(-1);
     lines.push(last ? copy.after(at(last.hours)) : copy.always);
   }
-  lines.push(copy.footer(formatHotelDateTime(new Date(checkInMs), locale)));
+  lines.push(copy.footer(at(0)));
   return lines.join('\n');
 }

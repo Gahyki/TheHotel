@@ -47,6 +47,18 @@ describe('formatYen', () => {
   });
 });
 
+describe('unknown locales', () => {
+  it('fall back to English in every formatter', () => {
+    const instant = new Date('2028-02-28T15:30:00Z');
+    for (const locale of ['fr', 'toString'] as unknown as Locale[]) {
+      expect(formatYen(1_000, locale)).toBe('¥1,000');
+      expect(formatHotelDate(d('2028-02-29'), locale)).toBe('Tue, Feb 29, 2028');
+      expect(formatHotelDateTime(instant, locale)).toBe('Tue, Feb 29, 2028, 00:30 JST');
+      expect(tierKindLabel('double_king', locale)).toBe('Double King');
+    }
+  });
+});
+
 describe('formatHotelDate', () => {
   it('writes 29 February 2028 with its weekday in every locale', () => {
     const expected: Record<Locale, string> = {

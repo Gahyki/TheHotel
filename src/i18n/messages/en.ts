@@ -17,7 +17,7 @@ export const errors: Record<ErrorCode, string> = {
   EMAIL_INVALID: 'Please enter a valid email address.',
   PHONE_INVALID: 'Please enter a valid phone number with its country code, for example +81.',
   CANCELLATION_RULES_INVALID:
-    'This cancellation policy is not valid: cancelling closer to check-in must never cost less.',
+    'This cancellation policy is not valid. Please check the hours and the charge of each window.',
   TIER_LADDER_INVALID: 'The room tiers are not in a valid order. Double King must be the top tier.',
   PROPERTY_NOT_FOUND: 'We could not find this property.',
   ROOM_TYPE_NOT_FOUND: 'We could not find this room.',

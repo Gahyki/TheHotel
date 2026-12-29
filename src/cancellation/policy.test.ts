@@ -89,7 +89,7 @@ describe('validateCancellationRules', () => {
     ).toEqual([{ path: 'rules.0.chargeBasisPoints', code: 'CANCELLATION_RULES_INVALID' }]);
   });
 
-  it('refuses repeated, negative or fractional hours', () => {
+  it('refuses repeated, negative, fractional or more than ten years of hours', () => {
     const issues = (rules: CancellationRule[]) =>
       thrown(() => validateCancellationRules(rules)).details.issues;
     expect(
@@ -104,6 +104,12 @@ describe('validateCancellationRules', () => {
     expect(issues([{ hoursBeforeCheckIn: 1.5, chargeBasisPoints: 0 }])).toEqual([
       { path: 'rules.0.hoursBeforeCheckIn', code: 'CANCELLATION_RULES_INVALID' },
     ]);
+    expect(issues([{ hoursBeforeCheckIn: 87_601, chargeBasisPoints: 0 }])).toEqual([
+      { path: 'rules.0.hoursBeforeCheckIn', code: 'CANCELLATION_RULES_INVALID' },
+    ]);
+    expect(
+      validateCancellationRules([{ hoursBeforeCheckIn: 87_600, chargeBasisPoints: 0 }]),
+    ).toHaveLength(1);
     expect(validateCancellationRules([{ hoursBeforeCheckIn: 0, chargeBasisPoints: 0 }])).toEqual([
       { hoursBeforeCheckIn: 0, chargeBasisPoints: 0 },
     ]);
@@ -350,6 +356,7 @@ describe('evaluateCancellation', () => {
       chargeBasisPoints: 5_000,
       feeYen: 0,
       refundYen: 0,
+      freeCancellation: false,
     });
     expect(evaluateCancellation(policy, { at, totalYen: 100_000, paidYen: 30_000 })).toMatchObject({
       feeYen: 30_000,

@@ -4,7 +4,9 @@ import { HOTEL_TIME_ZONE, hotelLocalToInstant, parseIsoDate } from '../dates/cal
 import type { CancellationEvaluation } from './types.ts';
 
 const HOUR_MS = 3_600_000;
-const FULL_CHARGE = 10_000;
+export const FULL_CHARGE = 10_000;
+// Ten years: every deadline of a bookable stay stays a renderable date.
+const MAX_WINDOW_HOURS = 87_600;
 
 function isYen(value: unknown): value is Yen {
   return Number.isSafeInteger(value) && (value as number) >= 0;
@@ -15,9 +17,9 @@ function invalidRules(issues: FieldIssue[], message: string): HotelError {
 }
 
 /**
- * Throws CANCELLATION_RULES_INVALID unless hours are distinct non-negative integers, charges are
- * integers in 0..10000, and, sorted largest hours first, the charge never falls (cancelling later
- * never costs less). Returns them sorted, largest hours first.
+ * Throws CANCELLATION_RULES_INVALID unless hours are distinct integers in 0..87600 (ten years),
+ * charges are integers in 0..10000, and, sorted largest hours first, the charge never falls
+ * (cancelling later never costs less). Returns them sorted, largest hours first.
  */
 export function validateCancellationRules(rules: readonly CancellationRule[]): CancellationRule[] {
   if (!Array.isArray(rules)) {
@@ -28,7 +30,12 @@ export function validateCancellationRules(rules: readonly CancellationRule[]): C
   const entries = rules.map((rule: Partial<CancellationRule> | null, index) => {
     const hours = rule?.hoursBeforeCheckIn;
     const charge = rule?.chargeBasisPoints;
-    if (!Number.isSafeInteger(hours) || (hours as number) < 0 || seen.has(hours)) {
+    if (
+      !Number.isInteger(hours) ||
+      (hours as number) < 0 ||
+      (hours as number) > MAX_WINDOW_HOURS ||
+      seen.has(hours)
+    ) {
       issues.push({
         path: `rules.${index}.hoursBeforeCheckIn`,
         code: 'CANCELLATION_RULES_INVALID',
@@ -88,12 +95,13 @@ export function buildPolicySnapshot(input: {
   };
 }
 
-function checkInInstant(snapshot: PolicySnapshot): Date {
-  const checkInAt = new Date(snapshot.checkInAt);
-  if (Number.isNaN(checkInAt.getTime())) {
+/** The instant `hours` before check-in; RangeError when the snapshot's checkInAt is not one. */
+export function instantBeforeCheckIn(snapshot: PolicySnapshot, hours: number): Date {
+  const checkInMs = new Date(snapshot.checkInAt).getTime();
+  if (Number.isNaN(checkInMs)) {
     throw new RangeError(`snapshot has no valid checkInAt: ${snapshot.checkInAt}`);
   }
-  return checkInAt;
+  return new Date(checkInMs - hours * HOUR_MS);
 }
 
 /**
@@ -101,6 +109,7 @@ function checkInInstant(snapshot: PolicySnapshot): Date {
  * Picks the rule with the largest hoursBeforeCheckIn that is <= the hours left; none applies means 100%.
  * Non-refundable snapshots always charge 100%. feeYen = min(floor(totalYen * bp / 10000), paidYen)
  * and refundYen = paidYen - feeYen, so refund + fee = paid and neither is negative.
+ * freeCancellation means the policy charge is 0, whatever was paid.
  */
 export function evaluateCancellation(
   snapshot: PolicySnapshot,
@@ -111,7 +120,7 @@ export function evaluateCancellation(
   if (!isYen(input.totalYen) || !isYen(input.paidYen)) {
     throw new RangeError('totalYen and paidYen must be integer yen');
   }
-  const leftMs = checkInInstant(snapshot).getTime() - atMs;
+  const leftMs = instantBeforeCheckIn(snapshot, 0).getTime() - atMs;
   let ruleIndex: number | null = null;
   let chargeBasisPoints = FULL_CHARGE;
   let windowHours = -1;
@@ -140,5 +149,5 @@ export function freeCancellationDeadline(snapshot: PolicySnapshot): Date | null 
   const free = snapshot.rules.filter((rule) => rule.chargeBasisPoints === 0);
   if (free.length === 0) return null;
   const hours = Math.min(...free.map((rule) => rule.hoursBeforeCheckIn));
-  return new Date(checkInInstant(snapshot).getTime() - hours * HOUR_MS);
+  return instantBeforeCheckIn(snapshot, hours);
 }

@@ -1,5 +1,5 @@
 import { type FieldIssue, HotelError, validationError } from '../core/errors.ts';
-import type { FeeKind, IsoDate, Occupancy, Stay, Yen } from '../core/types.ts';
+import type { FeeKind, IsoDate, Occupancy, Yen } from '../core/types.ts';
 import { eachNight, isIsoDate, parseStay } from '../dates/calendar.ts';
 import type { FeeRule, PriceLine, PriceQuote, QuoteInput } from './types.ts';
 
@@ -34,8 +34,8 @@ function feeQuantity(kind: FeeKind, nights: number, occupancy: Occupancy): numbe
   return nights * (occupancy.adults + occupancy.children);
 }
 
-/** The rate of each night inside the stay; entries for other dates are ignored. */
-function ratesInStay(input: QuoteInput, stay: Stay): Map<IsoDate, Yen> {
+/** Each rate by date; quoteStay reads only the stay's nights, so other dates are ignored. */
+function ratesByDate(input: QuoteInput): Map<IsoDate, Yen> {
   const issues: FieldIssue[] = [];
   const seen = new Set<string>();
   const rates = new Map<IsoDate, Yen>();
@@ -47,7 +47,7 @@ function ratesInStay(input: QuoteInput, stay: Stay): Map<IsoDate, Yen> {
       issues.push({ path: `${path}.date`, code: 'VALIDATION_FAILED' });
     } else if (!isYen(night.rateYen)) {
       issues.push({ path: `${path}.rateYen`, code: 'VALIDATION_FAILED' });
-    } else if (night.date >= stay.checkIn && night.date < stay.checkOut) {
+    } else {
       rates.set(night.date, night.rateYen);
     }
     seen.add(night.date);
@@ -83,7 +83,7 @@ export function quoteStay(input: QuoteInput): PriceQuote {
   if (!isBasisPoints(taxBasisPoints)) {
     throw validationError([{ path: 'consumptionTaxBasisPoints', code: 'VALIDATION_FAILED' }]);
   }
-  const rates = ratesInStay(input, stay);
+  const rates = ratesByDate(input);
   const nights = eachNight(stay);
   const missing = nights.filter((date) => !rates.has(date));
   if (missing.length > 0) {

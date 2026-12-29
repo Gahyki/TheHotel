@@ -128,7 +128,11 @@ export function formatHotelTime(time: LocalTime, _locale: Locale): string {
   return `${parseLocalTime(time)} JST`;
 }
 
-/** The fixed label of a tier class (all five kinds); "Double King" for the top tier. */
+/**
+ * The fixed label of a tier class (all five kinds); "Double King" for the top tier. Kinds are a
+ * closed database enum with no honest fallback label, so, unlike a locale, an unknown kind throws
+ * RangeError.
+ */
 export function tierKindLabel(kind: TierKind, locale: Locale): string {
   if (!Object.hasOwn(TIER_LABELS, kind)) throw new RangeError(`unknown tier kind: ${kind}`);
   const labels = TIER_LABELS[kind];
