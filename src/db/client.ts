@@ -9,20 +9,20 @@ export type { Contract };
 export const contract = contractFromJson<Contract>(contractJson);
 
 export type HotelDbOptions =
-  | { url: string; poolMax?: number }
+  /** An empty or missing url is allowed at construction (e.g. during a framework build); the first query then fails. */
+  | { url: string | undefined; poolMax?: number }
   /** A pool the consumer owns; `db.close()` leaves it open. */
   | { pg: Pool };
 
-/** Create one per process and share it; never per request. */
+/** Create one per process and share it; never per request. Connects lazily on the first query. */
 export function createHotelDb(options: HotelDbOptions) {
   if ('pg' in options) {
     return postgres({ contract, pg: options.pg });
   }
-  return postgres({
-    contract,
-    url: options.url,
-    poolOptions: { max: options.poolMax ?? 10 },
-  });
+  const poolOptions = { max: options.poolMax ?? 10 };
+  return options.url
+    ? postgres({ contract, url: options.url, poolOptions })
+    : postgres({ contract, poolOptions });
 }
 
 export type HotelDb = ReturnType<typeof createHotelDb>;
