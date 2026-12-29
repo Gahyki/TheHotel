@@ -13,8 +13,8 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  PRISMA_DISABLE_TELEMETRY: '1'
-  DO_NOT_TRACK: '1'
+  PRISMA_DISABLE_TELEMETRY: "1"
+  DO_NOT_TRACK: "1"
 
 jobs:
   checks:

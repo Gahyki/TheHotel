@@ -35,5 +35,6 @@ export interface BookingApiOptions {
  *   PUT    /admin/inventory               { roomTypeId, from, to, total?, stopSell? }
  */
 export interface BookingApi {
-  handle(request: Request): Promise<Response>;
+  /** A plain function (no `this`), so it can be exported as a route handler directly. */
+  handle: (request: Request) => Promise<Response>;
 }
