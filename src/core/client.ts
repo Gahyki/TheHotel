@@ -1,5 +1,5 @@
-import { createHash } from 'node:crypto';
-import type { HotelSettings } from './settings.ts';
+import { createHmac } from 'node:crypto';
+import { type HotelSettings, MIN_CLIENT_KEY_SECRET_LENGTH } from './settings.ts';
 
 export interface HeaderSource {
   get(name: string): string | null;
@@ -16,14 +16,19 @@ export function readClientIp(
 }
 
 /**
- * The per-client hold key: SHA-256 hex of the client IP, never the IP itself. Null when
- * clientIpHeader is off. Requests that lack the header share one key, so they cannot dodge the cap.
+ * The per-client hold key: HMAC-SHA256 hex of the client IP keyed by settings.clientKeySecret, never
+ * the IP itself. Null when clientIpHeader is off. Requests that lack the header share one key, so
+ * they cannot dodge the cap.
  */
 export function clientKeyFor(
   headers: HeaderSource,
-  settings: Pick<HotelSettings, 'clientIpHeader'>,
+  settings: Pick<HotelSettings, 'clientIpHeader' | 'clientKeySecret'>,
 ): string | null {
   if (!settings.clientIpHeader) return null;
+  const secret = settings.clientKeySecret ?? '';
+  if (secret.length < MIN_CLIENT_KEY_SECRET_LENGTH) {
+    throw new Error('clientKeySecret is required when clientIpHeader is set');
+  }
   const ip = readClientIp(headers, settings) ?? 'unknown';
-  return createHash('sha256').update(`thehotel-client:${ip}`).digest('hex');
+  return createHmac('sha256', secret).update(`thehotel-client:${ip}`).digest('hex');
 }

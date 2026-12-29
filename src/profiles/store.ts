@@ -74,8 +74,8 @@ export async function getStayHistory(
  * personal fields and consent are cleared (guest_profile_anonymized); its bookings get anonymizedAt
  * with guest fields and specialRequests cleared (booking_anonymized), keeping amounts and dates;
  * their OutboundMessages are redacted (toEmail null, payload {}, redactedAt; pending ones cancelled);
- * their PaymentAttempts lose providerResponse. Throws CONFLICT while one of those messages is
- * 'sending' or a payment attempt is open or unsettled; the caller retries later.
+ * their PaymentAttempts lose providerResponse and providerReturn. Throws CONFLICT while one of
+ * those messages is 'sending' or a payment attempt is open or unsettled; the caller retries later.
  */
 export async function eraseProfile(_deps: HotelDeps, _profileId: string): Promise<EraseOutcome> {
   return notImplemented('eraseProfile');

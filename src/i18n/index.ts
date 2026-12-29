@@ -7,5 +7,5 @@ export {
   tierKindLabel,
 } from './format.ts';
 export { isLocale, LOCALE_KEYS, localize, negotiateLocale } from './locale.ts';
-export { errorMessage, errorMessages } from './messages.ts';
+export { declineMessage, errorMessage, errorMessages } from './messages.ts';
 export { renderPolicyText } from './policy-text.ts';

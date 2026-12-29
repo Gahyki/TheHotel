@@ -78,6 +78,17 @@ enum BookingStatus {
   checked_out = "checked_out"
 }
 
+// Why a booking was cancelled; every cancelled booking has one.
+enum BookingCancellationCode {
+  @@type("pg/text@1")
+  attempts_exhausted = "attempts_exhausted"
+  hold_expired       = "hold_expired"
+  hold_released      = "hold_released"
+  inventory_lost     = "inventory_lost"
+  provider_error     = "provider_error"
+  staff_cancelled    = "staff_cancelled"
+}
+
 enum CancellationActor {
   @@type("pg/text@1")
   guest  = "guest"
@@ -121,6 +132,12 @@ enum NameScript {
   other  = "other"
 }
 
+enum TravelMode {
+  @@type("pg/text@1")
+  on_foot = "on_foot"
+  drive   = "drive"
+}
+
 enum ReviewSource {
   @@type("pg/text@1")
   sample   = "sample"
@@ -142,6 +159,28 @@ enum MessageStatus {
   cancelled = "cancelled"
 }
 
+// Regions and areas are keyed by their URL slug, so search and the site can use the code directly.
+model Region {
+  code       String        @id
+  name       LocalizedText
+  sortOrder  Int           @default(0)
+  areas      Area[]
+
+  @@check(expression: sql`"code" ~ '^[a-z][a-z0-9-]{0,39}$'`, name: "region_code")
+}
+
+model Area {
+  regionCode String
+  region     Region        @relation(fields: [regionCode], references: [code])
+  code       String
+  name       LocalizedText
+  sortOrder  Int           @default(0)
+  properties Property[]
+
+  @@id([regionCode, code])
+  @@check(expression: sql`"code" ~ '^[a-z][a-z0-9-]{0,39}$'`, name: "area_code")
+}
+
 model Property {
   id                        Id                 @id @onCreate(uuid(7))
   slug                      String             @unique
@@ -150,6 +189,7 @@ model Property {
   description               LocalizedText
   region                    String
   area                      String
+  regionArea                Area               @relation(fields: [region, area], references: [regionCode, code])
   postalCode                String
   prefecture                String
   municipality              String
@@ -172,6 +212,7 @@ model Property {
   amenities                 PropertyAmenity[]
   photos                    Photo[]
   reviews                   Review[]
+  nearby                    NearbyPlace[]
   holds                     Hold[]
   bookings                  Booking[]
 
@@ -315,7 +356,8 @@ model InventoryDay {
   @@check(expression: sql`"total" >= 0 AND "allocated" >= 0 AND "allocated" <= "total"`, name: "inventory_day_no_oversell")
 }
 
-// clientKey is a SHA-256 hex of the client IP, kept only while the hold is active (per-client cap).
+// clientKey is an HMAC-SHA256 hex of the client IP (keyed by the site's secret), kept only while the hold
+// is active (per-client cap).
 model Hold {
   id            Id                 @id @onCreate(uuid(7))
   propertyId    Id
@@ -441,6 +483,8 @@ model Booking {
   paidYen             Yen                @default(0)
   refundedYen         Yen                @default(0)
   cancelledBy         CancellationActor?
+  cancellationCode    BookingCancellationCode?
+  // Staff's note when cancelling; the code says why.
   cancellationReason  String?
   cancellationFeeYen  Yen?
   createdAt           CreatedAt
@@ -463,14 +507,17 @@ model Booking {
   @@check(expression: sql`"roomSubtotalYen" >= 0 AND "feesYen" >= 0 AND "taxYen" >= 0 AND "totalYen" = "roomSubtotalYen" + "feesYen" + "taxYen"`, name: "booking_total")
   @@check(expression: sql`"paidYen" >= 0 AND "refundedYen" >= 0 AND "refundedYen" <= "paidYen"`, name: "booking_money")
   @@check(expression: sql`"status" = 'pending' OR "confirmedAt" IS NOT NULL OR "status" = 'cancelled'`, name: "booking_confirmed_at")
-  @@check(expression: sql`("status" = 'cancelled') = ("cancelledAt" IS NOT NULL AND "cancelledBy" IS NOT NULL)`, name: "booking_cancelled")
+  @@check(expression: sql`("status" = 'cancelled') = ("cancelledAt" IS NOT NULL) AND ("cancelledAt" IS NULL) = ("cancelledBy" IS NULL) AND ("cancelledAt" IS NULL) = ("cancellationCode" IS NULL)`, name: "booking_cancelled")
   @@check(expression: sql`"status" <> 'checked_in' OR "checkedInAt" IS NOT NULL`, name: "booking_checked_in")
   @@check(expression: sql`"status" <> 'checked_out' OR ("checkedInAt" IS NOT NULL AND "checkedOutAt" IS NOT NULL)`, name: "booking_checked_out")
   @@check(expression: sql`"status" <> 'no_show' OR "noShowAt" IS NOT NULL`, name: "booking_no_show")
   @@check(expression: sql`"anonymizedAt" IS NULL OR ("guestGivenName" IS NULL AND "guestFamilyName" IS NULL AND "guestGivenNameLatin" IS NULL AND "guestFamilyNameLatin" IS NULL AND "guestEmail" IS NULL AND "guestPhoneE164" IS NULL AND "specialRequests" IS NULL)`, name: "booking_anonymized")
 }
 
-// requestedAt is when the request was last sent (a resend with the same key moves it).
+// requestedAt is when the request was last sent (a resend with the same key moves it). An attempt is
+// open while pending or requires_action, unsettled while timed_out or failed with retryable set.
+// providerReference: for an authorize, the provider's latest reference for it; for capture,
+// cancel_authorization and refund, the payment they act on until the provider answers with its own.
 model PaymentAttempt {
   id                Id                   @id @onCreate(uuid(7))
   bookingId         Id
@@ -486,7 +533,12 @@ model PaymentAttempt {
   declineCode       String?
   errorCode         String?
   errorMessage      String?
+  // Only on a failed attempt: true when the same request (same key) may still succeed.
+  retryable         Boolean              @default(false)
   providerResponse  Json(storage: jsonb)?
+  // Authorize only: the query the provider sent the guest back with (e.g. a wallet's approval token),
+  // passed to retrieve so the resolver can finish the payment too.
+  providerReturn    Json(storage: jsonb)?
   // A PaymentAction while the guest must finish the payment at the provider (redirect or QR code).
   action            Json(storage: jsonb)?
   requestedAt       DateTime
@@ -496,6 +548,8 @@ model PaymentAttempt {
   @@check(expression: sql`"currency" = 'JPY'`, name: "payment_attempt_jpy")
   @@check(expression: sql`"amountYen" >= 0 AND "attemptNo" >= 1`, name: "payment_attempt_amount")
   @@check(expression: sql`"status" <> 'requires_action' OR "action" IS NOT NULL`, name: "payment_attempt_action")
+  @@check(expression: sql`NOT "retryable" OR "status" = 'failed'`, name: "payment_attempt_retryable")
+  @@check(expression: sql`"providerReturn" IS NULL OR ("operation" = 'authorize' AND jsonb_typeof("providerReturn") = 'object')`, name: "payment_attempt_provider_return")
 }
 
 model Amenity {
@@ -545,6 +599,27 @@ model Photo {
   @@index([propertyId, sortOrder])
   @@index([roomTypeId])
   @@check(expression: sql`"width" > 0 AND "height" > 0`, name: "photo_size")
+}
+
+// A place near the property and how long it takes to get there, for the location story and map.
+model NearbyPlace {
+  id         Id            @id @onCreate(uuid(7))
+  propertyId Id
+  property   Property      @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  code       String
+  // The site's icon and grouping key, e.g. beach, supermarket, shopping, airport.
+  kind       String
+  name       LocalizedText
+  latitude   Float
+  longitude  Float
+  minutes    Int
+  mode       TravelMode
+  sortOrder  Int           @default(0)
+
+  @@unique([propertyId, code])
+  @@check(expression: sql`"kind" ~ '^[a-z][a-z0-9_]{0,31}$'`, name: "nearby_place_kind")
+  @@check(expression: sql`"minutes" BETWEEN 1 AND 600`, name: "nearby_place_minutes")
+  @@check(expression: sql`"latitude" BETWEEN 20 AND 46 AND "longitude" BETWEEN 122 AND 154`, name: "nearby_place_in_japan")
 }
 
 // Ratings are 1 to 10. Sample reviews must be replaced with real verified reviews before going live.

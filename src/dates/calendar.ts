@@ -62,6 +62,14 @@ export function addDays(date: IsoDate, days: number): IsoDate {
   return fromDayNumber(toDayNumber(date) + days);
 }
 
+/** The first 29 February on or after `from`, e.g. 2028-02-29 from 2026-12-29 and from 2028-02-29 itself. */
+export function nextLeapDay(from: IsoDate): IsoDate {
+  const year = Number(from.slice(0, 4));
+  for (let candidate = from.slice(5) <= '02-29' ? year : year + 1; ; candidate++) {
+    if (isLeapYear(candidate)) return `${candidate}-02-29` as IsoDate;
+  }
+}
+
 export function compareIsoDates(a: IsoDate, b: IsoDate): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }

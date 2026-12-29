@@ -10,6 +10,7 @@ deployment, payment adapters, mail delivery and authentication, and passes them 
 | ----------------------------- | ----------------------------------------------------------------------------------------------------------- |
 | `@gahyki/thehotel`            | domain types, `HotelError` and codes, `Clock`, settings, `createHotelDb`, `createHotelDeps`, `clientKeyFor` |
 | `/dates`                      | calendar dates in Asia/Tokyo, leap years, stays, wall time to instant                                       |
+| `/client`                     | browser-safe: guest validation, error and decline messages, locales, yen and JST formatting                 |
 | `/pricing`                    | quotes in integer yen with consumption tax                                                                  |
 | `/cancellation`               | policy snapshots and what a cancellation costs                                                              |
 | `/i18n`                       | locales, error messages, policy text, yen and JST formatting                                                |
@@ -17,18 +18,20 @@ deployment, payment adapters, mail delivery and authentication, and passes them 
 | `/booking`                    | placing, paying for, cancelling and moving bookings through their states; public views                      |
 | `/payments`                   | the `PaymentPort` the consumer implements (types only)                                                      |
 | `/profiles`                   | guest input validation and guest profiles                                                                   |
-| `/search`                     | property search, property detail, ratings and reviews                                                       |
+| `/search`                     | property list, search, property detail with nearby places, availability calendar, ratings and reviews       |
 | `/admin`                      | the admin guard seam, booking lists, inventory calendar and updates                                         |
 | `/outbox`                     | queued booking emails and their delivery through the consumer's transport                                   |
 | `/http`                       | `createBookingApi` (Request in, Response out) and `createHealthHandler`                                     |
 | `/prisma-config`              | `thehotelOrmConfig` for the consumer's `prisma.config.ts`                                                   |
-| `/testing`, `/testing/vitest` | fixed clock, fixtures, booking fixture, fake payment port, demo seed, per-test databases                    |
+| `/testing`, `/testing/vitest` | fixed clock, fixtures and content inserters, booking fixture, hold expiry, fake payment port, demo seed     |
 
 Every service takes `HotelDeps` first: `{ db, clock, settings }`; admin services and staff booking
 actions take a `VerifiedAdmin` next. Nothing reads the system time, the environment or a
-host-specific header directly; the client IP header is a setting (`clientIpHeader`), time is the
-injected `Clock`, payments are a `PaymentPort`, mail is a `MailTransport`, admin access is an
-`AdminGuard`.
+host-specific header directly; the client IP header and the key that hashes it are settings
+(`clientIpHeader`, `clientKeySecret`), time is the injected `Clock`, payments are a `PaymentPort`,
+mail is a `MailTransport`, admin access is an `AdminGuard`, and the site learns of writes through
+the API's `onChange` hook. Facts about a particular host (which header it sets, how often it runs
+scheduled jobs) belong to the site, not to these settings.
 
 ## Data
 
@@ -41,6 +44,10 @@ Asia/Tokyo, instants are `timestamptz`. Localized content (names, descriptions, 
 Rules the database itself enforces:
 
 - A property's timezone is `Asia/Tokyo`; check-in and check-out are `HH:MM`, defaulting to 15:00 and 11:00.
+- A property is in an `Area` of a `Region` (composite foreign key on `region`, `area`); both are
+  keyed by their URL code (`^[a-z][a-z0-9-]*$`) and carry a localized name and a sort order.
+  `NearbyPlace` rows (beach, supermarket, ...) have a localized name, coordinates in Japan, and 1 to
+  600 minutes `on_foot` or by `drive`.
 - Tiers are ranked per property; rank 0 is the top and is Double King, and only Double King is rank 0
   (`("kind" = 'double_king') = ("rank" = 0)`, unique `(propertyId, rank)`). A room type carries its
   tier's kind through a composite foreign key, and a Double King room type has exactly two king beds.
@@ -51,10 +58,14 @@ Rules the database itself enforces:
 - `InventoryDay.allocated <= total`: overselling is impossible (next section).
 - A `NightAllocation` has exactly one owner: a hold row has `expiresAt` and no `bookingId`, a booked
   row has `bookingId` and no `expiresAt` (`night_allocation_one_owner`). A booked night never expires.
-- `Hold.clientKey` is a 64-hex SHA-256, never a raw IP, and only on an active hold.
+- `Hold.clientKey` is a 64-hex HMAC-SHA256, never a raw IP, and only on an active hold.
 - A booking's total is room subtotal + fees + tax; check-out is after check-in and `nights` matches;
-  status timestamps match the status; refunds never exceed what was paid; currency is JPY.
-- A payment attempt waiting for the guest (`requires_action`) stores its action.
+  status timestamps match the status; refunds never exceed what was paid; currency is JPY. A
+  cancelled booking, and only a cancelled one, has `cancelledAt`, `cancelledBy` and a
+  `cancellationCode` (`attempts_exhausted`, `hold_expired`, `hold_released`, `inventory_lost`,
+  `provider_error`, `staff_cancelled`); `cancellationReason` is staff's free-text note.
+- A payment attempt waiting for the guest (`requires_action`) stores its action. Only a `failed`
+  attempt may be `retryable`. Only an authorize stores `providerReturn` (a JSON object).
 - A guest profile's email is stored normalized (lower case). An erased profile has no email, phone,
   phone country, names in any script or marketing consent; an anonymized booking has no guest
   fields or special requests; a redacted message has no recipient and an empty payload, and a
@@ -62,6 +73,18 @@ Rules the database itself enforces:
 
 `Booking.priceBreakdown` is a `PriceQuote` and `policySnapshot` a `PolicySnapshot`; both carry
 `version: 1`, and a new shape gets a new version. Write them with `toJsonColumn` (`src/db/json.ts`).
+A quote's fee lines carry the fee's localized `name`, so a review page or an email can name each
+fee without another lookup.
+
+## Browser-safe code
+
+`/client` (and `/dates`) are the only entries a site may import at runtime from browser code. Its
+import graph reaches no database code, no `node:` module and no driver; `src/client/client.test.ts`
+walks it and fails otherwise. So these files and their private helpers stay browser-safe:
+`src/profiles/validation.ts`, `src/i18n/{messages,format,locale}.ts`, `src/core/{errors,types}.ts`
+and `src/dates/*`. Everything else (the store, the services, `clientKeyFor` with `node:crypto`) is
+server code. `package.json` declares `"sideEffects": false`, so bundlers drop what a page does not
+use.
 
 ## Dates and time
 
@@ -71,6 +94,9 @@ never produce an invalid date. A stay's nights are `checkIn` up to, not includin
 must be strictly later. "Today" is the date in Asia/Tokyo (from the IANA zone, never the guest's
 zone); check-in today is allowed, earlier is not. Check-in instants are the property's check-in time
 on the check-in date in Asia/Tokyo, and every "hours before check-in" is measured to that instant.
+`nextLeapDay(from)` is the first 29 February on or after a date; the demo seed puts its leap-year
+stays there when that day is inside the booking horizon (2028-02-29 today; after it, 2032-02-29
+only from September 2030 with the default 540 days).
 
 ## Pricing
 
@@ -98,10 +124,13 @@ moves those rows to the booking. `allocated` always equals the rooms of the nigh
 allocations (`findInventoryDrift` in `/testing` checks it).
 
 **Limits.** A hold takes at most `maxRoomsPerHold` rooms. With `clientIpHeader` set, each hold
-carries `clientKey` (`clientKeyFor`: SHA-256 of the client IP; requests without the header share
-one key) and one client may have at most `maxActiveHoldsPerClient` active, unexpired holds, else
-`HOLD_LIMIT_REACHED` (429). So one client cannot take every last room, and its card attempts are
-bounded by holds × `maxPaymentDeclines`. The key is cleared when the hold stops being active.
+carries `clientKey` and one client may have at most `maxActiveHoldsPerClient` (default 3) active,
+unexpired holds, else `HOLD_LIMIT_REACHED` (429). So one client cannot take every last room, and its
+card attempts are bounded by holds × `maxPaymentDeclines`. `clientKeyFor` is an HMAC-SHA256 of the
+client IP keyed by `clientKeySecret` (required, 32 characters or more, whenever `clientIpHeader` is
+set: `resolveSettings` refuses otherwise), so a stored key cannot be turned back into the IP by
+hashing every address. Requests without the header share one key. The key is cleared when the hold
+stops being active; changing the secret only resets the cap for holds already open.
 
 **Lock order.** Every transaction that writes inventory takes locks in this order and no other:
 
@@ -135,8 +164,10 @@ cart frees its rooms the moment its hold expires, before any sweep.
 
 **The sweep** only tidies: readers and writers already agree on what is free. `sweepExpiredHolds`
 handles one hold per transaction (`FOR NO KEY UPDATE SKIP LOCKED`), releases its rows, marks it
-released and clears `clientKey`. It cancels the hold's pending booking only when no payment attempt
-of that booking is open or unsettled; otherwise the booking stays pending for the resolver.
+released and clears `clientKey`. It cancels the hold's pending booking (`hold_expired`) only when no
+payment attempt of that booking is open or unsettled; otherwise the booking stays pending for the
+resolver, which ends an abandoned action (below). `releaseHold` gives a hold back at once and
+cancels its pending booking (`hold_released`).
 
 ## Bookings and payments
 
@@ -144,7 +175,7 @@ States: `pending -> confirmed | cancelled`; `confirmed -> cancelled | checked_in
 `checked_in -> checked_out` (`BOOKING_TRANSITIONS`).
 
 An attempt is **open** while `pending` (the call is in flight) or `requires_action` (the guest is at
-the provider), and **unsettled** when `timed_out` or a retryable `failed`. A `pending` attempt younger
+the provider), and **unsettled** when `timed_out` or `failed` with `retryable` set. A `pending` attempt younger
 than `paymentAttemptStaleSeconds` is in flight: `placeBooking` and `retryPayment` throw
 `PAYMENT_IN_PROGRESS` (409) and the resolver leaves it alone. Payment adapters must time out well
 before that. Every attempt status change is compare-and-set (`UPDATE ... WHERE "status" = <expected>`),
@@ -158,13 +189,15 @@ and the sweep all go by `expiresAt`, so they agree that a payment in flight keep
 
 `placeBooking` (hold -> payment -> confirm):
 
-1. Validate the guest and `acceptTerms`; the hold must be active and unexpired; re-quote, and refuse
-   with `PRICE_CHANGED` if the total moved since the hold.
+1. Validate the guest and `acceptTerms`.
 2. One transaction, `Hold` row locked: if the hold already has a booking, continue as
-   `retryPayment` (a double submit never creates a second booking). Otherwise a `pending` booking
-   (reference from `generateBookingReference`, drawn again on a unique violation), the guest profile
-   created if missing (`ensureProfileForBooking`, never overwriting one), the policy snapshot and
-   text, attempt 1 `pending` with key `thehotel:<bookingId>:authorize:1`, and the payment grace.
+   `retryPayment`, before any other check (a double submit never creates a second booking, and a
+   resent request for a settled booking gets its result). Otherwise the hold must be active and
+   unexpired; re-quote, and refuse with `PRICE_CHANGED` if the total moved since the hold. Then a
+   `pending` booking (reference from `generateBookingReference`, drawn again on a unique violation),
+   the guest profile created if missing (`ensureProfileForBooking`, never overwriting one), the
+   policy snapshot and text, attempt 1 `pending` with key `thehotel:<bookingId>:authorize:1`, and
+   the payment grace.
 3. `PaymentPort.authorize`, outside any transaction.
 4. By outcome:
    - success: the **conversion** below, then `capture` unless the authorize reported `captured`
@@ -173,10 +206,37 @@ and the sweep all go by `expiresAt`, so they agree that a payment in flight keep
      pending. The guest's return (`retryPayment`, which asks `retrieve`) or the resolver settles it.
    - declined: the booking stays `pending` and the hold is kept until it expires; the guest may try
      again, with any method, as a new attempt with a new key. After `maxPaymentDeclines` declines the
-     booking is cancelled and the hold released.
+     booking is cancelled (`attempts_exhausted`) and the hold released.
    - timeout or retryable error: the booking stays `pending` and the hold is kept. A retry first asks
      the provider (`retrieve`) and otherwise resends the same request with the same key, so a payment
      that did go through is never charged twice.
+   - non-retryable error: the booking is cancelled (`provider_error`) and the hold released.
+
+**Retries are idempotent.** `retryPayment`, and `placeBooking` on a hold that already has a booking,
+answer from the booking's state once its payment is settled: `confirmed` (also for `checked_in`,
+`checked_out`, `no_show`) returns `{ outcome: 'confirmed', booking }`, and `cancelled` returns
+`{ outcome: 'failed', reason }` with the booking's `cancellationCode`, with no port call. So a guest
+whose success response was lost, or who comes back from a wallet after the resolver or another tab
+settled the payment, gets the same answer as the first time.
+
+**Provider returns.** `retrieve` gets the attempt's `providerReference` (for an authorize, what the
+provider last answered; for capture, cancel_authorization and refund, the payment they act on until
+the provider answers with its own), `method`, `amountYen`, and for an authorize the
+`providerReturn` the guest came back with. `retryPayment({ providerReturn })` (the body of
+`POST /bookings/:id/payment`) stores it on the open attempt first, so the resolver passes it too. A
+redirect flow that needs an approval call (Kakao Pay's approve with `tid` and `pg_token`) makes it
+in `retrieve`, idempotently; a flow that looks payments up by its own id (a Stripe PaymentIntent)
+uses `providerReference`.
+
+**Abandoned actions.** A `requires_action` authorize whose hold has expired, and that `retrieve`
+still reports as `action_required`, is ended by the resolver (or by `retryPayment`, which then
+answers `failed`): one transaction (Hold, then days) marks the attempt `failed` (`action_expired`,
+not retryable), cancels the booking (actor `system`, `hold_expired`), releases the hold and its
+nights, and writes a `pending` `cancel_authorization` for the attempt's reference; then
+`cancelAuthorization` expires the provider session. If that cancel does not succeed because the
+guest finished just in time, `retrieve` on the authorize key decides: a success is a late success
+on a cancelled booking and is undone like an `inventory_lost` one (a refund when captured, a new
+`cancel_authorization` otherwise). So no pending booking waits forever for a guest who left.
 
 **Conversion** (one transaction, global lock order): lock the `Hold` row, then the stay's days with
 `lockInventoryDays`; `UPDATE "NightAllocation" SET "bookingId" = $booking, "expiresAt" = NULL WHERE
@@ -197,7 +257,7 @@ right after a response.
 
 `cancelBooking` is staff-only for now (`CancelBookingInput.admin` is a `VerifiedAdmin`). It refuses
 with `PAYMENT_IN_PROGRESS` while an attempt is open or unsettled. One transaction cancels the
-booking, evaluates the stored policy at `clock.now()`, releases the nights, writes a `pending` refund
+booking (`staff_cancelled`, with staff's note as `cancellationReason`), evaluates the stored policy at `clock.now()`, releases the nights, writes a `pending` refund
 attempt for `refundYen` (or a `pending` cancel_authorization when an authorization was never
 captured) and queues the cancellation email; then the port call settles that attempt. `refundedYen`
 moves only on success; a timeout or retryable error is left to the resolver, and a non-retryable
@@ -221,21 +281,35 @@ when the native name is not Latin, as on a passport). Phones are stored in E.164
 its timestamp, which moves only when the value changes. `eraseProfile` deletes a profile without
 bookings; otherwise, in one transaction, it clears the profile's personal fields and consent,
 anonymizes its bookings (guest fields and special requests, keeping amounts and dates), redacts
-their emails in the outbox (pending ones are cancelled) and drops `providerResponse` from their
-payment attempts; the database checks above hold it to that. A future loyalty program can key on
+their emails in the outbox (pending ones are cancelled) and drops `providerResponse` and
+`providerReturn` from their payment attempts; the database checks above hold it to that. A future loyalty program can key on
 `GuestProfile.id`.
+
+## Search and property content
+
+`listProperties(deps, { region?, area? })` needs no dates: active properties with their region and
+area names, coordinates, cover photo (the property photo, not a room's, with the lowest
+`sortOrder`) and rating, plus one rating over all of them, for a home page, a map or a region
+select. `searchProperties` needs a stay and returns only properties with free rooms.
+`getPropertyDetail` adds tiers, room types, amenities, photos and `nearby` places, and live offers
+when a stay is given. `getPropertyCalendar` reports, per night of a range of up to 92 nights, the
+room types open for an occupancy and the lowest nightly "from" price with consumption tax (before
+fees), so a date picker can grey out sold-out nights. Ratings are always computed from stored
+reviews; `includesSamples` says when sample reviews are among them.
 
 ## Email outbox
 
 Confirmation and cancellation emails are rows in `OutboundMessage`, written in the same transaction
-as the booking change (one per kind per booking). The consumer runs `deliverPendingMessages` with its
+as the booking change (one per kind per booking). The payload is already in the guest's language,
+including each price line (fee names too). The consumer runs `deliverPendingMessages` with its
 own `render` (copy and branding) and `MailTransport`; delivery claims rows with `SKIP LOCKED`,
 retries with backoff, and takes `bookingId` to deliver one booking's messages right away.
 
 ## HTTP
 
-`createBookingApi({ deps, payments, adminGuard, basePath }).handle` takes a standard `Request` and
-returns a standard `Response`, so a Next.js catch-all route handler can export it as `GET`/`POST`/...
+`createBookingApi({ deps, payments, adminGuard, basePath, onChange }).handle` takes a standard
+`Request` and returns a standard `Response`, so a Next.js catch-all route handler can export it as
+`GET`/`POST`/...
 The routes and request rules are listed on `BookingApi` in `src/http/types.ts`. Success bodies are
 `{ "data": ... }`; errors are `{ "error": { "code", "message", "details" } }` with the code's HTTP
 status. Codes are stable; the consumer shows `errorMessage(code, locale)` from `/i18n` (or its own
@@ -247,6 +321,15 @@ copy). Unknown errors become `INTERNAL` without their message.
 - `POST /holds` passes `clientKeyFor(request.headers, settings)`; bookings get `readClientIp`.
 - Public routes return `toPublicBookingView` (no email, phone, special requests or attempts);
   the full `BookingView` is for staff and server code.
+- `POST /bookings` and `POST /bookings/:id/payment` are idempotent (above); the latter takes
+  `{ payment?, providerReturn? }`, where `providerReturn` is the provider's return query as string
+  pairs (at most 20; names up to 64, values up to 2,048 characters).
+- After each successful write the API awaits `onChange(event, request)` with
+  `{ type: 'hold_created', holdId }`, `{ type: 'hold_released', holdId }` or
+  `{ type: 'booking_changed', bookingId, holdId }` (placing, paying, every admin booking action),
+  before it returns the response. The site schedules its after-response work there (Next's
+  `after()`), or binds a cookie. The write has already committed, so a throw from the hook is
+  ignored and never changes the response.
 
 Admin access goes through `requireAdmin(guard, { headers })`, in route handlers and equally in
 Server Components or Server Actions (Next's `await headers()` fits). It refuses a request whose
@@ -267,15 +350,25 @@ DB tests fail when `CI=true` and are skipped otherwise.
 Tests use `createTestClock` (fixed at 2028-02-25 10:00 JST; tests of the booking horizon also set
 it to the real season, e.g. 2026-12-29), the deterministic fixtures of `/testing`,
 `insertBookingFixture` (a confirmed booking written as the booking flow leaves it),
-`findInventoryDrift`, `createTestAdmin`, and `createFakePaymentPort`, which honours idempotency keys,
-can script declines, timeouts and actions, charge on authorize like a wallet, and hold a call in
-flight (`pause`) so that a second call with the same key gets `idempotency_key_in_use`.
+`findInventoryDrift`, `createTestAdmin`, `expireHoldNow` (ends a hold's time at once, so a hold
+expiry test need not wait out `holdMinutes`), and `createFakePaymentPort`, which honours idempotency
+keys, can script declines, timeouts and actions, charge on authorize like a wallet, hold a call in
+flight (`pause`) so that a second call with the same key gets `idempotency_key_in_use`, and records
+every `retrieve` request.
+
+A whole site seeds through the same layer: `buildPropertyFixture` (names, check-in and check-out
+times, regions and areas, tier names, room types with any bed mix), `insertPropertyFixture` (one
+statement per table; a shared region or area is created once), `insertAmenities`,
+`insertPropertyContent` (amenity links, photos, reviews, nearby places, rate days), batched
+`insertInventory` (many ranges, 1,000 nights per statement) and `insertBookingFixture`. The demo
+seed (`seedDemoData`) is built from them, and a site's own seed uses them the same way.
 
 ## Changing shared files
 
 `src/db/contract.prisma` (and its emitted artefacts and migrations), `package.json`, the lockfile,
-every `index.ts` barrel, every `types.ts`, `src/core/*`, `src/db/*`, `src/booking/public-view.ts`,
-`src/testing/*` except `seed.ts`, and the files implemented in the scaffold are shared. A change to
+every `index.ts` barrel, every `types.ts`, `src/core/*`, `src/db/*`, `src/client/*`,
+`src/booking/public-view.ts`, `src/testing/*` except `seed.ts`, and the files implemented in the
+scaffold are shared. A change to
 them is requested from the maintainer with the reason and the exact diff; schema changes ship as a
 new migration planned with `npx prisma migration plan --from <last migration> --name <slug>`, then
 `npm run contract:check`.

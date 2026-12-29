@@ -1,6 +1,7 @@
 export { deliverPendingMessages } from './deliver.ts';
 export { enqueueBookingMessage } from './enqueue.ts';
 export type {
+  BookingMessageLine,
   BookingMessagePayload,
   DeliverOptions,
   DeliverResult,

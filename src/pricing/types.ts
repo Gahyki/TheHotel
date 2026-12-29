@@ -32,6 +32,8 @@ export interface PriceLine {
   kind: PriceLineKind;
   /** Fee code for fees, 'room' for room nights, 'consumption_tax' for tax. */
   code: string;
+  /** The fee's name (FeeRule.name) on fee lines; null on room nights and tax, which the site labels. */
+  name: LocalizedText | null;
   /** The night for room_night lines; null otherwise. */
   date: IsoDate | null;
   quantity: number;

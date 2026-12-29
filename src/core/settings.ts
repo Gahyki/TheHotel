@@ -27,6 +27,11 @@ export interface HotelSettings {
    * the client. Null turns the per-client hold cap off (development only).
    */
   clientIpHeader: string | null;
+  /**
+   * Key of the HMAC that turns a client IP into Hold.clientKey, so a stored key cannot be reversed to
+   * the IP. Required (at least 32 characters) whenever clientIpHeader is set.
+   */
+  clientKeySecret: string | null;
 }
 
 export const DEFAULT_SETTINGS: HotelSettings = {
@@ -41,8 +46,21 @@ export const DEFAULT_SETTINGS: HotelSettings = {
   bookingHorizonDays: 540,
   scarcityThreshold: 2,
   clientIpHeader: null,
+  clientKeySecret: null,
 };
 
+export const MIN_CLIENT_KEY_SECRET_LENGTH = 32;
+
+/** Throws when clientIpHeader is set without a clientKeySecret of at least 32 characters. */
 export function resolveSettings(overrides: Partial<HotelSettings> = {}): HotelSettings {
-  return { ...DEFAULT_SETTINGS, ...overrides };
+  const settings = { ...DEFAULT_SETTINGS, ...overrides };
+  if (
+    settings.clientIpHeader &&
+    (settings.clientKeySecret ?? '').length < MIN_CLIENT_KEY_SECRET_LENGTH
+  ) {
+    throw new Error(
+      `clientKeySecret of at least ${MIN_CLIENT_KEY_SECRET_LENGTH} characters is required when clientIpHeader is set`,
+    );
+  }
+  return settings;
 }

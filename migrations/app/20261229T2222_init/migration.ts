@@ -1,6 +1,6 @@
 #!/usr/bin/env -S node
-import type { Contract as End } from '../../snapshots/fd64f9778d01daa7c365adc700acc32ae0d3cfa00cd5d51717dc8f3e28d472a3/contract';
-import endContract from '../../snapshots/fd64f9778d01daa7c365adc700acc32ae0d3cfa00cd5d51717dc8f3e28d472a3/contract.json' with { type: 'json' };
+import type { Contract as End } from '../../snapshots/9fa5ca7be150609166fc3969666c9790c7c3b051b72da94d1babf802e6524b72/contract';
+import endContract from '../../snapshots/9fa5ca7be150609166fc3969666c9790c7c3b051b72da94d1babf802e6524b72/contract.json' with { type: 'json' };
 import {
   Migration,
   MigrationCLI,
@@ -42,12 +42,35 @@ export default class M extends Migration<never, End> {
       }),
       this.createTable({
         schema: 'public',
+        table: 'Area',
+        columns: [
+          col('code', 'text', { notNull: true, codecRef: { codecId: 'pg/text@1' } }),
+          col('name', 'jsonb', { notNull: true, codecRef: { codecId: 'pg/jsonb@1' } }),
+          col('regionCode', 'text', { notNull: true, codecRef: { codecId: 'pg/text@1' } }),
+          col('sortOrder', 'int4', {
+            notNull: true,
+            default: lit(0),
+            codecRef: { codecId: 'pg/int4@1' },
+          }),
+        ],
+        constraints: [
+          primaryKey(['regionCode', 'code']),
+          checkExpression(
+            'Area_name_shape_56208f23',
+            sql`jsonb_path_match("name", 'strict $.type() == "object" && exists($.keyvalue() ? (@.key == "en" && (@.value.type() == "string"))) && exists($.keyvalue() ? (@.key == "ja" && (@.value.type() == "string"))) && exists($.keyvalue() ? (@.key == "ko" && (@.value.type() == "string"))) && exists($.keyvalue() ? (@.key == "zhCN" && (@.value.type() == "string"))) && exists($.keyvalue() ? (@.key == "zhTW" && (@.value.type() == "string"))) && !exists($.keyvalue() ? (@.key != "en" && @.key != "ja" && @.key != "ko" && @.key != "zhCN" && @.key != "zhTW"))') IS TRUE`,
+          ),
+          checkExpression('area_code_ebb22e1a', sql`"code" ~ '^[a-z][a-z0-9-]{0,39}$'`),
+        ],
+      }),
+      this.createTable({
+        schema: 'public',
         table: 'Booking',
         columns: [
           col('adults', 'int4', { notNull: true, codecRef: { codecId: 'pg/int4@1' } }),
           col('anonymizedAt', 'timestamptz(3)', {
             codecRef: { codecId: 'pg/timestamptz-date@1', typeParams: { precision: 3 } },
           }),
+          col('cancellationCode', 'text', { codecRef: { codecId: 'pg/text@1' } }),
           col('cancellationFeeYen', 'int4', { codecRef: { codecId: 'pg/int4@1' } }),
           col('cancellationReason', 'text', { codecRef: { codecId: 'pg/text@1' } }),
           col('cancelledAt', 'timestamptz(3)', {
@@ -123,6 +146,10 @@ export default class M extends Migration<never, End> {
         constraints: [
           primaryKey(['id']),
           checkExpression(
+            'Booking_cancellationCode_check_d214d932',
+            sql`"cancellationCode" IN ('attempts_exhausted', 'hold_expired', 'hold_released', 'inventory_lost', 'provider_error', 'staff_cancelled')`,
+          ),
+          checkExpression(
             'Booking_cancelledBy_check_c8ccc774',
             sql`"cancelledBy" IN ('guest', 'admin', 'system')`,
           ),
@@ -147,8 +174,8 @@ export default class M extends Migration<never, End> {
             sql`"anonymizedAt" IS NULL OR ("guestGivenName" IS NULL AND "guestFamilyName" IS NULL AND "guestGivenNameLatin" IS NULL AND "guestFamilyNameLatin" IS NULL AND "guestEmail" IS NULL AND "guestPhoneE164" IS NULL AND "specialRequests" IS NULL)`,
           ),
           checkExpression(
-            'booking_cancelled_57c91fa9',
-            sql`("status" = 'cancelled') = ("cancelledAt" IS NOT NULL AND "cancelledBy" IS NOT NULL)`,
+            'booking_cancelled_5d64be3a',
+            sql`("status" = 'cancelled') = ("cancelledAt" IS NOT NULL) AND ("cancelledAt" IS NULL) = ("cancelledBy" IS NULL) AND ("cancelledAt" IS NULL) = ("cancellationCode" IS NULL)`,
           ),
           checkExpression(
             'booking_checked_in_d6bee978',
@@ -375,6 +402,40 @@ export default class M extends Migration<never, End> {
       }),
       this.createTable({
         schema: 'public',
+        table: 'NearbyPlace',
+        columns: [
+          col('code', 'text', { notNull: true, codecRef: { codecId: 'pg/text@1' } }),
+          col('id', 'uuid', { notNull: true, codecRef: { codecId: 'pg/uuid@1' } }),
+          col('kind', 'text', { notNull: true, codecRef: { codecId: 'pg/text@1' } }),
+          col('latitude', 'float8', { notNull: true, codecRef: { codecId: 'pg/float8@1' } }),
+          col('longitude', 'float8', { notNull: true, codecRef: { codecId: 'pg/float8@1' } }),
+          col('minutes', 'int4', { notNull: true, codecRef: { codecId: 'pg/int4@1' } }),
+          col('mode', 'text', { notNull: true, codecRef: { codecId: 'pg/text@1' } }),
+          col('name', 'jsonb', { notNull: true, codecRef: { codecId: 'pg/jsonb@1' } }),
+          col('propertyId', 'uuid', { notNull: true, codecRef: { codecId: 'pg/uuid@1' } }),
+          col('sortOrder', 'int4', {
+            notNull: true,
+            default: lit(0),
+            codecRef: { codecId: 'pg/int4@1' },
+          }),
+        ],
+        constraints: [
+          primaryKey(['id']),
+          checkExpression('NearbyPlace_mode_check_8988916e', sql`"mode" IN ('on_foot', 'drive')`),
+          checkExpression(
+            'NearbyPlace_name_shape_56208f23',
+            sql`jsonb_path_match("name", 'strict $.type() == "object" && exists($.keyvalue() ? (@.key == "en" && (@.value.type() == "string"))) && exists($.keyvalue() ? (@.key == "ja" && (@.value.type() == "string"))) && exists($.keyvalue() ? (@.key == "ko" && (@.value.type() == "string"))) && exists($.keyvalue() ? (@.key == "zhCN" && (@.value.type() == "string"))) && exists($.keyvalue() ? (@.key == "zhTW" && (@.value.type() == "string"))) && !exists($.keyvalue() ? (@.key != "en" && @.key != "ja" && @.key != "ko" && @.key != "zhCN" && @.key != "zhTW"))') IS TRUE`,
+          ),
+          checkExpression(
+            'nearby_place_in_japan_49405936',
+            sql`"latitude" BETWEEN 20 AND 46 AND "longitude" BETWEEN 122 AND 154`,
+          ),
+          checkExpression('nearby_place_kind_e1e111fa', sql`"kind" ~ '^[a-z][a-z0-9_]{0,31}$'`),
+          checkExpression('nearby_place_minutes_965633e5', sql`"minutes" BETWEEN 1 AND 600`),
+        ],
+      }),
+      this.createTable({
+        schema: 'public',
         table: 'NightAllocation',
         columns: [
           col('bookingId', 'uuid', { codecRef: { codecId: 'pg/uuid@1' } }),
@@ -485,9 +546,15 @@ export default class M extends Migration<never, End> {
           col('operation', 'text', { notNull: true, codecRef: { codecId: 'pg/text@1' } }),
           col('providerReference', 'text', { codecRef: { codecId: 'pg/text@1' } }),
           col('providerResponse', 'jsonb', { codecRef: { codecId: 'pg/jsonb@1' } }),
+          col('providerReturn', 'jsonb', { codecRef: { codecId: 'pg/jsonb@1' } }),
           col('requestedAt', 'timestamptz(3)', {
             notNull: true,
             codecRef: { codecId: 'pg/timestamptz-date@1', typeParams: { precision: 3 } },
+          }),
+          col('retryable', 'bool', {
+            notNull: true,
+            default: lit(false),
+            codecRef: { codecId: 'pg/bool@1' },
           }),
           col('status', 'text', { notNull: true, codecRef: { codecId: 'pg/text@1' } }),
         ],
@@ -514,6 +581,14 @@ export default class M extends Migration<never, End> {
             sql`"amountYen" >= 0 AND "attemptNo" >= 1`,
           ),
           checkExpression('payment_attempt_jpy_f4ba42ed', sql`"currency" = 'JPY'`),
+          checkExpression(
+            'payment_attempt_provider_return_c9851c42',
+            sql`"providerReturn" IS NULL OR ("operation" = 'authorize' AND jsonb_typeof("providerReturn") = 'object')`,
+          ),
+          checkExpression(
+            'payment_attempt_retryable_9dd2768b',
+            sql`NOT "retryable" OR "status" = 'failed'`,
+          ),
         ],
       }),
       this.createTable({
@@ -718,6 +793,27 @@ export default class M extends Migration<never, End> {
       }),
       this.createTable({
         schema: 'public',
+        table: 'Region',
+        columns: [
+          col('code', 'text', { notNull: true, codecRef: { codecId: 'pg/text@1' } }),
+          col('name', 'jsonb', { notNull: true, codecRef: { codecId: 'pg/jsonb@1' } }),
+          col('sortOrder', 'int4', {
+            notNull: true,
+            default: lit(0),
+            codecRef: { codecId: 'pg/int4@1' },
+          }),
+        ],
+        constraints: [
+          primaryKey(['code']),
+          checkExpression(
+            'Region_name_shape_56208f23',
+            sql`jsonb_path_match("name", 'strict $.type() == "object" && exists($.keyvalue() ? (@.key == "en" && (@.value.type() == "string"))) && exists($.keyvalue() ? (@.key == "ja" && (@.value.type() == "string"))) && exists($.keyvalue() ? (@.key == "ko" && (@.value.type() == "string"))) && exists($.keyvalue() ? (@.key == "zhCN" && (@.value.type() == "string"))) && exists($.keyvalue() ? (@.key == "zhTW" && (@.value.type() == "string"))) && !exists($.keyvalue() ? (@.key != "en" && @.key != "ja" && @.key != "ko" && @.key != "zhCN" && @.key != "zhTW"))') IS TRUE`,
+          ),
+          checkExpression('region_code_ebb22e1a', sql`"code" ~ '^[a-z][a-z0-9-]{0,39}$'`),
+        ],
+      }),
+      this.createTable({
+        schema: 'public',
         table: 'Review',
         columns: [
           col('authorCountry', 'text', { codecRef: { codecId: 'pg/text@1' } }),
@@ -912,6 +1008,12 @@ export default class M extends Migration<never, End> {
       }),
       this.addUnique({
         schema: 'public',
+        table: 'NearbyPlace',
+        constraint: 'NearbyPlace_propertyId_code_key',
+        columns: ['propertyId', 'code'],
+      }),
+      this.addUnique({
+        schema: 'public',
         table: 'NightAllocation',
         constraint: 'NightAllocation_holdId_inventoryDayId_key',
         columns: ['holdId', 'inventoryDayId'],
@@ -975,6 +1077,12 @@ export default class M extends Migration<never, End> {
         table: 'RoomType',
         constraint: 'RoomType_propertyId_code_key',
         columns: ['propertyId', 'code'],
+      }),
+      this.createIndex({
+        schema: 'public',
+        table: 'Area',
+        index: 'Area_regionCode_idx_65b6bdbe',
+        columns: ['regionCode'],
       }),
       this.createIndex({
         schema: 'public',
@@ -1054,6 +1162,12 @@ export default class M extends Migration<never, End> {
         table: 'InventoryDay',
         index: 'InventoryDay_roomTypeId_idx_0c4e04bc',
         columns: ['roomTypeId'],
+      }),
+      this.createIndex({
+        schema: 'public',
+        table: 'NearbyPlace',
+        index: 'NearbyPlace_propertyId_idx_4bcae41c',
+        columns: ['propertyId'],
       }),
       this.createIndex({
         schema: 'public',
@@ -1208,6 +1322,15 @@ export default class M extends Migration<never, End> {
       }),
       this.addForeignKey({
         schema: 'public',
+        table: 'Area',
+        foreignKey: {
+          name: 'Area_regionCode_fkey',
+          columns: ['regionCode'],
+          references: { schema: 'public', table: 'Region', columns: ['code'] },
+        },
+      }),
+      this.addForeignKey({
+        schema: 'public',
         table: 'Booking',
         foreignKey: {
           name: 'Booking_guestProfileId_fkey',
@@ -1300,6 +1423,16 @@ export default class M extends Migration<never, End> {
       }),
       this.addForeignKey({
         schema: 'public',
+        table: 'NearbyPlace',
+        foreignKey: {
+          name: 'NearbyPlace_propertyId_fkey',
+          columns: ['propertyId'],
+          references: { schema: 'public', table: 'Property', columns: ['id'] },
+          onDelete: 'cascade',
+        },
+      }),
+      this.addForeignKey({
+        schema: 'public',
         table: 'NightAllocation',
         foreignKey: {
           name: 'NightAllocation_bookingId_fkey',
@@ -1362,6 +1495,15 @@ export default class M extends Migration<never, End> {
           columns: ['roomTypeId'],
           references: { schema: 'public', table: 'RoomType', columns: ['id'] },
           onDelete: 'cascade',
+        },
+      }),
+      this.addForeignKey({
+        schema: 'public',
+        table: 'Property',
+        foreignKey: {
+          name: 'Property_region_area_fkey',
+          columns: ['region', 'area'],
+          references: { schema: 'public', table: 'Area', columns: ['regionCode', 'code'] },
         },
       }),
       this.addForeignKey({

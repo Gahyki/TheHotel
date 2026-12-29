@@ -1,6 +1,8 @@
 import { notImplemented } from '../core/errors.ts';
 import type { IsoDate, Locale, LocalTime, TierKind, Yen } from '../core/types.ts';
 
+// Browser-safe (exported by /client): no database code, no node: modules, here or in helpers.
+
 /** Tax-inclusive yen as shown to guests, e.g. "¥12,345" (no other currency, no decimals). */
 export function formatYen(_amountYen: Yen, _locale: Locale): string {
   return notImplemented('formatYen');

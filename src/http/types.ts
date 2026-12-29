@@ -2,6 +2,13 @@ import type { AdminGuard } from '../admin/types.ts';
 import type { HotelDeps } from '../core/deps.ts';
 import type { PaymentPort } from '../payments/port.ts';
 
+/** A write the API just committed; ids only, never guest details. */
+export type BookingApiEvent =
+  | { type: 'hold_created'; holdId: string }
+  | { type: 'hold_released'; holdId: string }
+  /** POST /bookings, POST /bookings/:id/payment and every admin booking action. */
+  | { type: 'booking_changed'; bookingId: string; holdId: string };
+
 export interface BookingApiOptions {
   deps: HotelDeps;
   /** Builds the payment port for one request; the consumer may read development-only test headers here. */
@@ -10,6 +17,13 @@ export interface BookingApiOptions {
   adminGuard?: AdminGuard;
   /** The prefix the consumer mounts the API under, e.g. '/api/hotel'. */
   basePath: string;
+  /**
+   * Awaited after each successful write and before the response is returned, e.g. to schedule
+   * deliverPendingMessages and resolvePendingPayments for the booking, or to set a cookie. Not called
+   * for reads or refused requests. A throw or rejection is ignored (the write has already
+   * committed), so the hook handles its own errors.
+   */
+  onChange?: (event: BookingApiEvent, request: Request) => void | Promise<void>;
 }
 
 /**
@@ -22,17 +36,23 @@ export interface BookingApiOptions {
  * - /admin routes go through requireAdmin (cross-site Sec-Fetch-Site, no guard or a null guard: 403).
  * - POST /holds passes clientKeyFor(request.headers, deps.settings); bookings get readClientIp.
  * - Public routes never return contact details: bookings are toPublicBookingView.
+ * - POST /bookings (same holdId) and POST /bookings/:id/payment are idempotent: a settled booking
+ *   answers 'confirmed' or 'failed' from its state.
  *
  * Routes (relative to basePath; JSON bodies; locale from ?locale= or Accept-Language):
  *   GET    /health
+ *   GET    /properties?region&area                                   -> PropertyList
  *   GET    /search?region&area&checkIn&checkOut&adults&children&rooms&minTier
  *   GET    /properties/:slug?checkIn&checkOut&adults&children&rooms
  *   GET    /properties/:slug/reviews?limit&order
+ *   GET    /properties/:slug/calendar?from&to&adults&children&rooms   -> PropertyCalendarNight[]
  *   POST   /holds                         { ratePlanId, checkIn, checkOut, adults, children, rooms }
  *   GET    /holds/:id
  *   DELETE /holds/:id
  *   POST   /bookings                      { holdId, guest, payment, acceptTerms }  -> public result
- *   POST   /bookings/:id/payment          { payment? }   (retry, or the return from a wallet) -> public result
+ *   POST   /bookings/:id/payment          { payment?, providerReturn? }  -> public result
+ *          (a retry, or the guest's return from a wallet: providerReturn is the provider's query
+ *          as string pairs, at most 20, names up to 64 and values up to 2,048 characters)
  *   GET    /admin/properties
  *   GET    /admin/bookings?propertyId&status&checkInFrom&checkInTo&search&cursor&limit
  *   GET    /admin/bookings/:id

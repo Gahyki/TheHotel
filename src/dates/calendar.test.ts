@@ -9,6 +9,7 @@ import {
   hotelLocalToInstant,
   instantToHotelLocal,
   isIsoDate,
+  nextLeapDay,
   nightsBetween,
   parseStay,
   todayInHotelZone,
@@ -60,6 +61,14 @@ describe('calendar dates', () => {
     expect(addDays(d('2028-02-28'), 1)).toBe('2028-02-29');
     expect(addDays(d('2027-02-28'), 1)).toBe('2027-03-01');
     expect(addDays(d('2028-03-01'), -1)).toBe('2028-02-29');
+  });
+
+  it('finds the next 29 February on or after a date', () => {
+    expect(nextLeapDay(d('2026-12-29'))).toBe('2028-02-29');
+    expect(nextLeapDay(d('2028-02-28'))).toBe('2028-02-29');
+    expect(nextLeapDay(d('2028-02-29'))).toBe('2028-02-29');
+    expect(nextLeapDay(d('2028-03-01'))).toBe('2032-02-29');
+    expect(nextLeapDay(d('2096-03-01'))).toBe('2104-02-29');
   });
 
   it('rejects check-out on or before check-in', () => {

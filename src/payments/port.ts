@@ -48,21 +48,40 @@ export interface RefundRequest extends BaseRequest {
   reason: 'guest_cancellation' | 'admin_cancellation' | 'inventory_lost' | 'other';
 }
 
+/** The query string the provider sent the guest back with, as name/value pairs (e.g. Kakao Pay's pg_token). */
+export type ProviderReturn = Readonly<Record<string, string>>;
+
 export interface RetrieveRequest {
   idempotencyKey: string;
   operation: PaymentOperation;
+  /**
+   * The last reference known for the attempt: for an authorize, what the provider last answered
+   * (null if it never answered); for capture, cancel_authorization and refund, the payment they act
+   * on until the provider answers with its own.
+   */
+  providerReference: string | null;
+  method: PaymentMethod;
+  amountYen: Yen;
+  /**
+   * Authorize only: the provider's return parameters, once the guest came back. A redirect flow that
+   * needs an approval call (e.g. Kakao Pay approve with tid and pg_token) makes it here, idempotently.
+   * The library stores them on the attempt, so the background resolver passes them too.
+   */
+  providerReturn: ProviderReturn | null;
 }
 
-export type DeclineCode =
-  | 'insufficient_funds'
-  | 'card_declined'
-  | 'expired_card'
-  | 'incorrect_cvc'
-  | 'authentication_required'
-  | 'fraud_suspected'
-  | 'limit_exceeded'
-  | 'wallet_cancelled'
-  | 'other';
+export const DECLINE_CODES = [
+  'insufficient_funds',
+  'card_declined',
+  'expired_card',
+  'incorrect_cvc',
+  'authentication_required',
+  'fraud_suspected',
+  'limit_exceeded',
+  'wallet_cancelled',
+  'other',
+] as const;
+export type DeclineCode = (typeof DECLINE_CODES)[number];
 
 export interface PaymentSucceeded {
   outcome: 'success';
@@ -141,7 +160,8 @@ export interface PaymentPort {
   refund(request: RefundRequest): Promise<PaymentResult>;
   /**
    * The provider's record for a key, or null when it never saw it. Used to settle timeouts and
-   * open actions ('action_required' while the guest has not finished).
+   * open actions ('action_required' while the guest has not finished). With providerReturn it also
+   * finishes an action the guest completed (the approval call), never moving money twice.
    */
   retrieve(request: RetrieveRequest): Promise<PaymentResult | null>;
 }

@@ -51,6 +51,23 @@ export type BookingStatus = (typeof BOOKING_STATUSES)[number];
 export type HoldStatus = 'active' | 'converted' | 'released';
 export type HoldReleaseReason = 'expired' | 'payment_failed' | 'guest_abandoned' | 'admin';
 export type CancellationActor = 'guest' | 'admin' | 'system';
+
+/**
+ * Why a booking was cancelled. attempts_exhausted: maxPaymentDeclines reached. hold_expired: the
+ * hold ran out before payment finished (including a wallet session the guest never completed).
+ * hold_released: the hold was given back (releaseHold). inventory_lost: a late payment success found
+ * the rooms gone. provider_error: the provider refused the payment with a non-retryable error.
+ * staff_cancelled: cancelBooking.
+ */
+export const BOOKING_CANCELLATION_CODES = [
+  'attempts_exhausted',
+  'hold_expired',
+  'hold_released',
+  'inventory_lost',
+  'provider_error',
+  'staff_cancelled',
+] as const;
+export type BookingCancellationCode = (typeof BOOKING_CANCELLATION_CODES)[number];
 export type FeeKind = 'per_stay' | 'per_night' | 'per_guest_night';
 export type NameScript = 'latin' | 'han' | 'kana' | 'hangul' | 'mixed' | 'other';
 

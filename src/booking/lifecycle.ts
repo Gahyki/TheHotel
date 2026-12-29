@@ -27,7 +27,8 @@ export async function previewCancellation(
 /**
  * Staff cancellation. Throws PAYMENT_IN_PROGRESS while an attempt of the booking is open or
  * unsettled, BOOKING_STATE_INVALID from other states. One transaction (Hold, then InventoryDay
- * locks): status cancelled, the stored policy evaluated at clock.now(), nights released, a 'pending'
+ * locks): status cancelled (actor admin, code staff_cancelled, reason as staff's note), the stored
+ * policy evaluated at clock.now(), nights released, a 'pending'
  * refund attempt (key paymentIdempotencyKey(id, 'refund', n), amount evaluation.refundYen) when
  * money is owed back, or a 'pending' cancel_authorization when an authorization was never captured,
  * and the cancellation email queued. Then the port call; its result settles the attempt, and

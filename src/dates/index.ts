@@ -10,6 +10,7 @@ export {
   instantToHotelLocal,
   isIsoDate,
   isLeapYear,
+  nextLeapDay,
   nightsBetween,
   parseIsoDate,
   parseLocalTime,

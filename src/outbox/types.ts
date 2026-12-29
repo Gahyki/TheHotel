@@ -1,5 +1,6 @@
 import type { HotelDeps } from '../core/deps.ts';
 import type { BookingStatus, IsoDate, Locale, LocalTime, Yen } from '../core/types.ts';
+import type { PriceLineKind } from '../pricing/types.ts';
 
 export type MessageKind = 'booking_confirmation' | 'booking_cancellation';
 /** 'cancelled': never sent because the guest's data was erased first. */
@@ -26,11 +27,28 @@ export interface BookingMessagePayload {
   adults: number;
   children: number;
   currency: 'JPY';
-  totalYen: Yen;
+  /** The booking's price lines in quote order. */
+  lines: BookingMessageLine[];
+  roomSubtotalYen: Yen;
+  feesYen: Yen;
   taxYen: Yen;
+  /** Tax-inclusive. */
+  totalYen: Yen;
   policyText: string;
   cancellationFeeYen: Yen | null;
   refundYen: Yen | null;
+}
+
+/** A PriceLine with its name already in the guest's language. */
+export interface BookingMessageLine {
+  kind: PriceLineKind;
+  code: string;
+  /** The fee's name on fee lines; null on room nights and tax, which the template labels. */
+  name: string | null;
+  date: IsoDate | null;
+  quantity: number;
+  unitYen: Yen;
+  amountYen: Yen;
 }
 
 export interface OutboundMessageView {

@@ -2,11 +2,14 @@ import type {
   HoldReleaseReason,
   HoldStatus,
   IsoDate,
+  LocalizedText,
+  LocalTime,
   Occupancy,
   PolicySnapshot,
   Stay,
 } from '../core/types.ts';
 import type { PriceQuote } from '../pricing/types.ts';
+import type { TierView } from '../search/types.ts';
 
 export interface AvailabilityQuery {
   roomTypeIds: readonly string[];
@@ -34,7 +37,7 @@ export interface CreateHoldInput {
   ratePlanId: string;
   stay: Stay;
   occupancy: Occupancy;
-  /** clientKeyFor(request headers, settings): SHA-256 hex of the client IP, or null when the cap is off. */
+  /** clientKeyFor(request headers, settings): HMAC-SHA256 hex of the client IP, or null when the cap is off. */
   clientKey: string | null;
 }
 
@@ -52,6 +55,10 @@ export interface HoldView {
   /** The quote the guest reviews; placing the booking fails with PRICE_CHANGED if it moved. */
   quote: PriceQuote;
   policy: PolicySnapshot;
+  /** What the guest-details and review step shows, read with the hold (even when sold out since). */
+  property: { slug: string; name: LocalizedText; checkInTime: LocalTime; checkOutTime: LocalTime };
+  roomType: { code: string; name: LocalizedText; tier: TierView };
+  ratePlan: { code: string; name: LocalizedText; refundable: boolean };
 }
 
 export interface SweepResult {

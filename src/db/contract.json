@@ -8,6 +8,10 @@
       "model": "Amenity",
       "namespace": "public"
     },
+    "Area": {
+      "model": "Area",
+      "namespace": "public"
+    },
     "Booking": {
       "model": "Booking",
       "namespace": "public"
@@ -26,6 +30,10 @@
     },
     "InventoryDay": {
       "model": "InventoryDay",
+      "namespace": "public"
+    },
+    "NearbyPlace": {
+      "model": "NearbyPlace",
       "namespace": "public"
     },
     "NightAllocation": {
@@ -64,6 +72,10 @@
       "model": "RatePlan",
       "namespace": "public"
     },
+    "Region": {
+      "model": "Region",
+      "namespace": "public"
+    },
     "Review": {
       "model": "Review",
       "namespace": "public"
@@ -85,6 +97,35 @@
     "namespaces": {
       "public": {
         "enum": {
+          "BookingCancellationCode": {
+            "codecId": "pg/text@1",
+            "members": [
+              {
+                "name": "attempts_exhausted",
+                "value": "attempts_exhausted"
+              },
+              {
+                "name": "hold_expired",
+                "value": "hold_expired"
+              },
+              {
+                "name": "hold_released",
+                "value": "hold_released"
+              },
+              {
+                "name": "inventory_lost",
+                "value": "inventory_lost"
+              },
+              {
+                "name": "provider_error",
+                "value": "provider_error"
+              },
+              {
+                "name": "staff_cancelled",
+                "value": "staff_cancelled"
+              }
+            ]
+          },
           "BookingStatus": {
             "codecId": "pg/text@1",
             "members": [
@@ -386,6 +427,19 @@
                 "value": "standard"
               }
             ]
+          },
+          "TravelMode": {
+            "codecId": "pg/text@1",
+            "members": [
+              {
+                "name": "on_foot",
+                "value": "on_foot"
+              },
+              {
+                "name": "drive",
+                "value": "drive"
+              }
+            ]
           }
         },
         "models": {
@@ -484,6 +538,94 @@
               "table": "Amenity"
             }
           },
+          "Area": {
+            "fields": {
+              "code": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/text@1",
+                  "kind": "scalar"
+                }
+              },
+              "name": {
+                "nullable": false,
+                "type": {
+                  "entityKind": "valueObject",
+                  "entityName": "LocalizedText",
+                  "kind": "valueObject",
+                  "namespaceId": "public",
+                  "plane": "storage"
+                }
+              },
+              "regionCode": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/text@1",
+                  "kind": "scalar"
+                }
+              },
+              "sortOrder": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/int4@1",
+                  "kind": "scalar"
+                }
+              }
+            },
+            "relations": {
+              "properties": {
+                "cardinality": "1:N",
+                "on": {
+                  "localFields": [
+                    "regionCode",
+                    "code"
+                  ],
+                  "targetFields": [
+                    "region",
+                    "area"
+                  ]
+                },
+                "to": {
+                  "model": "Property",
+                  "namespace": "public"
+                }
+              },
+              "region": {
+                "cardinality": "N:1",
+                "nullable": false,
+                "on": {
+                  "localFields": [
+                    "regionCode"
+                  ],
+                  "targetFields": [
+                    "code"
+                  ]
+                },
+                "to": {
+                  "model": "Region",
+                  "namespace": "public"
+                }
+              }
+            },
+            "storage": {
+              "fields": {
+                "code": {
+                  "column": "code"
+                },
+                "name": {
+                  "column": "name"
+                },
+                "regionCode": {
+                  "column": "regionCode"
+                },
+                "sortOrder": {
+                  "column": "sortOrder"
+                }
+              },
+              "namespaceId": "public",
+              "table": "Area"
+            }
+          },
           "Booking": {
             "fields": {
               "adults": {
@@ -501,6 +643,19 @@
                   "typeParams": {
                     "precision": 3
                   }
+                }
+              },
+              "cancellationCode": {
+                "nullable": true,
+                "type": {
+                  "codecId": "pg/text@1",
+                  "kind": "scalar"
+                },
+                "valueSet": {
+                  "entityKind": "enum",
+                  "entityName": "BookingCancellationCode",
+                  "namespaceId": "public",
+                  "plane": "domain"
                 }
               },
               "cancellationFeeYen": {
@@ -993,6 +1148,9 @@
                 },
                 "anonymizedAt": {
                   "column": "anonymizedAt"
+                },
+                "cancellationCode": {
+                  "column": "cancellationCode"
                 },
                 "cancellationFeeYen": {
                   "column": "cancellationFeeYen"
@@ -1881,6 +2039,143 @@
               "table": "InventoryDay"
             }
           },
+          "NearbyPlace": {
+            "fields": {
+              "code": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/text@1",
+                  "kind": "scalar"
+                }
+              },
+              "id": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/uuid@1",
+                  "kind": "scalar"
+                }
+              },
+              "kind": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/text@1",
+                  "kind": "scalar"
+                }
+              },
+              "latitude": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/float8@1",
+                  "kind": "scalar"
+                }
+              },
+              "longitude": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/float8@1",
+                  "kind": "scalar"
+                }
+              },
+              "minutes": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/int4@1",
+                  "kind": "scalar"
+                }
+              },
+              "mode": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/text@1",
+                  "kind": "scalar"
+                },
+                "valueSet": {
+                  "entityKind": "enum",
+                  "entityName": "TravelMode",
+                  "namespaceId": "public",
+                  "plane": "domain"
+                }
+              },
+              "name": {
+                "nullable": false,
+                "type": {
+                  "entityKind": "valueObject",
+                  "entityName": "LocalizedText",
+                  "kind": "valueObject",
+                  "namespaceId": "public",
+                  "plane": "storage"
+                }
+              },
+              "propertyId": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/uuid@1",
+                  "kind": "scalar"
+                }
+              },
+              "sortOrder": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/int4@1",
+                  "kind": "scalar"
+                }
+              }
+            },
+            "relations": {
+              "property": {
+                "cardinality": "N:1",
+                "nullable": false,
+                "on": {
+                  "localFields": [
+                    "propertyId"
+                  ],
+                  "targetFields": [
+                    "id"
+                  ]
+                },
+                "to": {
+                  "model": "Property",
+                  "namespace": "public"
+                }
+              }
+            },
+            "storage": {
+              "fields": {
+                "code": {
+                  "column": "code"
+                },
+                "id": {
+                  "column": "id"
+                },
+                "kind": {
+                  "column": "kind"
+                },
+                "latitude": {
+                  "column": "latitude"
+                },
+                "longitude": {
+                  "column": "longitude"
+                },
+                "minutes": {
+                  "column": "minutes"
+                },
+                "mode": {
+                  "column": "mode"
+                },
+                "name": {
+                  "column": "name"
+                },
+                "propertyId": {
+                  "column": "propertyId"
+                },
+                "sortOrder": {
+                  "column": "sortOrder"
+                }
+              },
+              "namespaceId": "public",
+              "table": "NearbyPlace"
+            }
+          },
           "NightAllocation": {
             "fields": {
               "bookingId": {
@@ -2360,6 +2655,13 @@
                   "kind": "scalar"
                 }
               },
+              "providerReturn": {
+                "nullable": true,
+                "type": {
+                  "codecId": "pg/jsonb@1",
+                  "kind": "scalar"
+                }
+              },
               "requestedAt": {
                 "nullable": false,
                 "type": {
@@ -2368,6 +2670,13 @@
                   "typeParams": {
                     "precision": 3
                   }
+                }
+              },
+              "retryable": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/bool@1",
+                  "kind": "scalar"
                 }
               },
               "status": {
@@ -2449,8 +2758,14 @@
                 "providerResponse": {
                   "column": "providerResponse"
                 },
+                "providerReturn": {
+                  "column": "providerReturn"
+                },
                 "requestedAt": {
                   "column": "requestedAt"
+                },
+                "retryable": {
+                  "column": "retryable"
                 },
                 "status": {
                   "column": "status"
@@ -2830,6 +3145,21 @@
                   "namespace": "public"
                 }
               },
+              "nearby": {
+                "cardinality": "1:N",
+                "on": {
+                  "localFields": [
+                    "id"
+                  ],
+                  "targetFields": [
+                    "propertyId"
+                  ]
+                },
+                "to": {
+                  "model": "NearbyPlace",
+                  "namespace": "public"
+                }
+              },
               "photos": {
                 "cardinality": "1:N",
                 "on": {
@@ -2857,6 +3187,24 @@
                 },
                 "to": {
                   "model": "CancellationPolicy",
+                  "namespace": "public"
+                }
+              },
+              "regionArea": {
+                "cardinality": "N:1",
+                "nullable": false,
+                "on": {
+                  "localFields": [
+                    "region",
+                    "area"
+                  ],
+                  "targetFields": [
+                    "regionCode",
+                    "code"
+                  ]
+                },
+                "to": {
+                  "model": "Area",
                   "namespace": "public"
                 }
               },
@@ -3404,6 +3752,66 @@
               },
               "namespaceId": "public",
               "table": "RatePlan"
+            }
+          },
+          "Region": {
+            "fields": {
+              "code": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/text@1",
+                  "kind": "scalar"
+                }
+              },
+              "name": {
+                "nullable": false,
+                "type": {
+                  "entityKind": "valueObject",
+                  "entityName": "LocalizedText",
+                  "kind": "valueObject",
+                  "namespaceId": "public",
+                  "plane": "storage"
+                }
+              },
+              "sortOrder": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/int4@1",
+                  "kind": "scalar"
+                }
+              }
+            },
+            "relations": {
+              "areas": {
+                "cardinality": "1:N",
+                "on": {
+                  "localFields": [
+                    "code"
+                  ],
+                  "targetFields": [
+                    "regionCode"
+                  ]
+                },
+                "to": {
+                  "model": "Area",
+                  "namespace": "public"
+                }
+              }
+            },
+            "storage": {
+              "fields": {
+                "code": {
+                  "column": "code"
+                },
+                "name": {
+                  "column": "name"
+                },
+                "sortOrder": {
+                  "column": "sortOrder"
+                }
+              },
+              "namespaceId": "public",
+              "table": "Region"
             }
           },
           "Review": {
@@ -4167,8 +4575,91 @@
                 }
               ]
             },
+            "Area": {
+              "checks": [
+                {
+                  "expression": "jsonb_path_match(\"name\", 'strict $.type() == \"object\" && exists($.keyvalue() ? (@.key == \"en\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"ja\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"ko\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"zhCN\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"zhTW\" && (@.value.type() == \"string\"))) && !exists($.keyvalue() ? (@.key != \"en\" && @.key != \"ja\" && @.key != \"ko\" && @.key != \"zhCN\" && @.key != \"zhTW\"))') IS TRUE",
+                  "name": "Area_name_shape_56208f23",
+                  "prefix": "Area_name_shape"
+                },
+                {
+                  "expression": "\"code\" ~ '^[a-z][a-z0-9-]{0,39}$'",
+                  "name": "area_code_ebb22e1a",
+                  "prefix": "area_code"
+                }
+              ],
+              "columns": {
+                "code": {
+                  "codecId": "pg/text@1",
+                  "dataType": "pg/text",
+                  "nullable": false
+                },
+                "name": {
+                  "codecId": "pg/jsonb@1",
+                  "dataType": "pg/jsonb",
+                  "nullable": false
+                },
+                "regionCode": {
+                  "codecId": "pg/text@1",
+                  "dataType": "pg/text",
+                  "nullable": false
+                },
+                "sortOrder": {
+                  "codecId": "pg/int4@1",
+                  "dataType": "pg/int4",
+                  "default": {
+                    "kind": "literal",
+                    "value": 0
+                  },
+                  "nullable": false
+                }
+              },
+              "foreignKeys": [
+                {
+                  "index": {
+                    "name": "Area_regionCode_idx_65b6bdbe"
+                  },
+                  "source": {
+                    "columns": [
+                      "regionCode"
+                    ],
+                    "namespaceId": "public",
+                    "tableName": "Area"
+                  },
+                  "target": {
+                    "columns": [
+                      "code"
+                    ],
+                    "namespaceId": "public",
+                    "tableName": "Region"
+                  }
+                }
+              ],
+              "indexes": [
+                {
+                  "columns": [
+                    "regionCode"
+                  ],
+                  "name": "Area_regionCode_idx_65b6bdbe",
+                  "prefix": "Area_regionCode_idx",
+                  "unique": false
+                }
+              ],
+              "primaryKey": {
+                "columns": [
+                  "regionCode",
+                  "code"
+                ]
+              },
+              "uniques": []
+            },
             "Booking": {
               "checks": [
+                {
+                  "expression": "\"cancellationCode\" IN ('attempts_exhausted', 'hold_expired', 'hold_released', 'inventory_lost', 'provider_error', 'staff_cancelled')",
+                  "name": "Booking_cancellationCode_check_d214d932",
+                  "prefix": "Booking_cancellationCode_check"
+                },
                 {
                   "expression": "\"cancelledBy\" IN ('guest', 'admin', 'system')",
                   "name": "Booking_cancelledBy_check_c8ccc774",
@@ -4200,8 +4691,8 @@
                   "prefix": "booking_anonymized"
                 },
                 {
-                  "expression": "(\"status\" = 'cancelled') = (\"cancelledAt\" IS NOT NULL AND \"cancelledBy\" IS NOT NULL)",
-                  "name": "booking_cancelled_57c91fa9",
+                  "expression": "(\"status\" = 'cancelled') = (\"cancelledAt\" IS NOT NULL) AND (\"cancelledAt\" IS NULL) = (\"cancelledBy\" IS NULL) AND (\"cancelledAt\" IS NULL) = (\"cancellationCode\" IS NULL)",
+                  "name": "booking_cancelled_5d64be3a",
                   "prefix": "booking_cancelled"
                 },
                 {
@@ -4257,6 +4748,17 @@
                   "nullable": true,
                   "typeParams": {
                     "precision": 3
+                  }
+                },
+                "cancellationCode": {
+                  "codecId": "pg/text@1",
+                  "dataType": "pg/text",
+                  "nullable": true,
+                  "valueSet": {
+                    "entityKind": "valueSet",
+                    "entityName": "BookingCancellationCode",
+                    "namespaceId": "public",
+                    "plane": "storage"
                   }
                 },
                 "cancellationFeeYen": {
@@ -5352,6 +5854,142 @@
                 }
               ]
             },
+            "NearbyPlace": {
+              "checks": [
+                {
+                  "expression": "\"mode\" IN ('on_foot', 'drive')",
+                  "name": "NearbyPlace_mode_check_8988916e",
+                  "prefix": "NearbyPlace_mode_check"
+                },
+                {
+                  "expression": "jsonb_path_match(\"name\", 'strict $.type() == \"object\" && exists($.keyvalue() ? (@.key == \"en\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"ja\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"ko\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"zhCN\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"zhTW\" && (@.value.type() == \"string\"))) && !exists($.keyvalue() ? (@.key != \"en\" && @.key != \"ja\" && @.key != \"ko\" && @.key != \"zhCN\" && @.key != \"zhTW\"))') IS TRUE",
+                  "name": "NearbyPlace_name_shape_56208f23",
+                  "prefix": "NearbyPlace_name_shape"
+                },
+                {
+                  "expression": "\"latitude\" BETWEEN 20 AND 46 AND \"longitude\" BETWEEN 122 AND 154",
+                  "name": "nearby_place_in_japan_49405936",
+                  "prefix": "nearby_place_in_japan"
+                },
+                {
+                  "expression": "\"kind\" ~ '^[a-z][a-z0-9_]{0,31}$'",
+                  "name": "nearby_place_kind_e1e111fa",
+                  "prefix": "nearby_place_kind"
+                },
+                {
+                  "expression": "\"minutes\" BETWEEN 1 AND 600",
+                  "name": "nearby_place_minutes_965633e5",
+                  "prefix": "nearby_place_minutes"
+                }
+              ],
+              "columns": {
+                "code": {
+                  "codecId": "pg/text@1",
+                  "dataType": "pg/text",
+                  "nullable": false
+                },
+                "id": {
+                  "codecId": "pg/uuid@1",
+                  "dataType": "pg/uuid",
+                  "nullable": false
+                },
+                "kind": {
+                  "codecId": "pg/text@1",
+                  "dataType": "pg/text",
+                  "nullable": false
+                },
+                "latitude": {
+                  "codecId": "pg/float8@1",
+                  "dataType": "pg/float8",
+                  "nullable": false
+                },
+                "longitude": {
+                  "codecId": "pg/float8@1",
+                  "dataType": "pg/float8",
+                  "nullable": false
+                },
+                "minutes": {
+                  "codecId": "pg/int4@1",
+                  "dataType": "pg/int4",
+                  "nullable": false
+                },
+                "mode": {
+                  "codecId": "pg/text@1",
+                  "dataType": "pg/text",
+                  "nullable": false,
+                  "valueSet": {
+                    "entityKind": "valueSet",
+                    "entityName": "TravelMode",
+                    "namespaceId": "public",
+                    "plane": "storage"
+                  }
+                },
+                "name": {
+                  "codecId": "pg/jsonb@1",
+                  "dataType": "pg/jsonb",
+                  "nullable": false
+                },
+                "propertyId": {
+                  "codecId": "pg/uuid@1",
+                  "dataType": "pg/uuid",
+                  "nullable": false
+                },
+                "sortOrder": {
+                  "codecId": "pg/int4@1",
+                  "dataType": "pg/int4",
+                  "default": {
+                    "kind": "literal",
+                    "value": 0
+                  },
+                  "nullable": false
+                }
+              },
+              "foreignKeys": [
+                {
+                  "index": {
+                    "name": "NearbyPlace_propertyId_idx_4bcae41c"
+                  },
+                  "onDelete": "cascade",
+                  "source": {
+                    "columns": [
+                      "propertyId"
+                    ],
+                    "namespaceId": "public",
+                    "tableName": "NearbyPlace"
+                  },
+                  "target": {
+                    "columns": [
+                      "id"
+                    ],
+                    "namespaceId": "public",
+                    "tableName": "Property"
+                  }
+                }
+              ],
+              "indexes": [
+                {
+                  "columns": [
+                    "propertyId"
+                  ],
+                  "name": "NearbyPlace_propertyId_idx_4bcae41c",
+                  "prefix": "NearbyPlace_propertyId_idx",
+                  "unique": false
+                }
+              ],
+              "primaryKey": {
+                "columns": [
+                  "id"
+                ]
+              },
+              "uniques": [
+                {
+                  "columns": [
+                    "propertyId",
+                    "code"
+                  ]
+                }
+              ]
+            },
             "NightAllocation": {
               "checks": [
                 {
@@ -5752,6 +6390,16 @@
                   "expression": "\"currency\" = 'JPY'",
                   "name": "payment_attempt_jpy_f4ba42ed",
                   "prefix": "payment_attempt_jpy"
+                },
+                {
+                  "expression": "\"providerReturn\" IS NULL OR (\"operation\" = 'authorize' AND jsonb_typeof(\"providerReturn\") = 'object')",
+                  "name": "payment_attempt_provider_return_c9851c42",
+                  "prefix": "payment_attempt_provider_return"
+                },
+                {
+                  "expression": "NOT \"retryable\" OR \"status\" = 'failed'",
+                  "name": "payment_attempt_retryable_9dd2768b",
+                  "prefix": "payment_attempt_retryable"
                 }
               ],
               "columns": {
@@ -5849,6 +6497,11 @@
                   "dataType": "pg/jsonb",
                   "nullable": true
                 },
+                "providerReturn": {
+                  "codecId": "pg/jsonb@1",
+                  "dataType": "pg/jsonb",
+                  "nullable": true
+                },
                 "requestedAt": {
                   "codecId": "pg/timestamptz-date@1",
                   "dataType": "pg/timestamptz",
@@ -5856,6 +6509,15 @@
                   "typeParams": {
                     "precision": 3
                   }
+                },
+                "retryable": {
+                  "codecId": "pg/bool@1",
+                  "dataType": "pg/bool",
+                  "default": {
+                    "kind": "literal",
+                    "value": false
+                  },
+                  "nullable": false
                 },
                 "status": {
                   "codecId": "pg/text@1",
@@ -6245,7 +6907,29 @@
                   }
                 }
               },
-              "foreignKeys": [],
+              "foreignKeys": [
+                {
+                  "index": {
+                    "name": "Property_region_area_idx_35d085af"
+                  },
+                  "source": {
+                    "columns": [
+                      "region",
+                      "area"
+                    ],
+                    "namespaceId": "public",
+                    "tableName": "Property"
+                  },
+                  "target": {
+                    "columns": [
+                      "regionCode",
+                      "code"
+                    ],
+                    "namespaceId": "public",
+                    "tableName": "Area"
+                  }
+                }
+              ],
               "indexes": [
                 {
                   "columns": [
@@ -6679,6 +7363,49 @@
                   ]
                 }
               ]
+            },
+            "Region": {
+              "checks": [
+                {
+                  "expression": "jsonb_path_match(\"name\", 'strict $.type() == \"object\" && exists($.keyvalue() ? (@.key == \"en\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"ja\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"ko\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"zhCN\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"zhTW\" && (@.value.type() == \"string\"))) && !exists($.keyvalue() ? (@.key != \"en\" && @.key != \"ja\" && @.key != \"ko\" && @.key != \"zhCN\" && @.key != \"zhTW\"))') IS TRUE",
+                  "name": "Region_name_shape_56208f23",
+                  "prefix": "Region_name_shape"
+                },
+                {
+                  "expression": "\"code\" ~ '^[a-z][a-z0-9-]{0,39}$'",
+                  "name": "region_code_ebb22e1a",
+                  "prefix": "region_code"
+                }
+              ],
+              "columns": {
+                "code": {
+                  "codecId": "pg/text@1",
+                  "dataType": "pg/text",
+                  "nullable": false
+                },
+                "name": {
+                  "codecId": "pg/jsonb@1",
+                  "dataType": "pg/jsonb",
+                  "nullable": false
+                },
+                "sortOrder": {
+                  "codecId": "pg/int4@1",
+                  "dataType": "pg/int4",
+                  "default": {
+                    "kind": "literal",
+                    "value": 0
+                  },
+                  "nullable": false
+                }
+              },
+              "foreignKeys": [],
+              "indexes": [],
+              "primaryKey": {
+                "columns": [
+                  "code"
+                ]
+              },
+              "uniques": []
             },
             "Review": {
               "checks": [
@@ -7358,6 +8085,17 @@
             }
           },
           "valueSet": {
+            "BookingCancellationCode": {
+              "kind": "valueSet",
+              "values": [
+                "attempts_exhausted",
+                "hold_expired",
+                "hold_released",
+                "inventory_lost",
+                "provider_error",
+                "staff_cancelled"
+              ]
+            },
             "BookingStatus": {
               "kind": "valueSet",
               "values": [
@@ -7485,6 +8223,13 @@
                 "superior",
                 "standard"
               ]
+            },
+            "TravelMode": {
+              "kind": "valueSet",
+              "values": [
+                "on_foot",
+                "drive"
+              ]
             }
           }
         },
@@ -7492,10 +8237,10 @@
         "kind": "postgres-schema"
       }
     },
-    "storageHash": "fd64f9778d01daa7c365adc700acc32ae0d3cfa00cd5d51717dc8f3e28d472a3"
+    "storageHash": "9fa5ca7be150609166fc3969666c9790c7c3b051b72da94d1babf802e6524b72"
   },
   "execution": {
-    "executionHash": "f951bc66c861c2c4951b6784ff7ed54ae3c59197db9bee66f4f0a7e2e3c0a7c2",
+    "executionHash": "6932778e3d21e3d8cc87df496c59d661a2d477932038354c299a85c4e98ce916",
     "mutations": {
       "defaults": [
         {
@@ -7722,6 +8467,17 @@
           "ref": {
             "entry": "InventoryDay",
             "field": "updatedAt",
+            "namespace": "public"
+          }
+        },
+        {
+          "onCreate": {
+            "id": "uuidv7",
+            "kind": "generator"
+          },
+          "ref": {
+            "entry": "NearbyPlace",
+            "field": "id",
             "namespace": "public"
           }
         },

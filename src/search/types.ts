@@ -6,16 +6,25 @@ import type {
   PolicySnapshot,
   Stay,
   TierKind,
+  Yen,
 } from '../core/types.ts';
 import type { PriceQuote } from '../pricing/types.ts';
 
 export interface SearchQuery {
+  /** A region code (Region.code). */
   region?: string;
+  /** An area code within the region (Area.code). */
   area?: string;
   stay: Stay;
   occupancy: Occupancy;
   /** Keeps room types whose tier class is this or better (tierKindAtLeast); omit for every tier. */
   minTier?: TierKind;
+}
+
+/** A region or an area: its code (as used in URLs and SearchQuery) and its name. */
+export interface PlaceView {
+  code: string;
+  name: LocalizedText;
 }
 
 export interface PhotoView {
@@ -74,9 +83,10 @@ export interface PropertySearchHit {
   slug: string;
   name: LocalizedText;
   tagline: LocalizedText;
-  region: string;
-  area: string;
+  region: PlaceView;
+  area: PlaceView;
   rating: RatingSummary | null;
+  /** The cover: the property photo (not a room's) with the lowest sortOrder. */
   photo: PhotoView | null;
   /** Cheapest tax-inclusive total among the offers. */
   fromTotalYen: number;
@@ -123,8 +133,8 @@ export interface PropertyDetail {
   name: LocalizedText;
   tagline: LocalizedText;
   description: LocalizedText;
-  region: string;
-  area: string;
+  region: PlaceView;
+  area: PlaceView;
   address: {
     postalCode: string;
     prefecture: string;
@@ -142,7 +152,70 @@ export interface PropertyDetail {
   roomTypes: RoomTypeView[];
   amenities: AmenityView[];
   photos: PhotoView[];
+  /** Ordered by sortOrder. */
+  nearby: NearbyPlaceView[];
   rating: RatingSummary | null;
   /** Present when a stay was asked for. */
   offers: RoomOffer[] | null;
+}
+
+export interface NearbyPlaceView {
+  code: string;
+  /** The site's icon and grouping key, e.g. 'beach' or 'supermarket'. */
+  kind: string;
+  name: LocalizedText;
+  location: { latitude: number; longitude: number };
+  /** Travel time from the property. */
+  minutes: number;
+  mode: 'on_foot' | 'drive';
+}
+
+export interface PropertyListQuery {
+  region?: string;
+  area?: string;
+}
+
+/** A property before any dates are chosen (home page, map, region select). */
+export interface PropertySummary {
+  id: string;
+  slug: string;
+  name: LocalizedText;
+  tagline: LocalizedText;
+  region: PlaceView;
+  area: PlaceView;
+  location: { latitude: number; longitude: number };
+  /** The cover: the property photo (not a room's) with the lowest sortOrder. */
+  photo: PhotoView | null;
+  rating: RatingSummary | null;
+}
+
+export interface PropertyList {
+  /** Active properties, by region and area sortOrder, then slug. */
+  properties: PropertySummary[];
+  /** Every listed property's reviews counted together; null when there are none. */
+  rating: RatingSummary | null;
+}
+
+export interface PropertyCalendarQuery {
+  propertyId: string;
+  from: IsoDate;
+  /** Exclusive; at most 92 nights after from. */
+  to: IsoDate;
+  occupancy: Occupancy;
+}
+
+/** One night of a property's calendar, for a date picker. */
+export interface PropertyCalendarNight {
+  date: IsoDate;
+  /**
+   * Room types that fit the occupancy and have occupancy.rooms rooms free that night (not stopped),
+   * with a rate. Empty for nights before today (Asia/Tokyo) or past the booking horizon.
+   */
+  roomTypeIds: string[];
+  /**
+   * The lowest nightly rate of one room among those room types' active rate plans (RateDay
+   * overrides applied) plus its consumption tax (consumptionTax on that rate), before fees; null
+   * when none is open. A "from" price, never a stay total.
+   */
+  fromNightlyYen: Yen | null;
 }

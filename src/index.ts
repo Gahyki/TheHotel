@@ -11,7 +11,12 @@ export {
   isHotelError,
   validationError,
 } from './core/errors.ts';
-export { DEFAULT_SETTINGS, type HotelSettings, resolveSettings } from './core/settings.ts';
+export {
+  DEFAULT_SETTINGS,
+  type HotelSettings,
+  MIN_CLIENT_KEY_SECRET_LENGTH,
+  resolveSettings,
+} from './core/settings.ts';
 export {
   assertTierLadder,
   type TierRank,

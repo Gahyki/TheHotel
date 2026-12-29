@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { AuthorizeRequest } from '../payments/port.ts';
+import type { AuthorizeRequest, ProviderReturn, RetrieveRequest } from '../payments/port.ts';
 import { createFakePaymentPort } from './payments.ts';
 
 const request = (key: string): AuthorizeRequest => ({
@@ -12,6 +12,15 @@ const request = (key: string): AuthorizeRequest => ({
   description: 'test',
   customer: { email: 'guest@example.com', name: 'Guest', phoneE164: null, ip: null },
   metadata: {},
+});
+
+const lookup = (key: string, providerReturn: ProviderReturn | null = null): RetrieveRequest => ({
+  idempotencyKey: key,
+  operation: 'authorize',
+  providerReference: null,
+  method: 'alipay',
+  amountYen: 33_000,
+  providerReturn,
 });
 
 describe('fake payment port', () => {
@@ -29,9 +38,7 @@ describe('fake payment port', () => {
     const port = createFakePaymentPort({ timeoutsApplied: true });
     port.queue('authorize', 'timeout');
     expect((await port.authorize(request('k1'))).outcome).toBe('timeout');
-    expect((await port.retrieve({ idempotencyKey: 'k1', operation: 'authorize' }))?.outcome).toBe(
-      'success',
-    );
+    expect((await port.retrieve(lookup('k1')))?.outcome).toBe('success');
     expect((await port.authorize(request('k1'))).outcome).toBe('success');
     expect(port.applied('authorize')).toEqual(['k1']);
   });
@@ -51,17 +58,27 @@ describe('fake payment port: wallets and requests in flight', () => {
     expect(first.outcome).toBe('action_required');
     expect((await port.authorize(request('k1'))).outcome).toBe('action_required');
     port.completeAction('k1', 'success');
-    const settled = await port.retrieve({ idempotencyKey: 'k1', operation: 'authorize' });
+    const settled = await port.retrieve(lookup('k1'));
     expect(settled?.outcome).toBe('success');
     if (first.outcome === 'action_required' && settled?.outcome === 'success') {
       expect(settled.providerReference).toBe(first.providerReference);
     }
     await port.authorize(request('k2'));
     port.completeAction('k2', 'declined');
-    expect((await port.retrieve({ idempotencyKey: 'k2', operation: 'authorize' }))?.outcome).toBe(
-      'declined',
-    );
+    expect((await port.retrieve(lookup('k2')))?.outcome).toBe('declined');
     expect(port.applied('authorize')).toEqual(['k1']);
+  });
+
+  it('records what each retrieve was given, including the provider return', async () => {
+    const port = createFakePaymentPort();
+    await port.retrieve(lookup('k1', { pg_token: 'token-1' }));
+    expect(port.calls).toEqual([
+      {
+        operation: 'retrieve',
+        idempotencyKey: 'k1',
+        request: lookup('k1', { pg_token: 'token-1' }),
+      },
+    ]);
   });
 
   it('refuses a second request with a key that is still in flight', async () => {

@@ -188,7 +188,7 @@ describeDb('ownership and privacy constraints', (database) => {
     await expect(allocation(active.id, null, now)).resolves.toBeDefined();
   });
 
-  it('keeps a hold client key only as a SHA-256 hex on an active hold', async () => {
+  it('keeps a hold client key only as a 64-hex key on an active hold', async () => {
     const { hold } = rows;
     await expect(hold('active', '203.0.113.7')).rejects.toThrow();
     await expect(hold('converted', hash)).rejects.toThrow();
@@ -263,5 +263,45 @@ describeDb('ownership and privacy constraints', (database) => {
     await expect(
       attempt(2, { type: 'qr', data: 'https://pay.example.test/qr' }),
     ).resolves.toBeDefined();
+  });
+
+  it('marks only failed attempts retryable and keeps provider returns on authorizations', async () => {
+    const { db, booking } = rows;
+    const attempt = (n: number, values: Record<string, unknown>) =>
+      db.orm.public.PaymentAttempt.create({
+        bookingId: booking.id,
+        operation: 'authorize',
+        attemptNo: n,
+        method: 'kakao_pay',
+        status: 'failed',
+        amountYen: 1000,
+        idempotencyKey: `constraint:${booking.id}:return:${n}`,
+        requestedAt: now,
+        ...values,
+      });
+    await expect(attempt(10, { status: 'timed_out', retryable: true })).rejects.toThrow();
+    await expect(attempt(11, { retryable: true })).resolves.toMatchObject({ retryable: true });
+    await expect(
+      attempt(12, { operation: 'refund', providerReturn: { pg_token: 't' } }),
+    ).rejects.toThrow();
+    await expect(attempt(13, { providerReturn: ['t'] })).rejects.toThrow();
+    await expect(attempt(14, { providerReturn: { pg_token: 't' } })).resolves.toBeDefined();
+  });
+
+  it('gives every cancelled booking a cancellation code', async () => {
+    const { db, booking } = rows;
+    const target = db.orm.public.Booking.where({ id: booking.id });
+    const cancelled = {
+      status: 'cancelled' as const,
+      cancelledAt: now,
+      cancelledBy: 'admin' as const,
+    };
+    await expect(target.updateFirst(cancelled)).rejects.toThrow();
+    await expect(
+      target.updateFirst({ ...cancelled, cancellationCode: 'staff_cancelled' }),
+    ).resolves.toMatchObject({ cancellationCode: 'staff_cancelled' });
+    await expect(
+      target.updateFirst({ status: 'confirmed', cancelledAt: null, cancelledBy: null }),
+    ).rejects.toThrow();
   });
 });

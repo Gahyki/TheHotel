@@ -2,6 +2,8 @@ import { notImplemented } from '../core/errors.ts';
 import type { NameScript } from '../core/types.ts';
 import type { GuestInput, ValidGuest } from './types.ts';
 
+// Browser-safe (exported by /client): no database code, no node: modules, here or in helpers.
+
 /** Throws VALIDATION_FAILED with one issue per bad field (NAME_INVALID, NAME_ROMANIZATION_REQUIRED, EMAIL_INVALID, PHONE_INVALID). */
 export function validateGuestInput(_input: GuestInput): ValidGuest {
   return notImplemented('validateGuestInput');

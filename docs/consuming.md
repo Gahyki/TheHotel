@@ -1,6 +1,8 @@
 # Consuming TheHotel
 
-How a site (for example a Next.js app on Vercel with Neon) installs and runs TheHotel.
+How a site (for example a Next.js app on a serverless host with Neon) installs and runs TheHotel.
+Facts about the site's host (which header carries the client IP, how often scheduled jobs may run,
+regions) are the site's to check in its host's documentation; nothing here assumes them.
 
 ## Install
 
@@ -76,13 +78,73 @@ first-run line is:
 npm install && npx prisma db update --no-advance-ref && npm run seed && npm run dev
 ```
 
-where `npm run seed` runs a script that calls `seedDemoData(db, { clock })` from
-`@gahyki/thehotel/testing`. The demo reviews are sample content: replace them with real, verified
-reviews before going live.
+where `npm run seed` runs the site's own seed script (below). Reviews a seed writes are sample
+content (`source: 'sample'`): replace them with real, verified reviews before going live.
 
-The demo includes stays across 29 February 2028. They are bookable only while that date is inside
-`bookingHorizonDays` (default 540 days, about 18 months): from 6 September 2026 until the stay
-begins. A site that lowers the horizon loses those stays from the demo until closer to the date.
+## Seeding
+
+A seed is plain Node code against `@gahyki/thehotel/testing`, run once on an empty database.
+Either call `seedDemoData(db, { clock, bookingHorizonDays })` for TheHotel's generic demo, or (as a
+branded site does) build your own data with the same builders and inserters, never writing
+TheHotel's tables through `db.orm` directly:
+
+```ts
+import { createHotelDb, systemClock } from '@gahyki/thehotel';
+import { addDays, todayInHotelZone } from '@gahyki/thehotel/dates';
+import {
+  buildPropertyFixture,
+  findInventoryDrift,
+  insertAmenities,
+  insertInventory,
+  insertPropertyContent,
+  insertPropertyFixture,
+} from '@gahyki/thehotel/testing';
+
+const db = createHotelDb({ url: process.env.DATABASE_URL });
+const today = todayInHotelZone(systemClock.now());
+const fixture = buildPropertyFixture({
+  n: 1,
+  slug: 'my-stay',
+  region: { code: 'okinawa', name: okinawaName },
+  area: { code: 'chatan', name: chatanName },
+  property: { name, tagline, description, checkInTime: '15:00', checkOutTime: '11:00' },
+  lowerTiers: [{ code: 'family-suite', kind: 'suite', name: familySuiteName }],
+  roomTypes: { double_king: { sofaBeds: 1, maxGuests: 5 } },
+});
+await db.transaction(async (tx) => {
+  await insertPropertyFixture(tx, fixture);
+  await insertAmenities(tx, amenities);
+  await insertPropertyContent(tx, {
+    propertyId: fixture.property.id,
+    amenityCodes,
+    photos,
+    reviews,
+    nearby,
+    rateDays,
+  });
+  await insertInventory(
+    tx,
+    fixture.roomTypes.map((room) => ({
+      roomTypeId: room.id,
+      from: today,
+      to: addDays(today, 541),
+      total: 3,
+    })),
+  );
+});
+// fully booked nights: insertBookingFixture with quotes from quoteRatePlan
+if ((await findInventoryDrift(db)).length > 0) throw new Error('inventory drift');
+```
+
+`insertInventory` takes many ranges and writes 1,000 nights per statement, so a year and a half of
+ten room types is a handful of round trips. Fixture ids come from `fixtureId(kind, n)`; pass ids
+made the same way for photos, reviews and nearby places, and the same seed gives the same rows.
+`expireHoldNow(db, holdId, now)` ends a hold at once for an end-to-end hold-expiry test. For
+leap-year scenarios use `nextLeapDay(today)`: stays across it are bookable
+only while it is inside `bookingHorizonDays` (default 540, about 18 months). From 2026-12-29 that is
+2028-02-29; after that day the next one, 2032-02-29, comes inside the horizon only in September
+2030, and `seedDemoData` reports `leapDay: null` until then. A site that lowers the horizon loses
+those stays until closer to the date.
 
 ## Mounting the handlers in Next.js
 
@@ -93,14 +155,19 @@ export const hotel = createHotelDeps({ db: createHotelDb({ url: process.env.DATA
 
 // app/api/hotel/[...path]/route.ts
 import { createBookingApi } from '@gahyki/thehotel/http';
+import { after } from 'next/server';
 import { hotel } from '@/lib/hotel';
 import { adminGuard } from '@/admin/guard';
 import { paymentsFor } from '@/payments';
+import { settleBooking } from '@/lib/settle';
 const api = createBookingApi({
   deps: hotel,
   payments: paymentsFor,
   basePath: '/api/hotel',
   adminGuard,
+  onChange: (event) => {
+    if (event.type === 'booking_changed') after(() => settleBooking(event.bookingId));
+  },
 });
 export const dynamic = 'force-dynamic';
 export const GET = api.handle;
@@ -113,6 +180,25 @@ export const DELETE = api.handle;
 first query fails instead. Single handlers such as `createHealthHandler(hotel)` can be mounted on
 their own routes the same way.
 
+`onChange` is awaited after every successful write (`hold_created`, `hold_released`,
+`booking_changed` with the booking and hold ids) and before the response goes out, so it can
+schedule work with `after()` or set a cookie (for example to bind a confirmation page to the
+browser that booked). It is not called for reads or refused requests, and a throw from it is
+ignored, because the write has already committed: handle your own errors there.
+
+`POST /bookings` (same `holdId`) and `POST /bookings/:id/payment` are idempotent: once the payment is
+settled they answer `confirmed` or `failed` from the booking, so "Check again" after a lost
+response, or a return from a wallet after another tab finished, shows the real result.
+
+## Browser code
+
+Client components import TheHotel at runtime only from `@gahyki/thehotel/client` and
+`@gahyki/thehotel/dates`; everything else is `import type`. `/client` has `validateGuestInput`,
+`detectNameScript`, `normalizeEmail`, `normalizePhone`, `errorMessage(s)`, `declineMessage`, the
+locale helpers, `formatYen` and the JST formatters, `tierKindLabel` and `HotelError`, and reaches
+no database code and no `node:` module (a TheHotel test enforces it), so a guest form can run the
+same checks as the server. `"sideEffects": false` lets the bundler drop the rest.
+
 ## Settings the site must choose
 
 `createHotelDeps({ db, settings })` takes `Partial<HotelSettings>` (`src/core/settings.ts`):
@@ -120,8 +206,14 @@ their own routes the same way.
 - `clientIpHeader`: the request header that holds exactly the client IP and that your host
   overwrites on every request, so a client cannot set it (check your host's documentation; a
   forwarded-for list whose first entry the client controls is not such a header). It turns on the
-  per-client hold cap (`maxActiveHoldsPerClient`) and fills the payment customer's IP. Left `null`,
-  any one client can hold every last room: keep `null` for local development only.
+  per-client hold cap (`maxActiveHoldsPerClient`, default 3) and fills the payment customer's IP.
+  Left `null`, any one client can hold every last room: keep `null` for local development only.
+- `clientKeySecret`: the HMAC key that turns the client IP into the stored hold key, so the key
+  cannot be reversed to the IP. Required, at least 32 characters, whenever `clientIpHeader` is set
+  (`createHotelDeps` throws otherwise). Keep it in a secret environment variable, for example
+  `HOTEL_CLIENT_KEY_SECRET`, with a fixed placeholder in `.env.example` for development and tests
+  and a random value (e.g. `openssl rand -hex 32`) in production. Changing it only resets the cap
+  for holds already open.
 - `maxRoomsPerHold`, `maxActiveHoldsPerClient`, `holdMinutes`, `maxPaymentDeclines`: the abuse and
   checkout limits.
 - `paymentGraceSeconds` and `paymentAttemptStaleSeconds`: your payment adapters must give up and
@@ -133,9 +225,20 @@ their own routes the same way.
 The site implements `PaymentPort` (`/payments`). Every request carries an idempotency key: the same
 key must never move money twice. An authorize may answer `success` with status `authorized`, or
 `captured` for a wallet that charges at once; `action_required` with a redirect URL or QR data for
-flows the guest finishes at the provider (the adapter builds its return URL from
-`metadata.bookingId`, and the return calls `POST /bookings/:id/payment`); `declined`; `timeout`; or
-`error`. `retrieve` reports the provider's record for a key, including an open action.
+flows the guest finishes at the provider; `declined`; `timeout`; or `error`.
+
+`retrieve` reports the provider's record for a key, including an open action. It gets the
+attempt's `providerReference`, `method` and `amountYen`, and for an authorize the `providerReturn`
+the guest came back with, so it can look a payment up by the provider's own id or finish an
+approval (Kakao Pay's approve needs `tid` and `pg_token`). For redirect flows the adapter builds its
+return URL from `metadata.bookingId`; the site's return page sends the provider's query, unchanged,
+as `{ "providerReturn": { ... } }` to `POST /bookings/:id/payment`. TheHotel stores it on the
+attempt, so the background resolver can finish the payment if the guest's own request fails. An
+action the guest never finishes ends when the hold expires: the resolver calls
+`cancelAuthorization` with its reference and cancels the booking (`hold_expired`).
+
+Adapters may run on many instances. Keep no outcome only in process memory: derive it from the
+request or the provider reference, or read the attempt TheHotel stored.
 
 ## Admin pages and the guard
 
@@ -153,7 +256,7 @@ const page = await listBookingsForAdmin(hotel, admin, { limit: 50 });
 `VerifiedAdmin` every admin service needs. The guard should allow only the hosts it serves (compare
 `headers.get('host')` with a list), which also defeats DNS rebinding against a local admin.
 
-## Running on Vercel and Neon
+## Running on serverless hosts and Neon
 
 - **Connections.** Each serverless instance has its own pool, so keep it small:
   `createHotelDb({ url, poolMax: 1 })` to `3`, with the runtime `DATABASE_URL` on Neon's pooled
@@ -162,9 +265,9 @@ const page = await listBookingsForAdmin(hotel, admin, { limit: 50 });
   8's migration runner also takes a transaction-scoped lock, so the CLI may use the same URL.
 - **Background work.** Three jobs keep things moving: `deliverPendingMessages` (confirmation and
   cancellation emails), `resolvePendingPayments` (timeouts, wallet returns that never came back,
-  refunds) and `sweepExpiredHolds` (tidying; availability does not depend on it). After a response
-  that changed a booking (`POST /bookings`, the payment retry, an admin cancel), run the first two for
-  that booking with Next's `after()`:
+  refunds, abandoned wallet sessions) and `sweepExpiredHolds` (tidying; availability does not depend
+  on it). After a response that changed a booking (the `booking_changed` event of `onChange`, or an
+  admin Server Action), run the first two for that booking with Next's `after()`:
 
   ```ts
   import { after } from 'next/server';
@@ -175,13 +278,27 @@ const page = await listBookingsForAdmin(hotel, admin, { limit: 50 });
   ```
 
   and also run all three, without `bookingId`, from a scheduled job as a fallback. How often a
-  scheduled job may run depends on your plan; check it, since a daily job alone would delay a missed
-  email by up to a day.
+  scheduled job may run depends on your host and plan, which TheHotel does not assume: with a daily
+  job alone, an email whose `after()` work was lost waits up to a day.
 
 ## What was proven
 
-A throwaway Next.js 16.5 app installed this repository from a local bare SHA-256 clone through a
-`git+file://` dependency pinned to a commit (npm ran `prepare`; one copy of Prisma and `pg`).
+On the contract amended for the site (`/client`, regions and areas, nearby places, the HMAC client
+key, idempotent retries, `onChange`), a throwaway Node 24 consumer installed this repository from a
+local bare SHA-256 clone through a `git+file://` dependency pinned to the commit (npm ran `prepare`;
+one copy of Prisma and `pg`). `tsc` (TypeScript 7.1) type-checked a module using `/client`, `/http`
+with `onChange`, the new `RetrieveRequest`, `HoldView`, `PropertyList`, the calendar and `/testing`.
+`prisma db update --no-advance-ref` applied the contract to an empty Postgres 17 and
+`prisma db verify` matched. `insertPropertyFixture` (creating its region and area),
+`insertPropertyContent` and one batched `insertInventory` (1,080 nights) loaded a property,
+`findInventoryDrift` found nothing, and `createHealthHandler` answered
+`{"data":{"ok":true,"properties":1,...}}`. `createHotelDeps` refused `clientIpHeader` without
+`clientKeySecret`. The installed `dist/client` reached only TheHotel's pure modules, and its
+`package.json` carried `"sideEffects": false`.
+
+Earlier, on the previous contract, a throwaway Next.js 16.5 app installed this repository from a
+local bare SHA-256 clone through a `git+file://` dependency pinned to a commit (npm ran `prepare`;
+one copy of Prisma and `pg`).
 `prisma db push` failed with `CLI.V7_COMMAND`; `prisma db update` applied the contract to an empty
 Postgres 17 and `prisma db verify` matched; `prisma db migrate` on a second empty database applied
 the migration and `prisma migration status` reported it applied; with `--no-advance-ref` neither

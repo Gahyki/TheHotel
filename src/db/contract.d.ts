@@ -19,9 +19,9 @@ import type {
 } from '@prisma/orm-postgres/contract-types';
 
 export type StorageHash =
-  StorageHashBase<'fd64f9778d01daa7c365adc700acc32ae0d3cfa00cd5d51717dc8f3e28d472a3'>;
+  StorageHashBase<'9fa5ca7be150609166fc3969666c9790c7c3b051b72da94d1babf802e6524b72'>;
 export type ExecutionHash =
-  ExecutionHashBase<'f951bc66c861c2c4951b6784ff7ed54ae3c59197db9bee66f4f0a7e2e3c0a7c2'>;
+  ExecutionHashBase<'6932778e3d21e3d8cc87df496c59d661a2d477932038354c299a85c4e98ce916'>;
 export type ProfileHash =
   ProfileHashBase<'920532fde7341fbe4f5288c999ab3fa01252b7c83634ff4234ad3e8c751e2cc7'>;
 
@@ -312,6 +312,22 @@ type FieldTypeOverrides = {
   readonly public: {
     readonly models: {
       readonly Booking: {
+        readonly cancellationCode: {
+          readonly output:
+            | 'attempts_exhausted'
+            | 'hold_expired'
+            | 'hold_released'
+            | 'inventory_lost'
+            | 'provider_error'
+            | 'staff_cancelled';
+          readonly input:
+            | 'attempts_exhausted'
+            | 'hold_expired'
+            | 'hold_released'
+            | 'inventory_lost'
+            | 'provider_error'
+            | 'staff_cancelled';
+        };
         readonly cancelledBy: {
           readonly output: 'guest' | 'admin' | 'system';
           readonly input: 'guest' | 'admin' | 'system';
@@ -353,6 +369,12 @@ type FieldTypeOverrides = {
         readonly status: {
           readonly output: 'active' | 'converted' | 'released';
           readonly input: 'active' | 'converted' | 'released';
+        };
+      };
+      readonly NearbyPlace: {
+        readonly mode: {
+          readonly output: 'on_foot' | 'drive';
+          readonly input: 'on_foot' | 'drive';
         };
       };
       readonly OutboundMessage: {
@@ -435,6 +457,22 @@ export type FieldInputTypes = FieldTypesFromDomain<
 type ColumnTypeOverrides = {
   readonly public: {
     readonly Booking: {
+      readonly cancellationCode: {
+        readonly output:
+          | 'attempts_exhausted'
+          | 'hold_expired'
+          | 'hold_released'
+          | 'inventory_lost'
+          | 'provider_error'
+          | 'staff_cancelled';
+        readonly input:
+          | 'attempts_exhausted'
+          | 'hold_expired'
+          | 'hold_released'
+          | 'inventory_lost'
+          | 'provider_error'
+          | 'staff_cancelled';
+      };
       readonly cancelledBy: {
         readonly output: 'guest' | 'admin' | 'system';
         readonly input: 'guest' | 'admin' | 'system';
@@ -477,6 +515,9 @@ type ColumnTypeOverrides = {
         readonly output: 'active' | 'converted' | 'released';
         readonly input: 'active' | 'converted' | 'released';
       };
+    };
+    readonly NearbyPlace: {
+      readonly mode: { readonly output: 'on_foot' | 'drive'; readonly input: 'on_foot' | 'drive' };
     };
     readonly OutboundMessage: {
       readonly kind: {
@@ -564,9 +605,19 @@ export namespace Models {
     roomTypes: public_RoomTypeAmenity[];
     readonly [RelationKeys]?: 'properties' | 'roomTypes';
   };
+  export type public_Area = {
+    code: FieldOutputTypes['public']['Area']['code'];
+    name: FieldOutputTypes['public']['Area']['name'];
+    regionCode: FieldOutputTypes['public']['Area']['regionCode'];
+    sortOrder: FieldOutputTypes['public']['Area']['sortOrder'];
+    properties: public_Property[];
+    region: public_Region;
+    readonly [RelationKeys]?: 'properties' | 'region';
+  };
   export type public_Booking = {
     adults: FieldOutputTypes['public']['Booking']['adults'];
     anonymizedAt: FieldOutputTypes['public']['Booking']['anonymizedAt'];
+    cancellationCode: FieldOutputTypes['public']['Booking']['cancellationCode'];
     cancellationFeeYen: FieldOutputTypes['public']['Booking']['cancellationFeeYen'];
     cancellationReason: FieldOutputTypes['public']['Booking']['cancellationReason'];
     cancelledAt: FieldOutputTypes['public']['Booking']['cancelledAt'];
@@ -698,6 +749,20 @@ export namespace Models {
     roomType: public_RoomType;
     readonly [RelationKeys]?: 'allocations' | 'roomType';
   };
+  export type public_NearbyPlace = {
+    code: FieldOutputTypes['public']['NearbyPlace']['code'];
+    id: FieldOutputTypes['public']['NearbyPlace']['id'];
+    kind: FieldOutputTypes['public']['NearbyPlace']['kind'];
+    latitude: FieldOutputTypes['public']['NearbyPlace']['latitude'];
+    longitude: FieldOutputTypes['public']['NearbyPlace']['longitude'];
+    minutes: FieldOutputTypes['public']['NearbyPlace']['minutes'];
+    mode: FieldOutputTypes['public']['NearbyPlace']['mode'];
+    name: FieldOutputTypes['public']['NearbyPlace']['name'];
+    propertyId: FieldOutputTypes['public']['NearbyPlace']['propertyId'];
+    sortOrder: FieldOutputTypes['public']['NearbyPlace']['sortOrder'];
+    property: public_Property;
+    readonly [RelationKeys]?: 'property';
+  };
   export type public_NightAllocation = {
     bookingId: FieldOutputTypes['public']['NightAllocation']['bookingId'];
     date: FieldOutputTypes['public']['NightAllocation']['date'];
@@ -747,7 +812,9 @@ export namespace Models {
     operation: FieldOutputTypes['public']['PaymentAttempt']['operation'];
     providerReference: FieldOutputTypes['public']['PaymentAttempt']['providerReference'];
     providerResponse: FieldOutputTypes['public']['PaymentAttempt']['providerResponse'];
+    providerReturn: FieldOutputTypes['public']['PaymentAttempt']['providerReturn'];
     requestedAt: FieldOutputTypes['public']['PaymentAttempt']['requestedAt'];
+    retryable: FieldOutputTypes['public']['PaymentAttempt']['retryable'];
     status: FieldOutputTypes['public']['PaymentAttempt']['status'];
     booking: public_Booking;
     readonly [RelationKeys]?: 'booking';
@@ -793,8 +860,10 @@ export namespace Models {
     bookings: public_Booking[];
     fees: public_PropertyFee[];
     holds: public_Hold[];
+    nearby: public_NearbyPlace[];
     photos: public_Photo[];
     policies: public_CancellationPolicy[];
+    regionArea: public_Area;
     reviews: public_Review[];
     roomTypes: public_RoomType[];
     tiers: public_RoomTier[];
@@ -803,8 +872,10 @@ export namespace Models {
       | 'bookings'
       | 'fees'
       | 'holds'
+      | 'nearby'
       | 'photos'
       | 'policies'
+      | 'regionArea'
       | 'reviews'
       | 'roomTypes'
       | 'tiers';
@@ -851,6 +922,13 @@ export namespace Models {
     rateDays: public_RateDay[];
     roomType: public_RoomType;
     readonly [RelationKeys]?: 'bookings' | 'cancellationPolicy' | 'holds' | 'rateDays' | 'roomType';
+  };
+  export type public_Region = {
+    code: FieldOutputTypes['public']['Region']['code'];
+    name: FieldOutputTypes['public']['Region']['name'];
+    sortOrder: FieldOutputTypes['public']['Region']['sortOrder'];
+    areas: public_Area[];
+    readonly [RelationKeys]?: 'areas';
   };
   export type public_Review = {
     authorCountry: FieldOutputTypes['public']['Review']['authorCountry'];
@@ -929,11 +1007,13 @@ export namespace Models {
 export declare const models: {
   public: {
     Amenity: Models.public_Amenity;
+    Area: Models.public_Area;
     Booking: Models.public_Booking;
     CancellationPolicy: Models.public_CancellationPolicy;
     GuestProfile: Models.public_GuestProfile;
     Hold: Models.public_Hold;
     InventoryDay: Models.public_InventoryDay;
+    NearbyPlace: Models.public_NearbyPlace;
     NightAllocation: Models.public_NightAllocation;
     OutboundMessage: Models.public_OutboundMessage;
     PaymentAttempt: Models.public_PaymentAttempt;
@@ -943,6 +1023,7 @@ export declare const models: {
     PropertyFee: Models.public_PropertyFee;
     RateDay: Models.public_RateDay;
     RatePlan: Models.public_RatePlan;
+    Region: Models.public_Region;
     Review: Models.public_Review;
     RoomTier: Models.public_RoomTier;
     RoomType: Models.public_RoomType;
@@ -1010,6 +1091,62 @@ type ContractBase = Omit<
               indexes: readonly [];
               foreignKeys: readonly [];
             };
+            readonly Area: {
+              columns: {
+                readonly code: {
+                  readonly dataType: 'pg/text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: false;
+                  readonly many: false;
+                };
+                readonly name: {
+                  readonly dataType: 'pg/jsonb';
+                  readonly codecId: 'pg/jsonb@1';
+                  readonly nullable: false;
+                  readonly many: false;
+                };
+                readonly regionCode: {
+                  readonly dataType: 'pg/text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: false;
+                  readonly many: false;
+                };
+                readonly sortOrder: {
+                  readonly dataType: 'pg/int4';
+                  readonly codecId: 'pg/int4@1';
+                  readonly nullable: false;
+                  readonly default: {
+                    readonly kind: 'literal';
+                    readonly value: DefaultLiteralValue<'pg/int4@1', 0>;
+                  };
+                  readonly many: false;
+                };
+              };
+              primaryKey: { readonly columns: readonly ['regionCode', 'code'] };
+              uniques: readonly [];
+              indexes: readonly [
+                {
+                  readonly name: 'Area_regionCode_idx_65b6bdbe';
+                  readonly prefix: 'Area_regionCode_idx';
+                  readonly columns: readonly ['regionCode'];
+                  readonly unique: false;
+                },
+              ];
+              foreignKeys: readonly [
+                {
+                  readonly source: {
+                    readonly namespaceId: 'public' & NamespaceId;
+                    readonly tableName: 'Area';
+                    readonly columns: readonly ['regionCode'];
+                  };
+                  readonly target: {
+                    readonly namespaceId: 'public' & NamespaceId;
+                    readonly tableName: 'Region';
+                    readonly columns: readonly ['code'];
+                  };
+                },
+              ];
+            };
             readonly Booking: {
               columns: {
                 readonly adults: {
@@ -1023,6 +1160,12 @@ type ContractBase = Omit<
                   readonly codecId: 'pg/timestamptz-date@1';
                   readonly nullable: true;
                   readonly typeParams: { readonly precision: 3 };
+                  readonly many: false;
+                };
+                readonly cancellationCode: {
+                  readonly dataType: 'pg/text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: true;
                   readonly many: false;
                 };
                 readonly cancellationFeeYen: {
@@ -1863,6 +2006,98 @@ type ContractBase = Omit<
                 },
               ];
             };
+            readonly NearbyPlace: {
+              columns: {
+                readonly code: {
+                  readonly dataType: 'pg/text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: false;
+                  readonly many: false;
+                };
+                readonly id: {
+                  readonly dataType: 'pg/uuid';
+                  readonly codecId: 'pg/uuid@1';
+                  readonly nullable: false;
+                  readonly many: false;
+                };
+                readonly kind: {
+                  readonly dataType: 'pg/text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: false;
+                  readonly many: false;
+                };
+                readonly latitude: {
+                  readonly dataType: 'pg/float8';
+                  readonly codecId: 'pg/float8@1';
+                  readonly nullable: false;
+                  readonly many: false;
+                };
+                readonly longitude: {
+                  readonly dataType: 'pg/float8';
+                  readonly codecId: 'pg/float8@1';
+                  readonly nullable: false;
+                  readonly many: false;
+                };
+                readonly minutes: {
+                  readonly dataType: 'pg/int4';
+                  readonly codecId: 'pg/int4@1';
+                  readonly nullable: false;
+                  readonly many: false;
+                };
+                readonly mode: {
+                  readonly dataType: 'pg/text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: false;
+                  readonly many: false;
+                };
+                readonly name: {
+                  readonly dataType: 'pg/jsonb';
+                  readonly codecId: 'pg/jsonb@1';
+                  readonly nullable: false;
+                  readonly many: false;
+                };
+                readonly propertyId: {
+                  readonly dataType: 'pg/uuid';
+                  readonly codecId: 'pg/uuid@1';
+                  readonly nullable: false;
+                  readonly many: false;
+                };
+                readonly sortOrder: {
+                  readonly dataType: 'pg/int4';
+                  readonly codecId: 'pg/int4@1';
+                  readonly nullable: false;
+                  readonly default: {
+                    readonly kind: 'literal';
+                    readonly value: DefaultLiteralValue<'pg/int4@1', 0>;
+                  };
+                  readonly many: false;
+                };
+              };
+              primaryKey: { readonly columns: readonly ['id'] };
+              uniques: readonly [{ readonly columns: readonly ['propertyId', 'code'] }];
+              indexes: readonly [
+                {
+                  readonly name: 'NearbyPlace_propertyId_idx_4bcae41c';
+                  readonly prefix: 'NearbyPlace_propertyId_idx';
+                  readonly columns: readonly ['propertyId'];
+                  readonly unique: false;
+                },
+              ];
+              foreignKeys: readonly [
+                {
+                  readonly source: {
+                    readonly namespaceId: 'public' & NamespaceId;
+                    readonly tableName: 'NearbyPlace';
+                    readonly columns: readonly ['propertyId'];
+                  };
+                  readonly target: {
+                    readonly namespaceId: 'public' & NamespaceId;
+                    readonly tableName: 'Property';
+                    readonly columns: readonly ['id'];
+                  };
+                },
+              ];
+            };
             readonly NightAllocation: {
               columns: {
                 readonly bookingId: {
@@ -2215,11 +2450,27 @@ type ContractBase = Omit<
                   readonly nullable: true;
                   readonly many: false;
                 };
+                readonly providerReturn: {
+                  readonly dataType: 'pg/jsonb';
+                  readonly codecId: 'pg/jsonb@1';
+                  readonly nullable: true;
+                  readonly many: false;
+                };
                 readonly requestedAt: {
                   readonly dataType: 'pg/timestamptz';
                   readonly codecId: 'pg/timestamptz-date@1';
                   readonly nullable: false;
                   readonly typeParams: { readonly precision: 3 };
+                  readonly many: false;
+                };
+                readonly retryable: {
+                  readonly dataType: 'pg/bool';
+                  readonly codecId: 'pg/bool@1';
+                  readonly nullable: false;
+                  readonly default: {
+                    readonly kind: 'literal';
+                    readonly value: DefaultLiteralValue<'pg/bool@1', false>;
+                  };
                   readonly many: false;
                 };
                 readonly status: {
@@ -2535,7 +2786,20 @@ type ContractBase = Omit<
                   readonly unique: false;
                 },
               ];
-              foreignKeys: readonly [];
+              foreignKeys: readonly [
+                {
+                  readonly source: {
+                    readonly namespaceId: 'public' & NamespaceId;
+                    readonly tableName: 'Property';
+                    readonly columns: readonly ['region', 'area'];
+                  };
+                  readonly target: {
+                    readonly namespaceId: 'public' & NamespaceId;
+                    readonly tableName: 'Area';
+                    readonly columns: readonly ['regionCode', 'code'];
+                  };
+                },
+              ];
             };
             readonly PropertyAmenity: {
               columns: {
@@ -2823,6 +3087,36 @@ type ContractBase = Omit<
                   };
                 },
               ];
+            };
+            readonly Region: {
+              columns: {
+                readonly code: {
+                  readonly dataType: 'pg/text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: false;
+                  readonly many: false;
+                };
+                readonly name: {
+                  readonly dataType: 'pg/jsonb';
+                  readonly codecId: 'pg/jsonb@1';
+                  readonly nullable: false;
+                  readonly many: false;
+                };
+                readonly sortOrder: {
+                  readonly dataType: 'pg/int4';
+                  readonly codecId: 'pg/int4@1';
+                  readonly nullable: false;
+                  readonly default: {
+                    readonly kind: 'literal';
+                    readonly value: DefaultLiteralValue<'pg/int4@1', 0>;
+                  };
+                  readonly many: false;
+                };
+              };
+              primaryKey: { readonly columns: readonly ['code'] };
+              uniques: readonly [];
+              indexes: readonly [];
+              foreignKeys: readonly [];
             };
             readonly Review: {
               columns: {
@@ -3255,6 +3549,17 @@ type ContractBase = Omit<
             };
           };
           readonly valueSet: {
+            readonly BookingCancellationCode: {
+              readonly kind: 'valueSet';
+              readonly values: readonly [
+                'attempts_exhausted',
+                'hold_expired',
+                'hold_released',
+                'inventory_lost',
+                'provider_error',
+                'staff_cancelled',
+              ];
+            };
             readonly BookingStatus: {
               readonly kind: 'valueSet';
               readonly values: readonly [
@@ -3325,6 +3630,10 @@ type ContractBase = Omit<
               readonly kind: 'valueSet';
               readonly values: readonly ['double_king', 'suite', 'deluxe', 'superior', 'standard'];
             };
+            readonly TravelMode: {
+              readonly kind: 'valueSet';
+              readonly values: readonly ['on_foot', 'drive'];
+            };
           };
           readonly valueObject: {
             readonly CancellationRule: {
@@ -3375,6 +3684,7 @@ type ContractBase = Omit<
   readonly targetFamily: 'sql';
   readonly roots: {
     readonly Amenity: { readonly namespace: 'public' & NamespaceId; readonly model: 'Amenity' };
+    readonly Area: { readonly namespace: 'public' & NamespaceId; readonly model: 'Area' };
     readonly Booking: { readonly namespace: 'public' & NamespaceId; readonly model: 'Booking' };
     readonly CancellationPolicy: {
       readonly namespace: 'public' & NamespaceId;
@@ -3388,6 +3698,10 @@ type ContractBase = Omit<
     readonly InventoryDay: {
       readonly namespace: 'public' & NamespaceId;
       readonly model: 'InventoryDay';
+    };
+    readonly NearbyPlace: {
+      readonly namespace: 'public' & NamespaceId;
+      readonly model: 'NearbyPlace';
     };
     readonly NightAllocation: {
       readonly namespace: 'public' & NamespaceId;
@@ -3413,6 +3727,7 @@ type ContractBase = Omit<
     };
     readonly RateDay: { readonly namespace: 'public' & NamespaceId; readonly model: 'RateDay' };
     readonly RatePlan: { readonly namespace: 'public' & NamespaceId; readonly model: 'RatePlan' };
+    readonly Region: { readonly namespace: 'public' & NamespaceId; readonly model: 'Region' };
     readonly Review: { readonly namespace: 'public' & NamespaceId; readonly model: 'Review' };
     readonly RoomTier: { readonly namespace: 'public' & NamespaceId; readonly model: 'RoomTier' };
     readonly RoomType: { readonly namespace: 'public' & NamespaceId; readonly model: 'RoomType' };
@@ -3490,6 +3805,67 @@ type ContractBase = Omit<
               };
             };
           };
+          readonly Area: {
+            readonly fields: {
+              readonly code: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
+              readonly name: {
+                readonly nullable: false;
+                readonly type: {
+                  readonly kind: 'valueObject';
+                  readonly plane: 'storage';
+                  readonly namespaceId: 'public';
+                  readonly entityKind: 'valueObject';
+                  readonly entityName: 'LocalizedText';
+                };
+              };
+              readonly regionCode: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
+              readonly sortOrder: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/int4@1' };
+              };
+            };
+            readonly relations: {
+              readonly properties: {
+                readonly to: {
+                  readonly namespace: 'public' & NamespaceId;
+                  readonly model: 'Property';
+                };
+                readonly cardinality: '1:N';
+                readonly on: {
+                  readonly localFields: readonly ['regionCode', 'code'];
+                  readonly targetFields: readonly ['region', 'area'];
+                };
+              };
+              readonly region: {
+                readonly to: {
+                  readonly namespace: 'public' & NamespaceId;
+                  readonly model: 'Region';
+                };
+                readonly cardinality: 'N:1';
+                readonly nullable: false;
+                readonly on: {
+                  readonly localFields: readonly ['regionCode'];
+                  readonly targetFields: readonly ['code'];
+                };
+              };
+            };
+            readonly storage: {
+              readonly table: 'Area';
+              readonly namespaceId: 'public';
+              readonly fields: {
+                readonly code: { readonly column: 'code' };
+                readonly name: { readonly column: 'name' };
+                readonly regionCode: { readonly column: 'regionCode' };
+                readonly sortOrder: { readonly column: 'sortOrder' };
+              };
+            };
+          };
           readonly Booking: {
             readonly fields: {
               readonly adults: {
@@ -3503,6 +3879,10 @@ type ContractBase = Omit<
                   readonly codecId: 'pg/timestamptz-date@1';
                   readonly typeParams: { readonly precision: 3 };
                 };
+              };
+              readonly cancellationCode: {
+                readonly nullable: true;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
               };
               readonly cancellationFeeYen: {
                 readonly nullable: true;
@@ -3807,6 +4187,7 @@ type ContractBase = Omit<
               readonly fields: {
                 readonly adults: { readonly column: 'adults' };
                 readonly anonymizedAt: { readonly column: 'anonymizedAt' };
+                readonly cancellationCode: { readonly column: 'cancellationCode' };
                 readonly cancellationFeeYen: { readonly column: 'cancellationFeeYen' };
                 readonly cancellationReason: { readonly column: 'cancellationReason' };
                 readonly cancelledAt: { readonly column: 'cancelledAt' };
@@ -4318,6 +4699,86 @@ type ContractBase = Omit<
               };
             };
           };
+          readonly NearbyPlace: {
+            readonly fields: {
+              readonly code: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
+              readonly id: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/uuid@1' };
+              };
+              readonly kind: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
+              readonly latitude: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/float8@1' };
+              };
+              readonly longitude: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/float8@1' };
+              };
+              readonly minutes: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/int4@1' };
+              };
+              readonly mode: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
+              readonly name: {
+                readonly nullable: false;
+                readonly type: {
+                  readonly kind: 'valueObject';
+                  readonly plane: 'storage';
+                  readonly namespaceId: 'public';
+                  readonly entityKind: 'valueObject';
+                  readonly entityName: 'LocalizedText';
+                };
+              };
+              readonly propertyId: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/uuid@1' };
+              };
+              readonly sortOrder: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/int4@1' };
+              };
+            };
+            readonly relations: {
+              readonly property: {
+                readonly to: {
+                  readonly namespace: 'public' & NamespaceId;
+                  readonly model: 'Property';
+                };
+                readonly cardinality: 'N:1';
+                readonly nullable: false;
+                readonly on: {
+                  readonly localFields: readonly ['propertyId'];
+                  readonly targetFields: readonly ['id'];
+                };
+              };
+            };
+            readonly storage: {
+              readonly table: 'NearbyPlace';
+              readonly namespaceId: 'public';
+              readonly fields: {
+                readonly code: { readonly column: 'code' };
+                readonly id: { readonly column: 'id' };
+                readonly kind: { readonly column: 'kind' };
+                readonly latitude: { readonly column: 'latitude' };
+                readonly longitude: { readonly column: 'longitude' };
+                readonly minutes: { readonly column: 'minutes' };
+                readonly mode: { readonly column: 'mode' };
+                readonly name: { readonly column: 'name' };
+                readonly propertyId: { readonly column: 'propertyId' };
+                readonly sortOrder: { readonly column: 'sortOrder' };
+              };
+            };
+          };
           readonly NightAllocation: {
             readonly fields: {
               readonly bookingId: {
@@ -4596,6 +5057,10 @@ type ContractBase = Omit<
                 readonly nullable: true;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/jsonb@1' };
               };
+              readonly providerReturn: {
+                readonly nullable: true;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/jsonb@1' };
+              };
               readonly requestedAt: {
                 readonly nullable: false;
                 readonly type: {
@@ -4603,6 +5068,10 @@ type ContractBase = Omit<
                   readonly codecId: 'pg/timestamptz-date@1';
                   readonly typeParams: { readonly precision: 3 };
                 };
+              };
+              readonly retryable: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/bool@1' };
               };
               readonly status: {
                 readonly nullable: false;
@@ -4642,7 +5111,9 @@ type ContractBase = Omit<
                 readonly operation: { readonly column: 'operation' };
                 readonly providerReference: { readonly column: 'providerReference' };
                 readonly providerResponse: { readonly column: 'providerResponse' };
+                readonly providerReturn: { readonly column: 'providerReturn' };
                 readonly requestedAt: { readonly column: 'requestedAt' };
+                readonly retryable: { readonly column: 'retryable' };
                 readonly status: { readonly column: 'status' };
               };
             };
@@ -4893,6 +5364,17 @@ type ContractBase = Omit<
                   readonly targetFields: readonly ['propertyId'];
                 };
               };
+              readonly nearby: {
+                readonly to: {
+                  readonly namespace: 'public' & NamespaceId;
+                  readonly model: 'NearbyPlace';
+                };
+                readonly cardinality: '1:N';
+                readonly on: {
+                  readonly localFields: readonly ['id'];
+                  readonly targetFields: readonly ['propertyId'];
+                };
+              };
               readonly photos: {
                 readonly to: {
                   readonly namespace: 'public' & NamespaceId;
@@ -4913,6 +5395,15 @@ type ContractBase = Omit<
                 readonly on: {
                   readonly localFields: readonly ['id'];
                   readonly targetFields: readonly ['propertyId'];
+                };
+              };
+              readonly regionArea: {
+                readonly to: { readonly namespace: 'public' & NamespaceId; readonly model: 'Area' };
+                readonly cardinality: 'N:1';
+                readonly nullable: false;
+                readonly on: {
+                  readonly localFields: readonly ['region', 'area'];
+                  readonly targetFields: readonly ['regionCode', 'code'];
                 };
               };
               readonly reviews: {
@@ -5257,6 +5748,47 @@ type ContractBase = Omit<
                 readonly refundable: { readonly column: 'refundable' };
                 readonly roomTypeId: { readonly column: 'roomTypeId' };
                 readonly updatedAt: { readonly column: 'updatedAt' };
+              };
+            };
+          };
+          readonly Region: {
+            readonly fields: {
+              readonly code: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
+              readonly name: {
+                readonly nullable: false;
+                readonly type: {
+                  readonly kind: 'valueObject';
+                  readonly plane: 'storage';
+                  readonly namespaceId: 'public';
+                  readonly entityKind: 'valueObject';
+                  readonly entityName: 'LocalizedText';
+                };
+              };
+              readonly sortOrder: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/int4@1' };
+              };
+            };
+            readonly relations: {
+              readonly areas: {
+                readonly to: { readonly namespace: 'public' & NamespaceId; readonly model: 'Area' };
+                readonly cardinality: '1:N';
+                readonly on: {
+                  readonly localFields: readonly ['code'];
+                  readonly targetFields: readonly ['regionCode'];
+                };
+              };
+            };
+            readonly storage: {
+              readonly table: 'Region';
+              readonly namespaceId: 'public';
+              readonly fields: {
+                readonly code: { readonly column: 'code' };
+                readonly name: { readonly column: 'name' };
+                readonly sortOrder: { readonly column: 'sortOrder' };
               };
             };
           };
@@ -5695,6 +6227,17 @@ type ContractBase = Omit<
           };
         };
         readonly enum: {
+          readonly BookingCancellationCode: {
+            readonly codecId: 'pg/text@1';
+            readonly members: readonly [
+              { readonly name: 'attempts_exhausted'; readonly value: 'attempts_exhausted' },
+              { readonly name: 'hold_expired'; readonly value: 'hold_expired' },
+              { readonly name: 'hold_released'; readonly value: 'hold_released' },
+              { readonly name: 'inventory_lost'; readonly value: 'inventory_lost' },
+              { readonly name: 'provider_error'; readonly value: 'provider_error' },
+              { readonly name: 'staff_cancelled'; readonly value: 'staff_cancelled' },
+            ];
+          };
           readonly BookingStatus: {
             readonly codecId: 'pg/text@1';
             readonly members: readonly [
@@ -5823,8 +6366,23 @@ type ContractBase = Omit<
               { readonly name: 'standard'; readonly value: 'standard' },
             ];
           };
+          readonly TravelMode: {
+            readonly codecId: 'pg/text@1';
+            readonly members: readonly [
+              { readonly name: 'on_foot'; readonly value: 'on_foot' },
+              { readonly name: 'drive'; readonly value: 'drive' },
+            ];
+          };
         };
         readonly enumMemberTypes?: {
+          readonly BookingCancellationCode: readonly [
+            { readonly name: 'attempts_exhausted'; readonly value: 'attempts_exhausted' },
+            { readonly name: 'hold_expired'; readonly value: 'hold_expired' },
+            { readonly name: 'hold_released'; readonly value: 'hold_released' },
+            { readonly name: 'inventory_lost'; readonly value: 'inventory_lost' },
+            { readonly name: 'provider_error'; readonly value: 'provider_error' },
+            { readonly name: 'staff_cancelled'; readonly value: 'staff_cancelled' },
+          ];
           readonly BookingStatus: readonly [
             { readonly name: 'pending'; readonly value: 'pending' },
             { readonly name: 'confirmed'; readonly value: 'confirmed' },
@@ -5910,6 +6468,10 @@ type ContractBase = Omit<
             { readonly name: 'deluxe'; readonly value: 'deluxe' },
             { readonly name: 'superior'; readonly value: 'superior' },
             { readonly name: 'standard'; readonly value: 'standard' },
+          ];
+          readonly TravelMode: readonly [
+            { readonly name: 'on_foot'; readonly value: 'on_foot' },
+            { readonly name: 'drive'; readonly value: 'drive' },
           ];
         };
       };
@@ -6123,6 +6685,14 @@ type ContractBase = Omit<
           readonly ref: {
             readonly entry: 'InventoryDay';
             readonly field: 'updatedAt';
+            readonly namespace: 'public';
+          };
+        },
+        {
+          readonly onCreate: { readonly id: 'uuidv7'; readonly kind: 'generator' };
+          readonly ref: {
+            readonly entry: 'NearbyPlace';
+            readonly field: 'id';
             readonly namespace: 'public';
           };
         },

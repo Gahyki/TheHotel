@@ -2,6 +2,7 @@ import type { VerifiedAdmin } from '../admin/types.ts';
 import type { CancellationEvaluation } from '../cancellation/types.ts';
 import type { HotelDeps } from '../core/deps.ts';
 import type {
+  BookingCancellationCode,
   BookingStatus,
   CancellationActor,
   Locale,
@@ -10,7 +11,14 @@ import type {
   Stay,
   Yen,
 } from '../core/types.ts';
-import type { PaymentAction, PaymentMethod, PaymentPort, PaymentResult } from '../payments/port.ts';
+import type {
+  DeclineCode,
+  PaymentAction,
+  PaymentMethod,
+  PaymentPort,
+  PaymentResult,
+  ProviderReturn,
+} from '../payments/port.ts';
 import type { PriceQuote } from '../pricing/types.ts';
 import type { GuestInput } from '../profiles/types.ts';
 
@@ -36,6 +44,11 @@ export interface RetryPaymentInput {
   bookingId: string;
   /** Ignored when the last attempt is unsettled: that attempt is resent unchanged with its key. */
   payment?: PaymentInput;
+  /**
+   * The provider's return query when the guest comes back from a redirect flow. Stored on the open
+   * attempt (so the resolver can use it too) and passed to retrieve.
+   */
+  providerReturn?: ProviderReturn | null;
   clientIp?: string | null;
 }
 
@@ -61,6 +74,8 @@ export interface PaymentAttemptView {
   amountYen: Yen;
   declineCode: string | null;
   errorCode: string | null;
+  /** Only on a failed attempt: true while the same request may still succeed (unsettled). */
+  retryable: boolean;
   action: PaymentAction | null;
   /** When the request was last sent. */
   requestedAt: Date;
@@ -98,6 +113,8 @@ export interface BookingView {
   payment: BookingPaymentSummary;
   cancellation: {
     by: CancellationActor;
+    code: BookingCancellationCode;
+    /** Staff's note, when one was given. */
     reason: string | null;
     feeYen: Yen | null;
     at: Date;
@@ -121,8 +138,12 @@ export type PublicBookingView = Omit<
   payment: Pick<BookingPaymentSummary, 'method' | 'paidYen' | 'refundedYen' | 'declines'>;
 };
 
-/** Public routes return PlaceBookingResult<PublicBookingView>. */
+/**
+ * Public routes return PlaceBookingResult<PublicBookingView>. Idempotent: asking again about a
+ * booking whose payment is settled answers from its state, so a lost response is safe to retry.
+ */
 export type PlaceBookingResult<TBooking = BookingView> =
+  /** Also for bookings already past confirmation (checked_in, checked_out, no_show). */
   | { outcome: 'confirmed'; booking: TBooking }
   /** The guest must finish at the provider; the booking stays pending and the hold is kept. */
   | {
@@ -135,7 +156,7 @@ export type PlaceBookingResult<TBooking = BookingView> =
   | {
       outcome: 'declined';
       booking: TBooking;
-      declineCode: string;
+      declineCode: DeclineCode;
       attemptsLeft: number;
       holdExpiresAt: Date;
     }
@@ -146,14 +167,14 @@ export type PlaceBookingResult<TBooking = BookingView> =
       reason: 'timeout' | 'provider_error';
       holdExpiresAt: Date;
     }
-  /** Terminal: the booking is cancelled and its rooms released. */
+  /** Terminal: the booking is cancelled and its rooms released; reason is its cancellation code. */
   | {
       outcome: 'failed';
       booking: TBooking;
-      reason: 'attempts_exhausted' | 'hold_expired' | 'inventory_lost' | 'provider_error';
+      reason: BookingCancellationCode;
     };
 
-/** Staff cancellation (recorded as actor 'admin'). Guest self-service waits for authentication. */
+/** Staff cancellation (actor 'admin', code staff_cancelled). Guest self-service waits for authentication. */
 export interface CancelBookingInput {
   bookingId: string;
   admin: VerifiedAdmin;

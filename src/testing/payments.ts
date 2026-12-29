@@ -7,14 +7,18 @@ import type {
   PaymentPort,
   PaymentResult,
   PaymentSucceeded,
+  RetrieveRequest,
 } from '../payments/port.ts';
 
 export type FakeOutcome =
   'success' | 'declined' | 'timeout' | 'error' | 'retryable_error' | 'action_required';
 
 export interface FakePaymentPort extends PaymentPort {
-  /** Every call in order. */
-  readonly calls: Array<{ operation: PaymentOperation | 'retrieve'; idempotencyKey: string }>;
+  /** Every call in order; a retrieve call keeps its whole request. */
+  readonly calls: Array<
+    | { operation: PaymentOperation; idempotencyKey: string }
+    | ({ operation: 'retrieve' } & { idempotencyKey: string; request: RetrieveRequest })
+  >;
   /** Outcomes for the next new keys of an operation, used in order; afterwards 'success'. */
   queue(operation: PaymentOperation, ...outcomes: FakeOutcome[]): void;
   /** Successful operations per key: never more than one per key. */
@@ -226,7 +230,7 @@ export function createFakePaymentPort(
         methodOf(request.providerReference),
       ),
     async retrieve(request) {
-      calls.push({ operation: 'retrieve', idempotencyKey: request.idempotencyKey });
+      calls.push({ operation: 'retrieve', idempotencyKey: request.idempotencyKey, request });
       return ledger.get(request.idempotencyKey) ?? null;
     },
   };

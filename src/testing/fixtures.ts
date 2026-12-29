@@ -1,5 +1,12 @@
 import { assertTierLadder } from '../core/tiers.ts';
-import type { CancellationRule, FeeKind, IsoDate, LocalizedText, TierKind } from '../core/types.ts';
+import type {
+  CancellationRule,
+  FeeKind,
+  IsoDate,
+  LocalizedText,
+  LocalTime,
+  TierKind,
+} from '../core/types.ts';
 import { eachNight } from '../dates/calendar.ts';
 import type { HotelQueryable } from '../db/client.ts';
 import { fixtureId } from './ids.ts';
@@ -7,6 +14,13 @@ import { fixtureId } from './ids.ts';
 /** The same words in every locale, for tests that do not care about translation. */
 export function sameText(text: string): LocalizedText {
   return { en: text, ja: text, zhCN: text, zhTW: text, ko: text };
+}
+
+/** A region or area: its URL code and its name in every locale. */
+export interface PlaceFixture {
+  code: string;
+  name: LocalizedText;
+  sortOrder: number;
 }
 
 export interface TierFixture {
@@ -17,7 +31,15 @@ export interface TierFixture {
   name: LocalizedText;
 }
 
-export interface RoomTypeFixture {
+export interface BedMix {
+  kingBeds: number;
+  queenBeds: number;
+  doubleBeds: number;
+  singleBeds: number;
+  sofaBeds: number;
+}
+
+export interface RoomTypeFixture extends BedMix {
   id: string;
   tierId: string;
   tierKind: TierKind;
@@ -26,8 +48,6 @@ export interface RoomTypeFixture {
   description: LocalizedText;
   maxGuests: number;
   sizeSqm: number;
-  kingBeds: number;
-  singleBeds: number;
 }
 
 export interface RatePlanFixture {
@@ -41,13 +61,17 @@ export interface RatePlanFixture {
 }
 
 export interface PropertyFixture {
+  region: PlaceFixture;
+  area: PlaceFixture;
   property: {
     id: string;
     slug: string;
     name: LocalizedText;
     tagline: LocalizedText;
     description: LocalizedText;
+    /** region.code */
     region: string;
+    /** area.code */
     area: string;
     postalCode: string;
     prefecture: string;
@@ -57,6 +81,8 @@ export interface PropertyFixture {
     romanizedAddress: string;
     latitude: number;
     longitude: number;
+    checkInTime: LocalTime;
+    checkOutTime: LocalTime;
   };
   tiers: TierFixture[];
   roomTypes: RoomTypeFixture[];
@@ -72,17 +98,49 @@ export interface PropertyFixture {
   }>;
 }
 
+/** A region or area by code (its name is the code, capitalized, in every locale) or in full. */
+export type PlaceOption = string | { code: string; name: LocalizedText; sortOrder?: number };
+
+export interface TierOption {
+  code: string;
+  kind: Exclude<TierKind, 'double_king'>;
+  name?: LocalizedText;
+}
+
+export interface RoomTypeOverride extends Partial<BedMix> {
+  name?: LocalizedText;
+  description?: LocalizedText;
+  maxGuests?: number;
+  sizeSqm?: number;
+  /** The flexible plan's rate; the non-refundable plan is 90% of it. Tax-exclusive. */
+  nightlyRateYen?: number;
+}
+
 export interface PropertyFixtureOptions {
   /** Distinguishes properties; every id is derived from it. 1 to 999. */
   n?: number;
   slug?: string;
-  region?: string;
-  area?: string;
-  /** Tiers below Double King, best first: a code (class 'standard') or a code with its class. */
-  lowerTiers?: Array<string | { code: string; kind: Exclude<TierKind, 'double_king'> }>;
+  region?: PlaceOption;
+  area?: PlaceOption;
+  /** Tiers below Double King, best first: a code (class 'standard') or a code with its class and name. */
+  lowerTiers?: Array<string | TierOption>;
+  /** Name of the Double King tier; 'Double King' in every locale by default. */
+  topTierName?: LocalizedText;
   /** Double King plan rate; lower tiers step down by 4,000 yen each. Tax-exclusive. */
   nightlyRateYen?: number;
   rules?: CancellationRule[];
+  /** Replaces generated property fields: names, address, location, check-in and check-out times. */
+  property?: Partial<Omit<PropertyFixture['property'], 'id' | 'slug' | 'region' | 'area'>>;
+  /** Per tier code ('double_king' for the top tier): that tier's room type, beds included. */
+  roomTypes?: Readonly<Record<string, RoomTypeOverride>>;
+}
+
+function place(option: PlaceOption | undefined, fallback: string): PlaceFixture {
+  if (option !== undefined && typeof option !== 'string') {
+    return { code: option.code, name: option.name, sortOrder: option.sortOrder ?? 0 };
+  }
+  const code = option ?? fallback;
+  return { code, name: sameText(code.charAt(0).toUpperCase() + code.slice(1)), sortOrder: 0 };
 }
 
 /** Pure, deterministic data for one property: Double King on top, a flexible and a non-refundable plan per room. */
@@ -90,33 +148,44 @@ export function buildPropertyFixture(options: PropertyFixtureOptions = {}): Prop
   const n = options.n ?? 1;
   const slug = options.slug ?? `test-property-${n}`;
   const baseRate = options.nightlyRateYen ?? 30_000;
+  const region = place(options.region, 'okinawa');
+  const area = place(options.area, 'chatan');
   const lower = (options.lowerTiers ?? ['standard_twin']).map((tier) =>
     typeof tier === 'string' ? { code: tier, kind: 'standard' as const } : tier,
   );
-  const ladder: Array<{ code: string; kind: TierKind }> = [
-    { code: 'double_king', kind: 'double_king' },
+  const ladder: Array<{ code: string; kind: TierKind; name?: LocalizedText }> = [
+    { code: 'double_king', kind: 'double_king', name: options.topTierName },
     ...lower,
   ];
   const sub = (index: number) => n * 1000 + index;
-  const tiers: TierFixture[] = ladder.map(({ code, kind }, rank) => ({
+  const tiers: TierFixture[] = ladder.map(({ code, kind, name }, rank) => ({
     id: fixtureId('tier', sub(rank)),
     kind,
     rank,
     code,
-    name: sameText(rank === 0 ? 'Double King' : code),
+    name: name ?? sameText(rank === 0 ? 'Double King' : code),
   }));
-  const roomTypes: RoomTypeFixture[] = tiers.map((tier, index) => ({
-    id: fixtureId('roomType', sub(index)),
-    tierId: tier.id,
-    tierKind: tier.kind,
-    code: `${tier.code}_room`,
-    name: sameText(`${tier.code} room`),
-    description: sameText(`${tier.code} room description`),
-    maxGuests: tier.kind === 'double_king' ? 4 : 2,
-    sizeSqm: tier.kind === 'double_king' ? 70 : 35,
-    kingBeds: tier.kind === 'double_king' ? 2 : 0,
-    singleBeds: tier.kind === 'double_king' ? 0 : 2,
-  }));
+  const overrides = tiers.map((tier) => options.roomTypes?.[tier.code] ?? {});
+  const roomTypes: RoomTypeFixture[] = tiers.map((tier, index) => {
+    const top = tier.kind === 'double_king';
+    const { nightlyRateYen: _rate, ...override } = overrides[index] ?? {};
+    return {
+      id: fixtureId('roomType', sub(index)),
+      tierId: tier.id,
+      tierKind: tier.kind,
+      code: `${tier.code}_room`,
+      name: sameText(`${tier.code} room`),
+      description: sameText(`${tier.code} room description`),
+      maxGuests: top ? 4 : 2,
+      sizeSqm: top ? 70 : 35,
+      kingBeds: top ? 2 : 0,
+      queenBeds: 0,
+      doubleBeds: 0,
+      singleBeds: top ? 0 : 2,
+      sofaBeds: 0,
+      ...override,
+    };
+  });
   const policy = {
     id: fixtureId('policy', sub(0)),
     code: 'flex48',
@@ -127,7 +196,7 @@ export function buildPropertyFixture(options: PropertyFixtureOptions = {}): Prop
     ],
   };
   const ratePlans: RatePlanFixture[] = roomTypes.flatMap((roomType, index) => {
-    const rate = Math.max(1_000, baseRate - index * 4_000);
+    const rate = overrides[index]?.nightlyRateYen ?? Math.max(1_000, baseRate - index * 4_000);
     return [
       {
         id: fixtureId('ratePlan', sub(index * 2)),
@@ -150,14 +219,14 @@ export function buildPropertyFixture(options: PropertyFixtureOptions = {}): Prop
     ];
   });
   return {
+    region,
+    area,
     property: {
       id: fixtureId('property', n),
       slug,
       name: sameText(`Test Property ${n}`),
       tagline: sameText('A test stay'),
       description: sameText('A property built by the test fixtures.'),
-      region: options.region ?? 'okinawa',
-      area: options.area ?? 'chatan',
       postalCode: '904-0000',
       prefecture: '沖縄県',
       municipality: '中頭郡北谷町',
@@ -166,6 +235,11 @@ export function buildPropertyFixture(options: PropertyFixtureOptions = {}): Prop
       romanizedAddress: `Test ${n}-1-1, Chatan, Nakagami District, Okinawa`,
       latitude: 26.31,
       longitude: 127.76,
+      checkInTime: '15:00',
+      checkOutTime: '11:00',
+      ...options.property,
+      region: region.code,
+      area: area.code,
     },
     tiers,
     roomTypes,
@@ -184,7 +258,10 @@ export function buildPropertyFixture(options: PropertyFixtureOptions = {}): Prop
   };
 }
 
-/** Inserts a fixture. Pass a transaction to compose it with other writes. */
+/**
+ * Inserts a fixture with one statement per table. Its region and area are created when missing
+ * (an existing one keeps its names). Pass a transaction to compose it with other writes.
+ */
 export async function insertPropertyFixture(
   db: HotelQueryable,
   fixture: PropertyFixture,
@@ -192,33 +269,54 @@ export async function insertPropertyFixture(
   assertTierLadder(fixture.tiers);
   const orm = db.orm.public;
   const propertyId = fixture.property.id;
+  await orm.Region.createAndCount([fixture.region], { onConflict: 'skip' });
+  await orm.Area.createAndCount([{ ...fixture.area, regionCode: fixture.region.code }], {
+    onConflict: 'skip',
+  });
   await orm.Property.create(fixture.property);
-  for (const tier of fixture.tiers) {
-    await orm.RoomTier.create({ ...tier, propertyId });
-  }
-  for (const roomType of fixture.roomTypes) {
-    await orm.RoomType.create({ ...roomType, propertyId });
-  }
+  await orm.RoomTier.createAndCount(fixture.tiers.map((tier) => ({ ...tier, propertyId })));
+  await orm.RoomType.createAndCount(
+    fixture.roomTypes.map((roomType) => ({ ...roomType, propertyId })),
+  );
   await orm.CancellationPolicy.create({ ...fixture.policy, propertyId });
-  for (const ratePlan of fixture.ratePlans) {
-    await orm.RatePlan.create(ratePlan);
-  }
-  for (const fee of fixture.fees) {
-    await orm.PropertyFee.create({ ...fee, propertyId });
+  await orm.RatePlan.createAndCount(fixture.ratePlans);
+  if (fixture.fees.length > 0) {
+    await orm.PropertyFee.createAndCount(fixture.fees.map((fee) => ({ ...fee, propertyId })));
   }
 }
 
-/** Opens [from, to) for sale with `total` rooms a night. */
+export interface InventoryRange {
+  roomTypeId: string;
+  from: IsoDate;
+  /** Exclusive. */
+  to: IsoDate;
+  total: number;
+  stopSell?: boolean;
+}
+
+const INVENTORY_BATCH = 1_000;
+
+/**
+ * Opens each range [from, to) for sale with `total` rooms a night, in multi-row inserts of up to
+ * 1,000 nights. Fails on a night that already has a row. Returns the nights inserted.
+ */
 export async function insertInventory(
   db: HotelQueryable,
-  input: { roomTypeId: string; from: IsoDate; to: IsoDate; total: number; stopSell?: boolean },
-): Promise<void> {
-  for (const date of eachNight({ checkIn: input.from, checkOut: input.to })) {
-    await db.orm.public.InventoryDay.create({
-      roomTypeId: input.roomTypeId,
+  ranges: InventoryRange | readonly InventoryRange[],
+): Promise<number> {
+  const rows = (Array.isArray(ranges) ? ranges : [ranges as InventoryRange]).flatMap((range) =>
+    eachNight({ checkIn: range.from, checkOut: range.to }).map((date) => ({
+      roomTypeId: range.roomTypeId,
       date,
-      total: input.total,
-      stopSell: input.stopSell ?? false,
-    });
+      total: range.total,
+      stopSell: range.stopSell ?? false,
+    })),
+  );
+  let inserted = 0;
+  for (let start = 0; start < rows.length; start += INVENTORY_BATCH) {
+    inserted += await db.orm.public.InventoryDay.createAndCount(
+      rows.slice(start, start + INVENTORY_BATCH),
+    );
   }
+  return inserted;
 }

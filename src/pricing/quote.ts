@@ -2,7 +2,10 @@ import { notImplemented } from '../core/errors.ts';
 import type { Yen } from '../core/types.ts';
 import type { PriceQuote, QuoteInput } from './types.ts';
 
-/** Pure: base rate x nights x rooms + fees + consumption tax. Throws RATE_NOT_AVAILABLE when a night has no rate. */
+/**
+ * Pure: base rate x nights x rooms + fees + consumption tax. Fee lines carry the fee's name. Throws
+ * RATE_NOT_AVAILABLE when a night has no rate.
+ */
 export function quoteStay(_input: QuoteInput): PriceQuote {
   return notImplemented('quoteStay');
 }

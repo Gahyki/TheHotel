@@ -19,6 +19,7 @@ const sampleQuote: PriceQuote = {
     {
       kind: 'room_night',
       code: 'room',
+      name: null,
       date: d('2028-02-28'),
       quantity: 1,
       unitYen: 30_000,
@@ -28,6 +29,7 @@ const sampleQuote: PriceQuote = {
     {
       kind: 'room_night',
       code: 'room',
+      name: null,
       date: d('2028-02-29'),
       quantity: 1,
       unitYen: 30_000,
@@ -37,6 +39,7 @@ const sampleQuote: PriceQuote = {
     {
       kind: 'consumption_tax',
       code: 'consumption_tax',
+      name: null,
       date: null,
       quantity: 1,
       unitYen: 6_000,

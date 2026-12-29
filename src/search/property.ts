@@ -3,7 +3,7 @@ import { notImplemented } from '../core/errors.ts';
 import type { Occupancy, Stay } from '../core/types.ts';
 import type { PropertyDetail, RatingSummary, ReviewView } from './types.ts';
 
-/** Throws PROPERTY_NOT_FOUND. With a stay, includes live offers. */
+/** Throws PROPERTY_NOT_FOUND. Always includes nearby places; with a stay, live offers too. */
 export async function getPropertyDetail(
   _deps: HotelDeps,
   _key: { slug: string } | { id: string },
