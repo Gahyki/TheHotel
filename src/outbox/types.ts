@@ -2,7 +2,8 @@ import type { HotelDeps } from '../core/deps.ts';
 import type { BookingStatus, IsoDate, Locale, LocalTime, Yen } from '../core/types.ts';
 
 export type MessageKind = 'booking_confirmation' | 'booking_cancellation';
-export type MessageStatus = 'pending' | 'sending' | 'sent' | 'failed';
+/** 'cancelled': never sent because the guest's data was erased first. */
+export type MessageStatus = 'pending' | 'sending' | 'sent' | 'failed' | 'cancelled';
 
 /** Everything a template needs, already in the guest's language where it is text. */
 export interface BookingMessagePayload {
@@ -69,6 +70,8 @@ export interface DeliveryDeps extends HotelDeps {
 
 export interface DeliverOptions {
   limit?: number;
+  /** Deliver only this booking's messages (e.g. from the consumer's after-response hook). */
+  bookingId?: string;
   maxAttempts?: number;
   retryDelayMinutes?: number;
 }

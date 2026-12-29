@@ -9,6 +9,8 @@ const KINDS = {
   photo: 8,
   review: 9,
   profile: 10,
+  hold: 11,
+  booking: 12,
 } as const;
 
 export type FixtureKind = keyof typeof KINDS;

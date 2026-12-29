@@ -1,3 +1,4 @@
+export { clientKeyFor, type HeaderSource, readClientIp } from './core/client.ts';
 export { type Clock, systemClock } from './core/clock.ts';
 export { createHotelDeps, type HotelDeps } from './core/deps.ts';
 export {
@@ -11,7 +12,12 @@ export {
   validationError,
 } from './core/errors.ts';
 export { DEFAULT_SETTINGS, type HotelSettings, resolveSettings } from './core/settings.ts';
-export { assertTierLadder, type TierRank } from './core/tiers.ts';
+export {
+  assertTierLadder,
+  type TierRank,
+  tierKindAtLeast,
+  tierKindOrder,
+} from './core/tiers.ts';
 export * from './core/types.ts';
 export {
   type Contract,

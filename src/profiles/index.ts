@@ -1,11 +1,12 @@
 export {
+  ensureProfileForBooking,
   eraseProfile,
   findProfileByEmail,
   getProfile,
   getStayHistory,
+  refreshProfileFromBooking,
   updateMarketingConsent,
   updateProfile,
-  upsertProfileForBooking,
 } from './store.ts';
 export type {
   EraseOutcome,

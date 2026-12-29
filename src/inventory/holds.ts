@@ -3,10 +3,14 @@ import { notImplemented } from '../core/errors.ts';
 import type { CreateHoldInput, HoldView, SweepResult } from './types.ts';
 
 /**
- * One transaction: lock the stay's InventoryDay rows (see locking.ts), sweep expired holds on them,
- * check every night has room, add `rooms` to each day's allocated, insert the Hold and its
- * NightAllocations with expiresAt = now + settings.holdMinutes.
- * Throws INVENTORY_UNAVAILABLE, RATE_NOT_AVAILABLE, STAY_* and OCCUPANCY_INVALID.
+ * One transaction (runTransaction), locks in the global order of docs/architecture.md:
+ * 1. With a clientKey: pg_advisory_xact_lock(4600, hashtext(clientKey)), then count that key's
+ *    active holds with expiresAt > now; at settings.maxActiveHoldsPerClient throw HOLD_LIMIT_REACHED.
+ * 2. lockInventoryDays for the stay, releaseExpiredOnDays on them, check every night has room.
+ * 3. Add `rooms` to each day's allocated; insert the Hold (with clientKey) and its NightAllocations
+ *    with expiresAt = now + settings.holdMinutes and bookingId null.
+ * Throws OCCUPANCY_INVALID (also for rooms > settings.maxRoomsPerHold) before any lock, then
+ * HOLD_LIMIT_REACHED, INVENTORY_UNAVAILABLE, RATE_NOT_AVAILABLE and STAY_*.
  */
 export async function createHold(_deps: HotelDeps, _input: CreateHoldInput): Promise<HoldView> {
   return notImplemented('createHold');
@@ -17,7 +21,11 @@ export async function getHold(_deps: HotelDeps, _holdId: string): Promise<HoldVi
   return notImplemented('getHold');
 }
 
-/** Gives the rooms back now. Throws HOLD_NOT_ACTIVE for converted or released holds. */
+/**
+ * Gives the rooms back now (Hold row, then its days, as in the global lock order) and clears
+ * clientKey. Throws HOLD_NOT_ACTIVE for converted or released holds, and PAYMENT_IN_PROGRESS while
+ * its booking has an open or unsettled attempt.
+ */
 export async function releaseHold(
   _deps: HotelDeps,
   _holdId: string,
@@ -27,9 +35,11 @@ export async function releaseHold(
 }
 
 /**
- * Releases active holds past expiresAt (reason 'expired'), cancels their pending bookings, and gives
- * the rooms back. Skips holds whose booking has an unsettled payment attempt; those are settled by
- * resolvePendingPayments first. Safe to run concurrently (SKIP LOCKED).
+ * Tidies expired holds; readers and writers already treat them as free. One hold per transaction:
+ * pick an active hold past expiresAt with FOR NO KEY UPDATE SKIP LOCKED, lock its days, release its
+ * unreleased hold rows (the releaser UPDATE in locking.ts), mark it released ('expired') and clear
+ * clientKey. Its pending booking is cancelled (actor system) only when no attempt is open or
+ * unsettled; otherwise the booking stays pending for resolvePendingPayments. Safe to run concurrently.
  */
 export async function sweepExpiredHolds(
   _deps: HotelDeps,

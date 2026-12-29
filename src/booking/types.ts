@@ -1,3 +1,4 @@
+import type { VerifiedAdmin } from '../admin/types.ts';
 import type { CancellationEvaluation } from '../cancellation/types.ts';
 import type { HotelDeps } from '../core/deps.ts';
 import type {
@@ -9,7 +10,7 @@ import type {
   Stay,
   Yen,
 } from '../core/types.ts';
-import type { PaymentMethod, PaymentPort, PaymentResult } from '../payments/port.ts';
+import type { PaymentAction, PaymentMethod, PaymentPort, PaymentResult } from '../payments/port.ts';
 import type { PriceQuote } from '../pricing/types.ts';
 import type { GuestInput } from '../profiles/types.ts';
 
@@ -48,7 +49,9 @@ export interface BookingGuest {
   phoneE164: string | null;
 }
 
-export type PaymentAttemptStatus = 'pending' | 'succeeded' | 'declined' | 'timed_out' | 'failed';
+/** 'pending' and 'requires_action' are open; 'timed_out' and a retryable 'failed' are unsettled. */
+export type PaymentAttemptStatus =
+  'pending' | 'requires_action' | 'succeeded' | 'declined' | 'timed_out' | 'failed';
 
 export interface PaymentAttemptView {
   operation: 'authorize' | 'capture' | 'cancel_authorization' | 'refund';
@@ -58,6 +61,8 @@ export interface PaymentAttemptView {
   amountYen: Yen;
   declineCode: string | null;
   errorCode: string | null;
+  action: PaymentAction | null;
+  /** When the request was last sent. */
   requestedAt: Date;
   completedAt: Date | null;
 }
@@ -70,6 +75,7 @@ export interface BookingPaymentSummary {
   attempts: PaymentAttemptView[];
 }
 
+/** Full view with the guest's contact details: admin and server-side use only, never a public route. */
 export interface BookingView {
   id: string;
   reference: string;
@@ -103,12 +109,32 @@ export interface BookingView {
   noShowAt: Date | null;
 }
 
-export type PlaceBookingResult =
-  | { outcome: 'confirmed'; booking: BookingView }
-  /** Hold kept until its original expiry; another attempt (any method) may follow. */
+/**
+ * What a public route may return: no email, phone, special requests, profile id or payment attempt
+ * details. Build it with toPublicBookingView.
+ */
+export type PublicBookingView = Omit<
+  BookingView,
+  'guest' | 'guestProfileId' | 'specialRequests' | 'payment'
+> & {
+  guest: Pick<BookingGuest, 'givenName' | 'familyName' | 'givenNameLatin' | 'familyNameLatin'>;
+  payment: Pick<BookingPaymentSummary, 'method' | 'paidYen' | 'refundedYen' | 'declines'>;
+};
+
+/** Public routes return PlaceBookingResult<PublicBookingView>. */
+export type PlaceBookingResult<TBooking = BookingView> =
+  | { outcome: 'confirmed'; booking: TBooking }
+  /** The guest must finish at the provider; the booking stays pending and the hold is kept. */
+  | {
+      outcome: 'action_required';
+      booking: TBooking;
+      action: PaymentAction;
+      holdExpiresAt: Date;
+    }
+  /** Hold kept until it expires (never extended past the payment grace); another attempt, any method, may follow. */
   | {
       outcome: 'declined';
-      booking: BookingView;
+      booking: TBooking;
       declineCode: string;
       attemptsLeft: number;
       holdExpiresAt: Date;
@@ -116,28 +142,38 @@ export type PlaceBookingResult =
   /** Unsettled (timeout or retryable provider error): retryPayment resends the same idempotency key. */
   | {
       outcome: 'pending';
-      booking: BookingView;
+      booking: TBooking;
       reason: 'timeout' | 'provider_error';
       holdExpiresAt: Date;
     }
   /** Terminal: the booking is cancelled and its rooms released. */
   | {
       outcome: 'failed';
-      booking: BookingView;
+      booking: TBooking;
       reason: 'attempts_exhausted' | 'hold_expired' | 'inventory_lost' | 'provider_error';
     };
 
+/** Staff cancellation (recorded as actor 'admin'). Guest self-service waits for authentication. */
 export interface CancelBookingInput {
   bookingId: string;
-  actor: CancellationActor;
+  admin: VerifiedAdmin;
   reason?: string | null;
 }
 
 export interface CancelBookingResult {
   booking: BookingView;
   evaluation: CancellationEvaluation;
-  /** Null when nothing was paid or nothing is refundable. */
+  /**
+   * The port's answer to the refund (or cancel_authorization) sent after the cancellation committed;
+   * null when nothing was owed back. A timeout or retryable error is settled by resolvePendingPayments.
+   */
   refund: PaymentResult | null;
+}
+
+export interface ResolveOptions {
+  limit?: number;
+  /** Settle only this booking (e.g. from the consumer's after-response hook). */
+  bookingId?: string;
 }
 
 export interface ResolveResult {
@@ -145,4 +181,5 @@ export interface ResolveResult {
   confirmed: number;
   cancelled: number;
   captured: number;
+  refunded: number;
 }

@@ -1,6 +1,6 @@
 #!/usr/bin/env -S node
-import type { Contract as End } from '../../snapshots/3924de420eab44db24a440552fd04fa24e92d6bfd372de972b4ab9d96bd2cd06/contract';
-import endContract from '../../snapshots/3924de420eab44db24a440552fd04fa24e92d6bfd372de972b4ab9d96bd2cd06/contract.json' with { type: 'json' };
+import type { Contract as End } from '../../snapshots/fd64f9778d01daa7c365adc700acc32ae0d3cfa00cd5d51717dc8f3e28d472a3/contract';
+import endContract from '../../snapshots/fd64f9778d01daa7c365adc700acc32ae0d3cfa00cd5d51717dc8f3e28d472a3/contract.json' with { type: 'json' };
 import {
   Migration,
   MigrationCLI,
@@ -45,6 +45,9 @@ export default class M extends Migration<never, End> {
         table: 'Booking',
         columns: [
           col('adults', 'int4', { notNull: true, codecRef: { codecId: 'pg/int4@1' } }),
+          col('anonymizedAt', 'timestamptz(3)', {
+            codecRef: { codecId: 'pg/timestamptz-date@1', typeParams: { precision: 3 } },
+          }),
           col('cancellationFeeYen', 'int4', { codecRef: { codecId: 'pg/int4@1' } }),
           col('cancellationReason', 'text', { codecRef: { codecId: 'pg/text@1' } }),
           col('cancelledAt', 'timestamptz(3)', {
@@ -140,6 +143,10 @@ export default class M extends Migration<never, End> {
             sql`"status" IN ('pending', 'confirmed', 'cancelled', 'no_show', 'checked_in', 'checked_out')`,
           ),
           checkExpression(
+            'booking_anonymized_445829ef',
+            sql`"anonymizedAt" IS NULL OR ("guestGivenName" IS NULL AND "guestFamilyName" IS NULL AND "guestGivenNameLatin" IS NULL AND "guestFamilyNameLatin" IS NULL AND "guestEmail" IS NULL AND "guestPhoneE164" IS NULL AND "specialRequests" IS NULL)`,
+          ),
+          checkExpression(
             'booking_cancelled_57c91fa9',
             sql`("status" = 'cancelled') = ("cancelledAt" IS NOT NULL AND "cancelledBy" IS NOT NULL)`,
           ),
@@ -220,6 +227,7 @@ export default class M extends Migration<never, End> {
             default: fn(sql`now()`),
             codecRef: { codecId: 'pg/timestamptz-date@1', typeParams: { precision: 3 } },
           }),
+          col('detailsBookingId', 'uuid', { codecRef: { codecId: 'pg/uuid@1' } }),
           col('email', 'text', { codecRef: { codecId: 'pg/text@1' } }),
           col('familyName', 'text', { codecRef: { codecId: 'pg/text@1' } }),
           col('familyNameLatin', 'text', { codecRef: { codecId: 'pg/text@1' } }),
@@ -257,8 +265,8 @@ export default class M extends Migration<never, End> {
             sql`"preferredLocale" IN ('en', 'ja', 'zh-CN', 'zh-TW', 'ko')`,
           ),
           checkExpression(
-            'guest_profile_anonymized_7648c0d1',
-            sql`"anonymizedAt" IS NULL OR ("email" IS NULL AND "phoneE164" IS NULL AND "givenName" IS NULL AND "familyName" IS NULL)`,
+            'guest_profile_anonymized_e862eeae',
+            sql`"anonymizedAt" IS NULL OR ("email" IS NULL AND "phoneE164" IS NULL AND "phoneCountry" IS NULL AND "givenName" IS NULL AND "familyName" IS NULL AND "givenNameLatin" IS NULL AND "familyNameLatin" IS NULL AND "marketingEmailConsent" = false)`,
           ),
           checkExpression(
             'guest_profile_email_normalized_63ba0435',
@@ -282,6 +290,7 @@ export default class M extends Migration<never, End> {
           col('checkIn', 'date', { notNull: true, codecRef: { codecId: 'pg/date-string@1' } }),
           col('checkOut', 'date', { notNull: true, codecRef: { codecId: 'pg/date-string@1' } }),
           col('children', 'int4', { notNull: true, codecRef: { codecId: 'pg/int4@1' } }),
+          col('clientKey', 'text', { codecRef: { codecId: 'pg/text@1' } }),
           col('createdAt', 'timestamptz(3)', {
             notNull: true,
             default: fn(sql`now()`),
@@ -316,6 +325,10 @@ export default class M extends Migration<never, End> {
           checkExpression(
             'Hold_status_check_b51965b0',
             sql`"status" IN ('active', 'converted', 'released')`,
+          ),
+          checkExpression(
+            'hold_client_key_bb69e17e',
+            sql`"clientKey" IS NULL OR ("status" = 'active' AND "clientKey" ~ '^[0-9a-f]{64}$')`,
           ),
           checkExpression(
             'hold_occupancy_f7b027f2',
@@ -380,8 +393,8 @@ export default class M extends Migration<never, End> {
         constraints: [
           primaryKey(['id']),
           checkExpression(
-            'night_allocation_owner_e4ab5fc5',
-            sql`"bookingId" IS NOT NULL OR "expiresAt" IS NOT NULL`,
+            'night_allocation_one_owner_178cdfb4',
+            sql`("bookingId" IS NULL) = ("expiresAt" IS NOT NULL)`,
           ),
           checkExpression('night_allocation_rooms_b7568f52', sql`"rooms" >= 1`),
         ],
@@ -414,11 +427,14 @@ export default class M extends Migration<never, End> {
           col('lastError', 'text', { codecRef: { codecId: 'pg/text@1' } }),
           col('locale', 'text', { notNull: true, codecRef: { codecId: 'pg/text@1' } }),
           col('payload', 'jsonb', { notNull: true, codecRef: { codecId: 'pg/jsonb@1' } }),
+          col('redactedAt', 'timestamptz(3)', {
+            codecRef: { codecId: 'pg/timestamptz-date@1', typeParams: { precision: 3 } },
+          }),
           col('sentAt', 'timestamptz(3)', {
             codecRef: { codecId: 'pg/timestamptz-date@1', typeParams: { precision: 3 } },
           }),
           col('status', 'text', { notNull: true, codecRef: { codecId: 'pg/text@1' } }),
-          col('toEmail', 'text', { notNull: true, codecRef: { codecId: 'pg/text@1' } }),
+          col('toEmail', 'text', { codecRef: { codecId: 'pg/text@1' } }),
         ],
         constraints: [
           primaryKey(['id']),
@@ -431,8 +447,16 @@ export default class M extends Migration<never, End> {
             sql`"locale" IN ('en', 'ja', 'zh-CN', 'zh-TW', 'ko')`,
           ),
           checkExpression(
-            'OutboundMessage_status_check_57dbf97e',
-            sql`"status" IN ('pending', 'sending', 'sent', 'failed')`,
+            'OutboundMessage_status_check_b1c08d70',
+            sql`"status" IN ('pending', 'sending', 'sent', 'failed', 'cancelled')`,
+          ),
+          checkExpression(
+            'outbound_message_recipient_de0e04e0',
+            sql`"status" NOT IN ('pending', 'sending') OR "toEmail" IS NOT NULL`,
+          ),
+          checkExpression(
+            'outbound_message_redacted_f6da5753',
+            sql`"redactedAt" IS NULL OR ("toEmail" IS NULL AND "payload" = '{}'::jsonb)`,
           ),
         ],
       }),
@@ -440,6 +464,7 @@ export default class M extends Migration<never, End> {
         schema: 'public',
         table: 'PaymentAttempt',
         columns: [
+          col('action', 'jsonb', { codecRef: { codecId: 'pg/jsonb@1' } }),
           col('amountYen', 'int4', { notNull: true, codecRef: { codecId: 'pg/int4@1' } }),
           col('attemptNo', 'int4', { notNull: true, codecRef: { codecId: 'pg/int4@1' } }),
           col('bookingId', 'uuid', { notNull: true, codecRef: { codecId: 'pg/uuid@1' } }),
@@ -477,8 +502,12 @@ export default class M extends Migration<never, End> {
             sql`"operation" IN ('authorize', 'capture', 'cancel_authorization', 'refund')`,
           ),
           checkExpression(
-            'PaymentAttempt_status_check_163f8fa4',
-            sql`"status" IN ('pending', 'succeeded', 'declined', 'timed_out', 'failed')`,
+            'PaymentAttempt_status_check_81c8dde4',
+            sql`"status" IN ('pending', 'requires_action', 'succeeded', 'declined', 'timed_out', 'failed')`,
+          ),
+          checkExpression(
+            'payment_attempt_action_cc0cd498',
+            sql`"status" <> 'requires_action' OR "action" IS NOT NULL`,
           ),
           checkExpression(
             'payment_attempt_amount_8653e37e',
@@ -744,8 +773,8 @@ export default class M extends Migration<never, End> {
         constraints: [
           primaryKey(['id']),
           checkExpression(
-            'RoomTier_kind_check_628ab475',
-            sql`"kind" IN ('double_king', 'standard')`,
+            'RoomTier_kind_check_6aea347c',
+            sql`"kind" IN ('double_king', 'suite', 'deluxe', 'superior', 'standard')`,
           ),
           checkExpression(
             'RoomTier_name_shape_56208f23',
@@ -822,8 +851,8 @@ export default class M extends Migration<never, End> {
             sql`jsonb_path_match("name", 'strict $.type() == "object" && exists($.keyvalue() ? (@.key == "en" && (@.value.type() == "string"))) && exists($.keyvalue() ? (@.key == "ja" && (@.value.type() == "string"))) && exists($.keyvalue() ? (@.key == "ko" && (@.value.type() == "string"))) && exists($.keyvalue() ? (@.key == "zhCN" && (@.value.type() == "string"))) && exists($.keyvalue() ? (@.key == "zhTW" && (@.value.type() == "string"))) && !exists($.keyvalue() ? (@.key != "en" && @.key != "ja" && @.key != "ko" && @.key != "zhCN" && @.key != "zhTW"))') IS TRUE`,
           ),
           checkExpression(
-            'RoomType_tierKind_check_9547893e',
-            sql`"tierKind" IN ('double_king', 'standard')`,
+            'RoomType_tierKind_check_c284f1f5',
+            sql`"tierKind" IN ('double_king', 'suite', 'deluxe', 'superior', 'standard')`,
           ),
           checkExpression(
             'room_type_beds_966b96d3',
@@ -1012,6 +1041,13 @@ export default class M extends Migration<never, End> {
         table: 'Hold',
         index: 'Hold_status_expiresAt_idx_c206f415',
         columns: ['status', 'expiresAt'],
+      }),
+      this.createIndex({
+        schema: 'public',
+        table: 'Hold',
+        index: 'hold_active_client_c07c88ee',
+        columns: ['clientKey', 'expiresAt'],
+        extras: { where: sql`"status" = 'active'` },
       }),
       this.createIndex({
         schema: 'public',

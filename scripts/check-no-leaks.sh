@@ -48,7 +48,7 @@ const DENIED_DOMAIN_HASHES = new Set([
 ]);
 const hosts = (process.env.LEAK_GUARD_HOSTS ?? '').split(' ').filter(Boolean).map((h) => h.toLowerCase());
 
-const PATH = /(^|[^A-Za-z0-9_.~%+-])(\/(workplace|home|local\/home|tmp|private\/var|var\/folders|Users)\/|[A-Za-z]:\\Users\\)/;
+const PATH = /(^|[^A-Za-z0-9_.~%+-])(\/(workplace|home|local|tmp|private\/var|var\/folders|Users)\/|[A-Za-z]:\\Users\\)/;
 const SECRETS = [
   ['private key', /-----BEGIN [A-Z ]*PRIVATE KEY-----/],
   ['AWS access key', /\b(AKIA|ASIA)[0-9A-Z]{16}\b/],

@@ -14,7 +14,7 @@ export interface SearchQuery {
   area?: string;
   stay: Stay;
   occupancy: Occupancy;
-  /** 'double_king' keeps only Double King rooms; omit for every tier. */
+  /** Keeps room types whose tier class is this or better (tierKindAtLeast); omit for every tier. */
   minTier?: TierKind;
 }
 

@@ -80,6 +80,10 @@ where `npm run seed` runs a script that calls `seedDemoData(db, { clock })` from
 `@gahyki/thehotel/testing`. The demo reviews are sample content: replace them with real, verified
 reviews before going live.
 
+The demo includes stays across 29 February 2028. They are bookable only while that date is inside
+`bookingHorizonDays` (default 540 days, about 18 months): from 6 September 2026 until the stay
+begins. A site that lowers the horizon loses those stays from the demo until closer to the date.
+
 ## Mounting the handlers in Next.js
 
 ```ts
@@ -108,6 +112,71 @@ export const DELETE = api.handle;
 `createHotelDb` accepts a missing URL, because Next evaluates route modules during `next build`; the
 first query fails instead. Single handlers such as `createHealthHandler(hotel)` can be mounted on
 their own routes the same way.
+
+## Settings the site must choose
+
+`createHotelDeps({ db, settings })` takes `Partial<HotelSettings>` (`src/core/settings.ts`):
+
+- `clientIpHeader`: the request header that holds exactly the client IP and that your host
+  overwrites on every request, so a client cannot set it (check your host's documentation; a
+  forwarded-for list whose first entry the client controls is not such a header). It turns on the
+  per-client hold cap (`maxActiveHoldsPerClient`) and fills the payment customer's IP. Left `null`,
+  any one client can hold every last room: keep `null` for local development only.
+- `maxRoomsPerHold`, `maxActiveHoldsPerClient`, `holdMinutes`, `maxPaymentDeclines`: the abuse and
+  checkout limits.
+- `paymentGraceSeconds` and `paymentAttemptStaleSeconds`: your payment adapters must give up and
+  answer `timeout` well within `paymentAttemptStaleSeconds`, which must not exceed
+  `paymentGraceSeconds`.
+
+## Payment adapters
+
+The site implements `PaymentPort` (`/payments`). Every request carries an idempotency key: the same
+key must never move money twice. An authorize may answer `success` with status `authorized`, or
+`captured` for a wallet that charges at once; `action_required` with a redirect URL or QR data for
+flows the guest finishes at the provider (the adapter builds its return URL from
+`metadata.bookingId`, and the return calls `POST /bookings/:id/payment`); `declined`; `timeout`; or
+`error`. `retrieve` reports the provider's record for a key, including an open action.
+
+## Admin pages and the guard
+
+One guard serves route handlers and pages. A guard gets `{ headers }`, so in a Server Component or
+Server Action:
+
+```ts
+import { headers } from 'next/headers';
+import { requireAdmin, listBookingsForAdmin } from '@gahyki/thehotel/admin';
+const admin = await requireAdmin(adminGuard, { headers: await headers() });
+const page = await listBookingsForAdmin(hotel, admin, { limit: 50 });
+```
+
+`requireAdmin` refuses cross-site requests (`Sec-Fetch-Site`) before the guard runs and returns the
+`VerifiedAdmin` every admin service needs. The guard should allow only the hosts it serves (compare
+`headers.get('host')` with a list), which also defeats DNS rebinding against a local admin.
+
+## Running on Vercel and Neon
+
+- **Connections.** Each serverless instance has its own pool, so keep it small:
+  `createHotelDb({ url, poolMax: 1 })` to `3`, with the runtime `DATABASE_URL` on Neon's pooled
+  (connection-pooler) host, or pass your own `pg` Pool as `{ pg }`. TheHotel uses only unnamed
+  statements and transaction-scoped advisory locks, which a transaction-mode pooler supports; Prisma
+  8's migration runner also takes a transaction-scoped lock, so the CLI may use the same URL.
+- **Background work.** Three jobs keep things moving: `deliverPendingMessages` (confirmation and
+  cancellation emails), `resolvePendingPayments` (timeouts, wallet returns that never came back,
+  refunds) and `sweepExpiredHolds` (tidying; availability does not depend on it). After a response
+  that changed a booking (`POST /bookings`, the payment retry, an admin cancel), run the first two for
+  that booking with Next's `after()`:
+
+  ```ts
+  import { after } from 'next/server';
+  after(async () => {
+    await deliverPendingMessages(delivery, { bookingId });
+    await resolvePendingPayments(paymentDeps, { bookingId });
+  });
+  ```
+
+  and also run all three, without `bookingId`, from a scheduled job as a fallback. How often a
+  scheduled job may run depends on your plan; check it, since a daily job alone would delay a missed
+  email by up to a day.
 
 ## What was proven
 

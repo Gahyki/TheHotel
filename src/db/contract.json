@@ -242,6 +242,10 @@
               {
                 "name": "failed",
                 "value": "failed"
+              },
+              {
+                "name": "cancelled",
+                "value": "cancelled"
               }
             ]
           },
@@ -280,6 +284,10 @@
               {
                 "name": "pending",
                 "value": "pending"
+              },
+              {
+                "name": "requires_action",
+                "value": "requires_action"
               },
               {
                 "name": "succeeded",
@@ -360,6 +368,18 @@
               {
                 "name": "double_king",
                 "value": "double_king"
+              },
+              {
+                "name": "suite",
+                "value": "suite"
+              },
+              {
+                "name": "deluxe",
+                "value": "deluxe"
+              },
+              {
+                "name": "superior",
+                "value": "superior"
               },
               {
                 "name": "standard",
@@ -471,6 +491,16 @@
                 "type": {
                   "codecId": "pg/int4@1",
                   "kind": "scalar"
+                }
+              },
+              "anonymizedAt": {
+                "nullable": true,
+                "type": {
+                  "codecId": "pg/timestamptz-date@1",
+                  "kind": "scalar",
+                  "typeParams": {
+                    "precision": 3
+                  }
                 }
               },
               "cancellationFeeYen": {
@@ -961,6 +991,9 @@
                 "adults": {
                   "column": "adults"
                 },
+                "anonymizedAt": {
+                  "column": "anonymizedAt"
+                },
                 "cancellationFeeYen": {
                   "column": "cancellationFeeYen"
                 },
@@ -1245,6 +1278,13 @@
                   }
                 }
               },
+              "detailsBookingId": {
+                "nullable": true,
+                "type": {
+                  "codecId": "pg/uuid@1",
+                  "kind": "scalar"
+                }
+              },
               "email": {
                 "nullable": true,
                 "type": {
@@ -1390,6 +1430,9 @@
                 "createdAt": {
                   "column": "createdAt"
                 },
+                "detailsBookingId": {
+                  "column": "detailsBookingId"
+                },
                 "email": {
                   "column": "email"
                 },
@@ -1464,6 +1507,13 @@
                 "nullable": false,
                 "type": {
                   "codecId": "pg/int4@1",
+                  "kind": "scalar"
+                }
+              },
+              "clientKey": {
+                "nullable": true,
+                "type": {
+                  "codecId": "pg/text@1",
                   "kind": "scalar"
                 }
               },
@@ -1670,6 +1720,9 @@
                 },
                 "children": {
                   "column": "children"
+                },
+                "clientKey": {
+                  "column": "clientKey"
                 },
                 "createdAt": {
                   "column": "createdAt"
@@ -2074,6 +2127,16 @@
                   "kind": "scalar"
                 }
               },
+              "redactedAt": {
+                "nullable": true,
+                "type": {
+                  "codecId": "pg/timestamptz-date@1",
+                  "kind": "scalar",
+                  "typeParams": {
+                    "precision": 3
+                  }
+                }
+              },
               "sentAt": {
                 "nullable": true,
                 "type": {
@@ -2098,7 +2161,7 @@
                 }
               },
               "toEmail": {
-                "nullable": false,
+                "nullable": true,
                 "type": {
                   "codecId": "pg/text@1",
                   "kind": "scalar"
@@ -2158,6 +2221,9 @@
                 "payload": {
                   "column": "payload"
                 },
+                "redactedAt": {
+                  "column": "redactedAt"
+                },
                 "sentAt": {
                   "column": "sentAt"
                 },
@@ -2174,6 +2240,13 @@
           },
           "PaymentAttempt": {
             "fields": {
+              "action": {
+                "nullable": true,
+                "type": {
+                  "codecId": "pg/jsonb@1",
+                  "kind": "scalar"
+                }
+              },
               "amountYen": {
                 "nullable": false,
                 "type": {
@@ -2331,6 +2404,9 @@
             },
             "storage": {
               "fields": {
+                "action": {
+                  "column": "action"
+                },
                 "amountYen": {
                   "column": "amountYen"
                 },
@@ -4119,6 +4195,11 @@
                   "prefix": "Booking_status_check"
                 },
                 {
+                  "expression": "\"anonymizedAt\" IS NULL OR (\"guestGivenName\" IS NULL AND \"guestFamilyName\" IS NULL AND \"guestGivenNameLatin\" IS NULL AND \"guestFamilyNameLatin\" IS NULL AND \"guestEmail\" IS NULL AND \"guestPhoneE164\" IS NULL AND \"specialRequests\" IS NULL)",
+                  "name": "booking_anonymized_445829ef",
+                  "prefix": "booking_anonymized"
+                },
+                {
                   "expression": "(\"status\" = 'cancelled') = (\"cancelledAt\" IS NOT NULL AND \"cancelledBy\" IS NOT NULL)",
                   "name": "booking_cancelled_57c91fa9",
                   "prefix": "booking_cancelled"
@@ -4169,6 +4250,14 @@
                   "codecId": "pg/int4@1",
                   "dataType": "pg/int4",
                   "nullable": false
+                },
+                "anonymizedAt": {
+                  "codecId": "pg/timestamptz-date@1",
+                  "dataType": "pg/timestamptz",
+                  "nullable": true,
+                  "typeParams": {
+                    "precision": 3
+                  }
                 },
                 "cancellationFeeYen": {
                   "codecId": "pg/int4@1",
@@ -4740,8 +4829,8 @@
                   "prefix": "GuestProfile_preferredLocale_check"
                 },
                 {
-                  "expression": "\"anonymizedAt\" IS NULL OR (\"email\" IS NULL AND \"phoneE164\" IS NULL AND \"givenName\" IS NULL AND \"familyName\" IS NULL)",
-                  "name": "guest_profile_anonymized_7648c0d1",
+                  "expression": "\"anonymizedAt\" IS NULL OR (\"email\" IS NULL AND \"phoneE164\" IS NULL AND \"phoneCountry\" IS NULL AND \"givenName\" IS NULL AND \"familyName\" IS NULL AND \"givenNameLatin\" IS NULL AND \"familyNameLatin\" IS NULL AND \"marketingEmailConsent\" = false)",
+                  "name": "guest_profile_anonymized_e862eeae",
                   "prefix": "guest_profile_anonymized"
                 },
                 {
@@ -4780,6 +4869,11 @@
                   "typeParams": {
                     "precision": 3
                   }
+                },
+                "detailsBookingId": {
+                  "codecId": "pg/uuid@1",
+                  "dataType": "pg/uuid",
+                  "nullable": true
                 },
                 "email": {
                   "codecId": "pg/text@1",
@@ -4905,6 +4999,11 @@
                   "prefix": "Hold_status_check"
                 },
                 {
+                  "expression": "\"clientKey\" IS NULL OR (\"status\" = 'active' AND \"clientKey\" ~ '^[0-9a-f]{64}$')",
+                  "name": "hold_client_key_bb69e17e",
+                  "prefix": "hold_client_key"
+                },
+                {
                   "expression": "\"rooms\" >= 1 AND \"adults\" >= 1 AND \"children\" >= 0",
                   "name": "hold_occupancy_f7b027f2",
                   "prefix": "hold_occupancy"
@@ -4945,6 +5044,11 @@
                   "codecId": "pg/int4@1",
                   "dataType": "pg/int4",
                   "nullable": false
+                },
+                "clientKey": {
+                  "codecId": "pg/text@1",
+                  "dataType": "pg/text",
+                  "nullable": true
                 },
                 "createdAt": {
                   "codecId": "pg/timestamptz-date@1",
@@ -5127,6 +5231,16 @@
                   "name": "Hold_status_expiresAt_idx_c206f415",
                   "prefix": "Hold_status_expiresAt_idx",
                   "unique": false
+                },
+                {
+                  "columns": [
+                    "clientKey",
+                    "expiresAt"
+                  ],
+                  "name": "hold_active_client_c07c88ee",
+                  "prefix": "hold_active_client",
+                  "unique": false,
+                  "where": "\"status\" = 'active'"
                 }
               ],
               "primaryKey": {
@@ -5241,9 +5355,9 @@
             "NightAllocation": {
               "checks": [
                 {
-                  "expression": "\"bookingId\" IS NOT NULL OR \"expiresAt\" IS NOT NULL",
-                  "name": "night_allocation_owner_e4ab5fc5",
-                  "prefix": "night_allocation_owner"
+                  "expression": "(\"bookingId\" IS NULL) = (\"expiresAt\" IS NOT NULL)",
+                  "name": "night_allocation_one_owner_178cdfb4",
+                  "prefix": "night_allocation_one_owner"
                 },
                 {
                   "expression": "\"rooms\" >= 1",
@@ -5421,9 +5535,19 @@
                   "prefix": "OutboundMessage_locale_check"
                 },
                 {
-                  "expression": "\"status\" IN ('pending', 'sending', 'sent', 'failed')",
-                  "name": "OutboundMessage_status_check_57dbf97e",
+                  "expression": "\"status\" IN ('pending', 'sending', 'sent', 'failed', 'cancelled')",
+                  "name": "OutboundMessage_status_check_b1c08d70",
                   "prefix": "OutboundMessage_status_check"
+                },
+                {
+                  "expression": "\"status\" NOT IN ('pending', 'sending') OR \"toEmail\" IS NOT NULL",
+                  "name": "outbound_message_recipient_de0e04e0",
+                  "prefix": "outbound_message_recipient"
+                },
+                {
+                  "expression": "\"redactedAt\" IS NULL OR (\"toEmail\" IS NULL AND \"payload\" = '{}'::jsonb)",
+                  "name": "outbound_message_redacted_f6da5753",
+                  "prefix": "outbound_message_redacted"
                 }
               ],
               "columns": {
@@ -5511,6 +5635,14 @@
                   "dataType": "pg/jsonb",
                   "nullable": false
                 },
+                "redactedAt": {
+                  "codecId": "pg/timestamptz-date@1",
+                  "dataType": "pg/timestamptz",
+                  "nullable": true,
+                  "typeParams": {
+                    "precision": 3
+                  }
+                },
                 "sentAt": {
                   "codecId": "pg/timestamptz-date@1",
                   "dataType": "pg/timestamptz",
@@ -5533,7 +5665,7 @@
                 "toEmail": {
                   "codecId": "pg/text@1",
                   "dataType": "pg/text",
-                  "nullable": false
+                  "nullable": true
                 }
               },
               "foreignKeys": [
@@ -5602,9 +5734,14 @@
                   "prefix": "PaymentAttempt_operation_check"
                 },
                 {
-                  "expression": "\"status\" IN ('pending', 'succeeded', 'declined', 'timed_out', 'failed')",
-                  "name": "PaymentAttempt_status_check_163f8fa4",
+                  "expression": "\"status\" IN ('pending', 'requires_action', 'succeeded', 'declined', 'timed_out', 'failed')",
+                  "name": "PaymentAttempt_status_check_81c8dde4",
                   "prefix": "PaymentAttempt_status_check"
+                },
+                {
+                  "expression": "\"status\" <> 'requires_action' OR \"action\" IS NOT NULL",
+                  "name": "payment_attempt_action_cc0cd498",
+                  "prefix": "payment_attempt_action"
                 },
                 {
                   "expression": "\"amountYen\" >= 0 AND \"attemptNo\" >= 1",
@@ -5618,6 +5755,11 @@
                 }
               ],
               "columns": {
+                "action": {
+                  "codecId": "pg/jsonb@1",
+                  "dataType": "pg/jsonb",
+                  "nullable": true
+                },
                 "amountYen": {
                   "codecId": "pg/int4@1",
                   "dataType": "pg/int4",
@@ -6689,8 +6831,8 @@
             "RoomTier": {
               "checks": [
                 {
-                  "expression": "\"kind\" IN ('double_king', 'standard')",
-                  "name": "RoomTier_kind_check_628ab475",
+                  "expression": "\"kind\" IN ('double_king', 'suite', 'deluxe', 'superior', 'standard')",
+                  "name": "RoomTier_kind_check_6aea347c",
                   "prefix": "RoomTier_kind_check"
                 },
                 {
@@ -6839,8 +6981,8 @@
                   "prefix": "RoomType_name_shape"
                 },
                 {
-                  "expression": "\"tierKind\" IN ('double_king', 'standard')",
-                  "name": "RoomType_tierKind_check_9547893e",
+                  "expression": "\"tierKind\" IN ('double_king', 'suite', 'deluxe', 'superior', 'standard')",
+                  "name": "RoomType_tierKind_check_c284f1f5",
                   "prefix": "RoomType_tierKind_check"
                 },
                 {
@@ -7283,7 +7425,8 @@
                 "pending",
                 "sending",
                 "sent",
-                "failed"
+                "failed",
+                "cancelled"
               ]
             },
             "NameScript": {
@@ -7301,6 +7444,7 @@
               "kind": "valueSet",
               "values": [
                 "pending",
+                "requires_action",
                 "succeeded",
                 "declined",
                 "timed_out",
@@ -7336,6 +7480,9 @@
               "kind": "valueSet",
               "values": [
                 "double_king",
+                "suite",
+                "deluxe",
+                "superior",
                 "standard"
               ]
             }
@@ -7345,7 +7492,7 @@
         "kind": "postgres-schema"
       }
     },
-    "storageHash": "3924de420eab44db24a440552fd04fa24e92d6bfd372de972b4ab9d96bd2cd06"
+    "storageHash": "fd64f9778d01daa7c365adc700acc32ae0d3cfa00cd5d51717dc8f3e28d472a3"
   },
   "execution": {
     "executionHash": "f951bc66c861c2c4951b6784ff7ed54ae3c59197db9bee66f4f0a7e2e3c0a7c2",

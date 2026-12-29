@@ -34,7 +34,8 @@ export interface Occupancy {
   rooms: number;
 }
 
-export const TIER_KINDS = ['double_king', 'standard'] as const;
+/** Cross-property tier classes, best first. Double King is always a property's top tier. */
+export const TIER_KINDS = ['double_king', 'suite', 'deluxe', 'superior', 'standard'] as const;
 export type TierKind = (typeof TIER_KINDS)[number];
 
 export const BOOKING_STATUSES = [
@@ -59,7 +60,10 @@ export interface CancellationRule {
   chargeBasisPoints: number;
 }
 
-/** The structured policy stored on a booking at the moment it was made. */
+/**
+ * The structured policy stored on a booking at the moment it was made. Rules are ordered by
+ * hoursBeforeCheckIn, largest first, and the charge never falls as check-in gets closer.
+ */
 export interface PolicySnapshot {
   version: 1;
   refundable: boolean;

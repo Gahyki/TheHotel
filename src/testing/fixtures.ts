@@ -78,8 +78,8 @@ export interface PropertyFixtureOptions {
   slug?: string;
   region?: string;
   area?: string;
-  /** Codes of the tiers below Double King, best first. */
-  lowerTiers?: string[];
+  /** Tiers below Double King, best first: a code (class 'standard') or a code with its class. */
+  lowerTiers?: Array<string | { code: string; kind: Exclude<TierKind, 'double_king'> }>;
   /** Double King plan rate; lower tiers step down by 4,000 yen each. Tax-exclusive. */
   nightlyRateYen?: number;
   rules?: CancellationRule[];
@@ -90,11 +90,17 @@ export function buildPropertyFixture(options: PropertyFixtureOptions = {}): Prop
   const n = options.n ?? 1;
   const slug = options.slug ?? `test-property-${n}`;
   const baseRate = options.nightlyRateYen ?? 30_000;
-  const tierCodes = ['double_king', ...(options.lowerTiers ?? ['standard_twin'])];
+  const lower = (options.lowerTiers ?? ['standard_twin']).map((tier) =>
+    typeof tier === 'string' ? { code: tier, kind: 'standard' as const } : tier,
+  );
+  const ladder: Array<{ code: string; kind: TierKind }> = [
+    { code: 'double_king', kind: 'double_king' },
+    ...lower,
+  ];
   const sub = (index: number) => n * 1000 + index;
-  const tiers: TierFixture[] = tierCodes.map((code, rank) => ({
+  const tiers: TierFixture[] = ladder.map(({ code, kind }, rank) => ({
     id: fixtureId('tier', sub(rank)),
-    kind: rank === 0 ? 'double_king' : 'standard',
+    kind,
     rank,
     code,
     name: sameText(rank === 0 ? 'Double King' : code),

@@ -2,7 +2,10 @@ import type { HotelDeps } from '../core/deps.ts';
 import { eachNight } from '../dates/calendar.ts';
 import type { AvailabilityQuery, NightAvailability, RoomTypeAvailability } from './types.ts';
 
-/** Read-only; takes no locks. A night is free when total - (allocated - expired, unreleased hold rooms) > 0. */
+/**
+ * Read-only; takes no locks. A night is free when total - (allocated - expired, unreleased hold
+ * rooms) > 0. Booked rows (bookingId set) never count as expired.
+ */
 export async function getAvailability(
   deps: Pick<HotelDeps, 'db' | 'clock'>,
   query: AvailabilityQuery,
@@ -21,7 +24,7 @@ export async function getAvailability(
     dayIds.length === 0
       ? []
       : await deps.db.orm.public.NightAllocation.where((a) => a.inventoryDayId.in(dayIds))
-          .where({ releasedAt: null })
+          .where({ releasedAt: null, bookingId: null })
           .where((a) => a.expiresAt.lte(now))
           .select('inventoryDayId', 'rooms')
           .all();

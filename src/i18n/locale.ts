@@ -21,8 +21,9 @@ function matchTag(tag: string): Locale | null {
   if (lower === '' || lower === '*') return null;
   const [language, ...rest] = lower.split('-');
   if (language === 'zh') {
-    const traditional = rest.some((part) => ['tw', 'hk', 'mo', 'hant'].includes(part));
-    return traditional ? 'zh-TW' : 'zh-CN';
+    if (rest.includes('hant')) return 'zh-TW';
+    if (rest.includes('hans')) return 'zh-CN';
+    return rest.some((part) => ['tw', 'hk', 'mo'].includes(part)) ? 'zh-TW' : 'zh-CN';
   }
   return isLocale(language) ? language : null;
 }

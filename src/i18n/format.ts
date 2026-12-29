@@ -21,7 +21,7 @@ export function formatHotelTime(_time: LocalTime, _locale: Locale): string {
   return notImplemented('formatHotelTime');
 }
 
-/** The fixed label of a tier kind; "Double King" for the top tier. */
+/** The fixed label of a tier class (all five kinds); "Double King" for the top tier. */
 export function tierKindLabel(_kind: TierKind, _locale: Locale): string {
   return notImplemented('tierKindLabel');
 }

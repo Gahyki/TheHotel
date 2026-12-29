@@ -9,13 +9,29 @@ import type {
   ValidGuest,
 } from './types.ts';
 
-/** Inside the booking transaction: find by normalized email or create; refresh details; record terms acceptance and consent. */
-export async function upsertProfileForBooking(
+/**
+ * placeBooking's first transaction, before any payment: `INSERT ... ON CONFLICT (email) DO NOTHING`,
+ * then select. A new profile gets the guest's names, phone and locale, with no consent and no terms
+ * acceptance; an existing profile is never changed here (the email is unverified). Safe when two
+ * first bookings for one email run at once.
+ */
+export async function ensureProfileForBooking(
   _tx: HotelTx,
   _guest: ValidGuest,
-  _now: Date,
 ): Promise<GuestProfileView> {
-  return notImplemented('upsertProfileForBooking');
+  return notImplemented('ensureProfileForBooking');
+}
+
+/**
+ * Inside the confirm transaction only (payment succeeded): copy the booking's guest details, locale,
+ * terms acceptance and marketing consent onto the profile and set detailsBookingId to the booking.
+ * marketingEmailConsentAt moves only when the consent value changes.
+ */
+export async function refreshProfileFromBooking(
+  _tx: HotelTx,
+  _input: { profileId: string; bookingId: string; guest: ValidGuest; now: Date },
+): Promise<GuestProfileView> {
+  return notImplemented('refreshProfileFromBooking');
 }
 
 /** Throws PROFILE_NOT_FOUND. */
@@ -54,8 +70,12 @@ export async function getStayHistory(
 }
 
 /**
- * Privacy erasure. Deletes a profile with no bookings; otherwise clears its personal data and the
- * guest details on its bookings, keeping the bookings (amounts, dates) for accounting.
+ * Privacy erasure, one transaction. Deletes a profile with no bookings. Otherwise: the profile's
+ * personal fields and consent are cleared (guest_profile_anonymized); its bookings get anonymizedAt
+ * with guest fields and specialRequests cleared (booking_anonymized), keeping amounts and dates;
+ * their OutboundMessages are redacted (toEmail null, payload {}, redactedAt; pending ones cancelled);
+ * their PaymentAttempts lose providerResponse. Throws CONFLICT while one of those messages is
+ * 'sending' or a payment attempt is open or unsettled; the caller retries later.
  */
 export async function eraseProfile(_deps: HotelDeps, _profileId: string): Promise<EraseOutcome> {
   return notImplemented('eraseProfile');

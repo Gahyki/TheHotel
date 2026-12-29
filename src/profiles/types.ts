@@ -46,6 +46,8 @@ export interface GuestProfileView {
   marketingEmailConsent: boolean;
   marketingEmailConsentAt: Date | null;
   termsAcceptedAt: Date | null;
+  /** The confirmed booking the details and consent last came from; null until one confirms. */
+  detailsBookingId: string | null;
   anonymizedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;

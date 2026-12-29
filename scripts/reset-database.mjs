@@ -1,7 +1,8 @@
-// Drops and recreates the database named in the URL given as the first argument, so it is empty.
+// Drops and recreates the database named in TEST_DATABASE_URL, so it is empty. The URL comes from the
+// environment, never argv, so its password does not show in the process list.
 import pg from 'pg';
 
-const url = new URL(process.argv[2] ?? '');
+const url = new URL(process.env.TEST_DATABASE_URL ?? '');
 const name = decodeURIComponent(url.pathname.slice(1));
 if (!/^[a-z0-9_]{1,40}$/.test(name)) {
   console.error(`refusing to reset database with unexpected name: ${name}`);

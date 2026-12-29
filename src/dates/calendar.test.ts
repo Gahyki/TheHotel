@@ -105,4 +105,21 @@ describe('Asia/Tokyo time', () => {
       ),
     ).toBe('STAY_IN_PAST');
   });
+
+  it('with the default settings, books a stay across 29 February 2028 from late December 2026', () => {
+    const now = new Date('2026-12-29T03:00:00Z');
+    const leapStay = { checkIn: d('2028-02-28'), checkOut: d('2028-03-01') };
+    expect(() => assertBookableStay(leapStay, { now, settings: DEFAULT_SETTINGS })).not.toThrow();
+    expect(
+      codeOf(() =>
+        assertBookableStay(
+          {
+            checkIn: addDays(d('2026-12-29'), DEFAULT_SETTINGS.bookingHorizonDays + 1),
+            checkOut: addDays(d('2026-12-29'), DEFAULT_SETTINGS.bookingHorizonDays + 2),
+          },
+          { now, settings: DEFAULT_SETTINGS },
+        ),
+      ),
+    ).toBe('STAY_TOO_FAR_AHEAD');
+  });
 });

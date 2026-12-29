@@ -1,3 +1,11 @@
+export {
+  type BookingFixture,
+  type BookingFixtureInput,
+  createTestAdmin,
+  findInventoryDrift,
+  type InventoryDrift,
+  insertBookingFixture,
+} from './bookings.ts';
 export { createTestClock, FIXED_NOW, type TestClock } from './clock.ts';
 export { createTestDatabase, readTestDatabaseUrl, type TestDatabase } from './database.ts';
 export {

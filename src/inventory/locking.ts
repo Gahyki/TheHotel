@@ -12,7 +12,8 @@ export interface LockedDay {
 
 /**
  * The only way writers touch inventory: SELECT ... FOR NO KEY UPDATE on the room type's InventoryDay
- * rows for `dates`, ordered by date ascending, inside `tx`. Missing rows are returned as absent, never created.
+ * rows for `dates`, ordered by date ascending, inside `tx`. Missing rows are returned as absent, never
+ * created. Callers that lock Hold rows lock them first (global order in docs/architecture.md).
  */
 export async function lockInventoryDays(
   _tx: HotelTx,
@@ -22,7 +23,13 @@ export async function lockInventoryDays(
   return notImplemented('lockInventoryDays');
 }
 
-/** Inside tx, on days already locked: release expired, unreleased hold allocations and decrement allocated. */
+/**
+ * Inside tx, on days already locked: one predicate-guarded statement,
+ * `UPDATE "NightAllocation" SET "releasedAt" = now WHERE "inventoryDayId" = ANY(days)
+ *  AND "releasedAt" IS NULL AND "bookingId" IS NULL AND "expiresAt" <= now RETURNING ...`,
+ * then subtracts the returned rooms from each day's allocated. Never selects ids first, never
+ * touches Hold rows. Returns the rooms released.
+ */
 export async function releaseExpiredOnDays(
   _tx: HotelTx,
   _days: readonly LockedDay[],

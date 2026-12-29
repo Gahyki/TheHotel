@@ -36,7 +36,8 @@ and fail in CI.
 
 Install as a git dependency pinned to a commit, list the Prisma 8 packages and `pg` beside it, and
 point `prisma.config.ts` at `thehotelOrmConfig()`. Then
-`npx prisma db update --no-advance-ref` creates the tables (Prisma 8 has no `db push`). Details in
-[docs/consuming.md](docs/consuming.md).
+`npx prisma db update --no-advance-ref` creates the tables (Prisma 8 has no `db push`). In
+production set `clientIpHeader` (it turns on the per-client hold cap) and run the email and payment
+jobs. Details in [docs/consuming.md](docs/consuming.md).
 
 The demo seed's reviews are sample content. Replace them with real, verified reviews before going live.

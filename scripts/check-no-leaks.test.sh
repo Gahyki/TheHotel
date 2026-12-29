@@ -45,6 +45,7 @@ expect_clean
 slash=/
 expect_caught 'machine path' notes.md "see ${slash}home${slash}someone${slash}repo" 'absolute machine path'
 expect_caught 'temp path' notes.md "built in ${slash}tmp${slash}build-1" 'absolute machine path'
+expect_caught 'local path' notes.md "see ${slash}local${slash}someone${slash}x" 'absolute machine path'
 if [[ $(hostname | wc -c) -gt 4 ]]; then
   expect_caught 'hostname' notes.md "ran on $(hostname)" "this machine's hostname"
 fi

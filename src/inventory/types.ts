@@ -34,6 +34,8 @@ export interface CreateHoldInput {
   ratePlanId: string;
   stay: Stay;
   occupancy: Occupancy;
+  /** clientKeyFor(request headers, settings): SHA-256 hex of the client IP, or null when the cap is off. */
+  clientKey: string | null;
 }
 
 export interface HoldView {

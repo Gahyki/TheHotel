@@ -36,9 +36,13 @@ enum LocaleCode {
   ko   = "ko"
 }
 
+// Cross-property tier class, best first: double_king > suite > deluxe > superior > standard.
 enum TierKind {
   @@type("pg/text@1")
   double_king = "double_king"
+  suite       = "suite"
+  deluxe      = "deluxe"
+  superior    = "superior"
   standard    = "standard"
 }
 
@@ -99,11 +103,12 @@ enum PaymentOperation {
 
 enum PaymentAttemptStatus {
   @@type("pg/text@1")
-  pending   = "pending"
-  succeeded = "succeeded"
-  declined  = "declined"
-  timed_out = "timed_out"
-  failed    = "failed"
+  pending         = "pending"
+  requires_action = "requires_action"
+  succeeded       = "succeeded"
+  declined        = "declined"
+  timed_out       = "timed_out"
+  failed          = "failed"
 }
 
 enum NameScript {
@@ -130,10 +135,11 @@ enum MessageKind {
 
 enum MessageStatus {
   @@type("pg/text@1")
-  pending = "pending"
-  sending = "sending"
-  sent    = "sent"
-  failed  = "failed"
+  pending   = "pending"
+  sending   = "sending"
+  sent      = "sent"
+  failed    = "failed"
+  cancelled = "cancelled"
 }
 
 model Property {
@@ -178,6 +184,7 @@ model Property {
 }
 
 // rank 0 is the top tier and is always the Double King tier; lower tiers have rank 1, 2, ...
+// kind never rises as rank goes down (checked in code by assertTierLadder).
 model RoomTier {
   id         Id            @id @onCreate(uuid(7))
   propertyId Id
@@ -308,6 +315,7 @@ model InventoryDay {
   @@check(expression: sql`"total" >= 0 AND "allocated" >= 0 AND "allocated" <= "total"`, name: "inventory_day_no_oversell")
 }
 
+// clientKey is a SHA-256 hex of the client IP, kept only while the hold is active (per-client cap).
 model Hold {
   id            Id                 @id @onCreate(uuid(7))
   propertyId    Id
@@ -322,6 +330,7 @@ model Hold {
   adults        Int
   children      Int
   quotedTotalYen Yen
+  clientKey     String?
   status        HoldStatus
   expiresAt     DateTime
   releasedAt    DateTime?
@@ -332,13 +341,16 @@ model Hold {
   booking       Booking?
 
   @@index([status, expiresAt])
+  @@index([clientKey, expiresAt], where: sql`"status" = 'active'`, name: "hold_active_client")
   @@check(expression: sql`"checkOut" > "checkIn"`, name: "hold_stay")
   @@check(expression: sql`"rooms" >= 1 AND "adults" >= 1 AND "children" >= 0`, name: "hold_occupancy")
   @@check(expression: sql`"quotedTotalYen" >= 0`, name: "hold_quote")
   @@check(expression: sql`("status" = 'released') = ("releasedAt" IS NOT NULL AND "releaseReason" IS NOT NULL)`, name: "hold_release")
+  @@check(expression: sql`"clientKey" IS NULL OR ("status" = 'active' AND "clientKey" ~ '^[0-9a-f]{64}$')`, name: "hold_client_key")
 }
 
-// One row per night of a hold. A converted hold's rows belong to its booking and no longer expire.
+// One row per night of a hold. Exactly one owner: a hold row expires (bookingId null), a booked row
+// belongs to its booking and never expires.
 model NightAllocation {
   id             Id           @id @onCreate(uuid(7))
   inventoryDayId Id
@@ -356,7 +368,7 @@ model NightAllocation {
   @@index([inventoryDayId], where: sql`"releasedAt" IS NULL`, name: "night_allocation_active")
   @@index([bookingId])
   @@check(expression: sql`"rooms" >= 1`, name: "night_allocation_rooms")
-  @@check(expression: sql`"bookingId" IS NOT NULL OR "expiresAt" IS NOT NULL`, name: "night_allocation_owner")
+  @@check(expression: sql`("bookingId" IS NULL) = ("expiresAt" IS NOT NULL)`, name: "night_allocation_one_owner")
 }
 
 model GuestProfile {
@@ -373,6 +385,8 @@ model GuestProfile {
   marketingEmailConsent  Boolean     @default(false)
   marketingEmailConsentAt DateTime?
   termsAcceptedAt        DateTime?
+  // The confirmed booking whose guest details and consent the profile last took.
+  detailsBookingId       Id?
   anonymizedAt           DateTime?
   createdAt              CreatedAt
   updatedAt              UpdatedAt
@@ -380,7 +394,7 @@ model GuestProfile {
 
   @@check(expression: sql`"email" IS NULL OR "email" = lower("email")`, name: "guest_profile_email_normalized")
   @@check(expression: sql`"phoneE164" IS NULL OR "phoneE164" ~ '^\+[1-9][0-9]{6,14}$'`, name: "guest_profile_phone_e164")
-  @@check(expression: sql`"anonymizedAt" IS NULL OR ("email" IS NULL AND "phoneE164" IS NULL AND "givenName" IS NULL AND "familyName" IS NULL)`, name: "guest_profile_anonymized")
+  @@check(expression: sql`"anonymizedAt" IS NULL OR ("email" IS NULL AND "phoneE164" IS NULL AND "phoneCountry" IS NULL AND "givenName" IS NULL AND "familyName" IS NULL AND "givenNameLatin" IS NULL AND "familyNameLatin" IS NULL AND "marketingEmailConsent" = false)`, name: "guest_profile_anonymized")
   @@check(expression: sql`"anonymizedAt" IS NOT NULL OR "email" IS NOT NULL`, name: "guest_profile_email_required")
 }
 
@@ -417,9 +431,11 @@ model Booking {
   feesYen             Yen
   taxYen              Yen
   totalYen            Yen
+  // A PriceQuote (version 1).
   priceBreakdown      Json(storage: jsonb)
   policyText          String
   policyLocale        LocaleCode
+  // A PolicySnapshot (version 1).
   policySnapshot      Json(storage: jsonb)
   paymentMethod       PaymentMethod
   paidYen             Yen                @default(0)
@@ -434,6 +450,7 @@ model Booking {
   checkedInAt         DateTime?
   checkedOutAt        DateTime?
   noShowAt            DateTime?
+  anonymizedAt        DateTime?
   allocations         NightAllocation[]
   payments            PaymentAttempt[]
   messages            OutboundMessage[]
@@ -450,8 +467,10 @@ model Booking {
   @@check(expression: sql`"status" <> 'checked_in' OR "checkedInAt" IS NOT NULL`, name: "booking_checked_in")
   @@check(expression: sql`"status" <> 'checked_out' OR ("checkedInAt" IS NOT NULL AND "checkedOutAt" IS NOT NULL)`, name: "booking_checked_out")
   @@check(expression: sql`"status" <> 'no_show' OR "noShowAt" IS NOT NULL`, name: "booking_no_show")
+  @@check(expression: sql`"anonymizedAt" IS NULL OR ("guestGivenName" IS NULL AND "guestFamilyName" IS NULL AND "guestGivenNameLatin" IS NULL AND "guestFamilyNameLatin" IS NULL AND "guestEmail" IS NULL AND "guestPhoneE164" IS NULL AND "specialRequests" IS NULL)`, name: "booking_anonymized")
 }
 
+// requestedAt is when the request was last sent (a resend with the same key moves it).
 model PaymentAttempt {
   id                Id                   @id @onCreate(uuid(7))
   bookingId         Id
@@ -468,12 +487,15 @@ model PaymentAttempt {
   errorCode         String?
   errorMessage      String?
   providerResponse  Json(storage: jsonb)?
+  // A PaymentAction while the guest must finish the payment at the provider (redirect or QR code).
+  action            Json(storage: jsonb)?
   requestedAt       DateTime
   completedAt       DateTime?
 
   @@unique([bookingId, operation, attemptNo])
   @@check(expression: sql`"currency" = 'JPY'`, name: "payment_attempt_jpy")
   @@check(expression: sql`"amountYen" >= 0 AND "attemptNo" >= 1`, name: "payment_attempt_amount")
+  @@check(expression: sql`"status" <> 'requires_action' OR "action" IS NOT NULL`, name: "payment_attempt_action")
 }
 
 model Amenity {
@@ -552,7 +574,7 @@ model OutboundMessage {
   status      MessageStatus
   dedupeKey   String               @unique
   locale      LocaleCode
-  toEmail     String
+  toEmail     String?
   bookingId   Id?
   booking     Booking?             @relation(fields: [bookingId], references: [id])
   payload     Json(storage: jsonb)
@@ -561,8 +583,11 @@ model OutboundMessage {
   claimedAt   DateTime?
   sentAt      DateTime?
   lastError   String?
+  redactedAt  DateTime?
   createdAt   CreatedAt
 
   @@index([status, availableAt])
   @@index([bookingId])
+  @@check(expression: sql`"status" NOT IN ('pending', 'sending') OR "toEmail" IS NOT NULL`, name: "outbound_message_recipient")
+  @@check(expression: sql`"redactedAt" IS NULL OR ("toEmail" IS NULL AND "payload" = '{}'::jsonb)`, name: "outbound_message_redacted")
 }

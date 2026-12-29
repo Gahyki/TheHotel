@@ -42,6 +42,8 @@ export interface PriceLine {
 
 /** Everything the guest pays, in integer yen. totalYen is tax-inclusive and is the price to display. */
 export interface PriceQuote {
+  /** Stored as Booking.priceBreakdown; a new shape gets a new version. */
+  version: 1;
   currency: 'JPY';
   nights: number;
   rooms: number;

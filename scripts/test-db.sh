@@ -5,7 +5,7 @@
 # "prepare" needs TEST_DATABASE_URL (set by "up", or by CI's postgres service): it recreates that
 # database EMPTY, applies migrations/ to it and verifies it against the contract. Tests clone it.
 # The container publishes only on 127.0.0.1 (TEST_PG_PORT, or a free port) and the password is
-# random, passed through a private env file, and never printed.
+# random, passed through a private env file and the environment, never printed or put in argv.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -63,9 +63,12 @@ load_url() {
 }
 
 prepare() {
-  node scripts/reset-database.mjs "$TEST_DATABASE_URL"
-  quietly npx prisma db migrate --db "$TEST_DATABASE_URL" --no-advance-ref
-  quietly npx prisma db verify --db "$TEST_DATABASE_URL"
+  node scripts/reset-database.mjs
+  (
+    export DATABASE_URL="$TEST_DATABASE_URL"
+    quietly npx prisma db migrate --no-advance-ref
+    quietly npx prisma db verify
+  )
   log "migrated and verified an empty database"
 }
 

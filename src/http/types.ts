@@ -16,6 +16,13 @@ export interface BookingApiOptions {
  * Framework-neutral: standard Request in, standard Response out. In Next.js mount it in a
  * catch-all route handler: `export const GET = api.handle; export const POST = api.handle; ...`.
  *
+ * Every request:
+ * - POST and PUT need `Content-Type: application/json` (else 415 UNSUPPORTED_MEDIA_TYPE), so a
+ *   cross-site page cannot send them without a CORS preflight, which this API never grants.
+ * - /admin routes go through requireAdmin (cross-site Sec-Fetch-Site, no guard or a null guard: 403).
+ * - POST /holds passes clientKeyFor(request.headers, deps.settings); bookings get readClientIp.
+ * - Public routes never return contact details: bookings are toPublicBookingView.
+ *
  * Routes (relative to basePath; JSON bodies; locale from ?locale= or Accept-Language):
  *   GET    /health
  *   GET    /search?region&area&checkIn&checkOut&adults&children&rooms&minTier
@@ -24,8 +31,8 @@ export interface BookingApiOptions {
  *   POST   /holds                         { ratePlanId, checkIn, checkOut, adults, children, rooms }
  *   GET    /holds/:id
  *   DELETE /holds/:id
- *   POST   /bookings                      { holdId, guest, payment, acceptTerms }
- *   POST   /bookings/:id/payment          { payment? }   (retry)
+ *   POST   /bookings                      { holdId, guest, payment, acceptTerms }  -> public result
+ *   POST   /bookings/:id/payment          { payment? }   (retry, or the return from a wallet) -> public result
  *   GET    /admin/properties
  *   GET    /admin/bookings?propertyId&status&checkInFrom&checkInTo&search&cursor&limit
  *   GET    /admin/bookings/:id

@@ -30,6 +30,7 @@ export interface AuthorizeRequest extends BaseRequest {
   bookingReference: string;
   description: string;
   customer: PaymentCustomer;
+  /** Always has bookingId and attemptNo, so an adapter can build a return URL for redirect flows. */
   metadata: Readonly<Record<string, string>>;
 }
 
@@ -66,6 +67,10 @@ export type DeclineCode =
 export interface PaymentSucceeded {
   outcome: 'success';
   operation: PaymentOperation;
+  /**
+   * An authorize normally reports 'authorized'. A wallet that cannot reserve funds charges at once and
+   * reports 'captured': the booking is then paid, capture is skipped, and undoing it is a refund.
+   */
   status: 'authorized' | 'captured' | 'cancelled' | 'refunded';
   /** The provider's id for the payment (e.g. a payment intent or trade number). */
   providerReference: string;
@@ -82,6 +87,21 @@ export interface PaymentDeclined {
   declineCode: DeclineCode;
   message: string;
   providerReference: string | null;
+  providerResponse: Readonly<Record<string, unknown>>;
+}
+
+/** What the guest must do at the provider to finish an authorize (wallets, 3-D Secure). */
+export type PaymentAction = { type: 'redirect'; url: string } | { type: 'qr'; data: string };
+
+/**
+ * Authorize only: the guest must finish the payment at the provider. The attempt stays open; the
+ * outcome is learned later with retrieve() (the guest's return, or the background resolver).
+ */
+export interface PaymentActionRequired {
+  outcome: 'action_required';
+  operation: 'authorize';
+  action: PaymentAction;
+  providerReference: string;
   providerResponse: Readonly<Record<string, unknown>>;
 }
 
@@ -102,19 +122,27 @@ export interface PaymentFailed {
   providerResponse: Readonly<Record<string, unknown>>;
 }
 
-export type PaymentResult = PaymentSucceeded | PaymentDeclined | PaymentTimedOut | PaymentFailed;
+export type PaymentResult =
+  PaymentSucceeded | PaymentActionRequired | PaymentDeclined | PaymentTimedOut | PaymentFailed;
 
 /**
  * Implemented by the consumer (card, Alipay, WeChat Pay, Kakao Pay adapters).
  * Methods resolve with a result; they reject only on programming errors.
  */
 export interface PaymentPort {
-  /** Reserve the amount. Wallet adapters that cannot reserve may charge here and report status 'captured'. */
+  /**
+   * Reserve the amount. Wallet adapters that cannot reserve may charge here and report status
+   * 'captured'; redirect and QR flows answer 'action_required'. Must give up (outcome 'timeout')
+   * well before settings.paymentAttemptStaleSeconds.
+   */
   authorize(request: AuthorizeRequest): Promise<PaymentResult>;
   capture(request: CaptureRequest): Promise<PaymentResult>;
   cancelAuthorization(request: CancelAuthorizationRequest): Promise<PaymentResult>;
   refund(request: RefundRequest): Promise<PaymentResult>;
-  /** The provider's record for a key, or null when it never saw it. Used to settle timeouts. */
+  /**
+   * The provider's record for a key, or null when it never saw it. Used to settle timeouts and
+   * open actions ('action_required' while the guest has not finished).
+   */
   retrieve(request: RetrieveRequest): Promise<PaymentResult | null>;
 }
 

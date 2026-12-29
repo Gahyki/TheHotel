@@ -19,7 +19,7 @@ import type {
 } from '@prisma/orm-postgres/contract-types';
 
 export type StorageHash =
-  StorageHashBase<'3924de420eab44db24a440552fd04fa24e92d6bfd372de972b4ab9d96bd2cd06'>;
+  StorageHashBase<'fd64f9778d01daa7c365adc700acc32ae0d3cfa00cd5d51717dc8f3e28d472a3'>;
 export type ExecutionHash =
   ExecutionHashBase<'f951bc66c861c2c4951b6784ff7ed54ae3c59197db9bee66f4f0a7e2e3c0a7c2'>;
 export type ProfileHash =
@@ -365,8 +365,8 @@ type FieldTypeOverrides = {
           readonly input: 'en' | 'ja' | 'zh-CN' | 'zh-TW' | 'ko';
         };
         readonly status: {
-          readonly output: 'pending' | 'sending' | 'sent' | 'failed';
-          readonly input: 'pending' | 'sending' | 'sent' | 'failed';
+          readonly output: 'pending' | 'sending' | 'sent' | 'failed' | 'cancelled';
+          readonly input: 'pending' | 'sending' | 'sent' | 'failed' | 'cancelled';
         };
       };
       readonly PaymentAttempt: {
@@ -379,8 +379,10 @@ type FieldTypeOverrides = {
           readonly input: 'authorize' | 'capture' | 'cancel_authorization' | 'refund';
         };
         readonly status: {
-          readonly output: 'pending' | 'succeeded' | 'declined' | 'timed_out' | 'failed';
-          readonly input: 'pending' | 'succeeded' | 'declined' | 'timed_out' | 'failed';
+          readonly output:
+            'pending' | 'requires_action' | 'succeeded' | 'declined' | 'timed_out' | 'failed';
+          readonly input:
+            'pending' | 'requires_action' | 'succeeded' | 'declined' | 'timed_out' | 'failed';
         };
       };
       readonly PropertyFee: {
@@ -401,14 +403,14 @@ type FieldTypeOverrides = {
       };
       readonly RoomTier: {
         readonly kind: {
-          readonly output: 'double_king' | 'standard';
-          readonly input: 'double_king' | 'standard';
+          readonly output: 'double_king' | 'suite' | 'deluxe' | 'superior' | 'standard';
+          readonly input: 'double_king' | 'suite' | 'deluxe' | 'superior' | 'standard';
         };
       };
       readonly RoomType: {
         readonly tierKind: {
-          readonly output: 'double_king' | 'standard';
-          readonly input: 'double_king' | 'standard';
+          readonly output: 'double_king' | 'suite' | 'deluxe' | 'superior' | 'standard';
+          readonly input: 'double_king' | 'suite' | 'deluxe' | 'superior' | 'standard';
         };
       };
     };
@@ -486,8 +488,8 @@ type ColumnTypeOverrides = {
         readonly input: 'en' | 'ja' | 'zh-CN' | 'zh-TW' | 'ko';
       };
       readonly status: {
-        readonly output: 'pending' | 'sending' | 'sent' | 'failed';
-        readonly input: 'pending' | 'sending' | 'sent' | 'failed';
+        readonly output: 'pending' | 'sending' | 'sent' | 'failed' | 'cancelled';
+        readonly input: 'pending' | 'sending' | 'sent' | 'failed' | 'cancelled';
       };
     };
     readonly PaymentAttempt: {
@@ -500,8 +502,10 @@ type ColumnTypeOverrides = {
         readonly input: 'authorize' | 'capture' | 'cancel_authorization' | 'refund';
       };
       readonly status: {
-        readonly output: 'pending' | 'succeeded' | 'declined' | 'timed_out' | 'failed';
-        readonly input: 'pending' | 'succeeded' | 'declined' | 'timed_out' | 'failed';
+        readonly output:
+          'pending' | 'requires_action' | 'succeeded' | 'declined' | 'timed_out' | 'failed';
+        readonly input:
+          'pending' | 'requires_action' | 'succeeded' | 'declined' | 'timed_out' | 'failed';
       };
     };
     readonly PropertyFee: {
@@ -522,14 +526,14 @@ type ColumnTypeOverrides = {
     };
     readonly RoomTier: {
       readonly kind: {
-        readonly output: 'double_king' | 'standard';
-        readonly input: 'double_king' | 'standard';
+        readonly output: 'double_king' | 'suite' | 'deluxe' | 'superior' | 'standard';
+        readonly input: 'double_king' | 'suite' | 'deluxe' | 'superior' | 'standard';
       };
     };
     readonly RoomType: {
       readonly tierKind: {
-        readonly output: 'double_king' | 'standard';
-        readonly input: 'double_king' | 'standard';
+        readonly output: 'double_king' | 'suite' | 'deluxe' | 'superior' | 'standard';
+        readonly input: 'double_king' | 'suite' | 'deluxe' | 'superior' | 'standard';
       };
     };
   };
@@ -562,6 +566,7 @@ export namespace Models {
   };
   export type public_Booking = {
     adults: FieldOutputTypes['public']['Booking']['adults'];
+    anonymizedAt: FieldOutputTypes['public']['Booking']['anonymizedAt'];
     cancellationFeeYen: FieldOutputTypes['public']['Booking']['cancellationFeeYen'];
     cancellationReason: FieldOutputTypes['public']['Booking']['cancellationReason'];
     cancelledAt: FieldOutputTypes['public']['Booking']['cancelledAt'];
@@ -638,6 +643,7 @@ export namespace Models {
   export type public_GuestProfile = {
     anonymizedAt: FieldOutputTypes['public']['GuestProfile']['anonymizedAt'];
     createdAt: FieldOutputTypes['public']['GuestProfile']['createdAt'];
+    detailsBookingId: FieldOutputTypes['public']['GuestProfile']['detailsBookingId'];
     email: FieldOutputTypes['public']['GuestProfile']['email'];
     familyName: FieldOutputTypes['public']['GuestProfile']['familyName'];
     familyNameLatin: FieldOutputTypes['public']['GuestProfile']['familyNameLatin'];
@@ -660,6 +666,7 @@ export namespace Models {
     checkIn: FieldOutputTypes['public']['Hold']['checkIn'];
     checkOut: FieldOutputTypes['public']['Hold']['checkOut'];
     children: FieldOutputTypes['public']['Hold']['children'];
+    clientKey: FieldOutputTypes['public']['Hold']['clientKey'];
     createdAt: FieldOutputTypes['public']['Hold']['createdAt'];
     expiresAt: FieldOutputTypes['public']['Hold']['expiresAt'];
     id: FieldOutputTypes['public']['Hold']['id'];
@@ -717,6 +724,7 @@ export namespace Models {
     lastError: FieldOutputTypes['public']['OutboundMessage']['lastError'];
     locale: FieldOutputTypes['public']['OutboundMessage']['locale'];
     payload: FieldOutputTypes['public']['OutboundMessage']['payload'];
+    redactedAt: FieldOutputTypes['public']['OutboundMessage']['redactedAt'];
     sentAt: FieldOutputTypes['public']['OutboundMessage']['sentAt'];
     status: FieldOutputTypes['public']['OutboundMessage']['status'];
     toEmail: FieldOutputTypes['public']['OutboundMessage']['toEmail'];
@@ -724,6 +732,7 @@ export namespace Models {
     readonly [RelationKeys]?: 'booking';
   };
   export type public_PaymentAttempt = {
+    action: FieldOutputTypes['public']['PaymentAttempt']['action'];
     amountYen: FieldOutputTypes['public']['PaymentAttempt']['amountYen'];
     attemptNo: FieldOutputTypes['public']['PaymentAttempt']['attemptNo'];
     bookingId: FieldOutputTypes['public']['PaymentAttempt']['bookingId'];
@@ -1007,6 +1016,13 @@ type ContractBase = Omit<
                   readonly dataType: 'pg/int4';
                   readonly codecId: 'pg/int4@1';
                   readonly nullable: false;
+                  readonly many: false;
+                };
+                readonly anonymizedAt: {
+                  readonly dataType: 'pg/timestamptz';
+                  readonly codecId: 'pg/timestamptz-date@1';
+                  readonly nullable: true;
+                  readonly typeParams: { readonly precision: 3 };
                   readonly many: false;
                 };
                 readonly cancellationFeeYen: {
@@ -1481,6 +1497,12 @@ type ContractBase = Omit<
                   readonly typeParams: { readonly precision: 3 };
                   readonly many: false;
                 };
+                readonly detailsBookingId: {
+                  readonly dataType: 'pg/uuid';
+                  readonly codecId: 'pg/uuid@1';
+                  readonly nullable: true;
+                  readonly many: false;
+                };
                 readonly email: {
                   readonly dataType: 'pg/text';
                   readonly codecId: 'pg/text@1';
@@ -1604,6 +1626,12 @@ type ContractBase = Omit<
                   readonly nullable: false;
                   readonly many: false;
                 };
+                readonly clientKey: {
+                  readonly dataType: 'pg/text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: true;
+                  readonly many: false;
+                };
                 readonly createdAt: {
                   readonly dataType: 'pg/timestamptz';
                   readonly codecId: 'pg/timestamptz-date@1';
@@ -1707,6 +1735,13 @@ type ContractBase = Omit<
                   readonly name: 'Hold_status_expiresAt_idx_c206f415';
                   readonly prefix: 'Hold_status_expiresAt_idx';
                   readonly columns: readonly ['status', 'expiresAt'];
+                  readonly unique: false;
+                },
+                {
+                  readonly name: 'hold_active_client_c07c88ee';
+                  readonly prefix: 'hold_active_client';
+                  readonly columns: readonly ['clientKey', 'expiresAt'];
+                  readonly where: '"status" = \'active\'';
                   readonly unique: false;
                 },
               ];
@@ -2025,6 +2060,13 @@ type ContractBase = Omit<
                   readonly nullable: false;
                   readonly many: false;
                 };
+                readonly redactedAt: {
+                  readonly dataType: 'pg/timestamptz';
+                  readonly codecId: 'pg/timestamptz-date@1';
+                  readonly nullable: true;
+                  readonly typeParams: { readonly precision: 3 };
+                  readonly many: false;
+                };
                 readonly sentAt: {
                   readonly dataType: 'pg/timestamptz';
                   readonly codecId: 'pg/timestamptz-date@1';
@@ -2041,7 +2083,7 @@ type ContractBase = Omit<
                 readonly toEmail: {
                   readonly dataType: 'pg/text';
                   readonly codecId: 'pg/text@1';
-                  readonly nullable: false;
+                  readonly nullable: true;
                   readonly many: false;
                 };
               };
@@ -2078,6 +2120,12 @@ type ContractBase = Omit<
             };
             readonly PaymentAttempt: {
               columns: {
+                readonly action: {
+                  readonly dataType: 'pg/jsonb';
+                  readonly codecId: 'pg/jsonb@1';
+                  readonly nullable: true;
+                  readonly many: false;
+                };
                 readonly amountYen: {
                   readonly dataType: 'pg/int4';
                   readonly codecId: 'pg/int4@1';
@@ -3244,7 +3292,7 @@ type ContractBase = Omit<
             };
             readonly MessageStatus: {
               readonly kind: 'valueSet';
-              readonly values: readonly ['pending', 'sending', 'sent', 'failed'];
+              readonly values: readonly ['pending', 'sending', 'sent', 'failed', 'cancelled'];
             };
             readonly NameScript: {
               readonly kind: 'valueSet';
@@ -3252,7 +3300,14 @@ type ContractBase = Omit<
             };
             readonly PaymentAttemptStatus: {
               readonly kind: 'valueSet';
-              readonly values: readonly ['pending', 'succeeded', 'declined', 'timed_out', 'failed'];
+              readonly values: readonly [
+                'pending',
+                'requires_action',
+                'succeeded',
+                'declined',
+                'timed_out',
+                'failed',
+              ];
             };
             readonly PaymentMethod: {
               readonly kind: 'valueSet';
@@ -3268,7 +3323,7 @@ type ContractBase = Omit<
             };
             readonly TierKind: {
               readonly kind: 'valueSet';
-              readonly values: readonly ['double_king', 'standard'];
+              readonly values: readonly ['double_king', 'suite', 'deluxe', 'superior', 'standard'];
             };
           };
           readonly valueObject: {
@@ -3440,6 +3495,14 @@ type ContractBase = Omit<
               readonly adults: {
                 readonly nullable: false;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/int4@1' };
+              };
+              readonly anonymizedAt: {
+                readonly nullable: true;
+                readonly type: {
+                  readonly kind: 'scalar';
+                  readonly codecId: 'pg/timestamptz-date@1';
+                  readonly typeParams: { readonly precision: 3 };
+                };
               };
               readonly cancellationFeeYen: {
                 readonly nullable: true;
@@ -3743,6 +3806,7 @@ type ContractBase = Omit<
               readonly namespaceId: 'public';
               readonly fields: {
                 readonly adults: { readonly column: 'adults' };
+                readonly anonymizedAt: { readonly column: 'anonymizedAt' };
                 readonly cancellationFeeYen: { readonly column: 'cancellationFeeYen' };
                 readonly cancellationReason: { readonly column: 'cancellationReason' };
                 readonly cancelledAt: { readonly column: 'cancelledAt' };
@@ -3898,6 +3962,10 @@ type ContractBase = Omit<
                   readonly typeParams: { readonly precision: 3 };
                 };
               };
+              readonly detailsBookingId: {
+                readonly nullable: true;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/uuid@1' };
+              };
               readonly email: {
                 readonly nullable: true;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
@@ -3986,6 +4054,7 @@ type ContractBase = Omit<
               readonly fields: {
                 readonly anonymizedAt: { readonly column: 'anonymizedAt' };
                 readonly createdAt: { readonly column: 'createdAt' };
+                readonly detailsBookingId: { readonly column: 'detailsBookingId' };
                 readonly email: { readonly column: 'email' };
                 readonly familyName: { readonly column: 'familyName' };
                 readonly familyNameLatin: { readonly column: 'familyNameLatin' };
@@ -4020,6 +4089,10 @@ type ContractBase = Omit<
               readonly children: {
                 readonly nullable: false;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/int4@1' };
+              };
+              readonly clientKey: {
+                readonly nullable: true;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
               };
               readonly createdAt: {
                 readonly nullable: false;
@@ -4155,6 +4228,7 @@ type ContractBase = Omit<
                 readonly checkIn: { readonly column: 'checkIn' };
                 readonly checkOut: { readonly column: 'checkOut' };
                 readonly children: { readonly column: 'children' };
+                readonly clientKey: { readonly column: 'clientKey' };
                 readonly createdAt: { readonly column: 'createdAt' };
                 readonly expiresAt: { readonly column: 'expiresAt' };
                 readonly id: { readonly column: 'id' };
@@ -4395,6 +4469,14 @@ type ContractBase = Omit<
                 readonly nullable: false;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/jsonb@1' };
               };
+              readonly redactedAt: {
+                readonly nullable: true;
+                readonly type: {
+                  readonly kind: 'scalar';
+                  readonly codecId: 'pg/timestamptz-date@1';
+                  readonly typeParams: { readonly precision: 3 };
+                };
+              };
               readonly sentAt: {
                 readonly nullable: true;
                 readonly type: {
@@ -4408,7 +4490,7 @@ type ContractBase = Omit<
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
               };
               readonly toEmail: {
-                readonly nullable: false;
+                readonly nullable: true;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
               };
             };
@@ -4441,6 +4523,7 @@ type ContractBase = Omit<
                 readonly lastError: { readonly column: 'lastError' };
                 readonly locale: { readonly column: 'locale' };
                 readonly payload: { readonly column: 'payload' };
+                readonly redactedAt: { readonly column: 'redactedAt' };
                 readonly sentAt: { readonly column: 'sentAt' };
                 readonly status: { readonly column: 'status' };
                 readonly toEmail: { readonly column: 'toEmail' };
@@ -4449,6 +4532,10 @@ type ContractBase = Omit<
           };
           readonly PaymentAttempt: {
             readonly fields: {
+              readonly action: {
+                readonly nullable: true;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/jsonb@1' };
+              };
               readonly amountYen: {
                 readonly nullable: false;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/int4@1' };
@@ -4540,6 +4627,7 @@ type ContractBase = Omit<
               readonly table: 'PaymentAttempt';
               readonly namespaceId: 'public';
               readonly fields: {
+                readonly action: { readonly column: 'action' };
                 readonly amountYen: { readonly column: 'amountYen' };
                 readonly attemptNo: { readonly column: 'attemptNo' };
                 readonly bookingId: { readonly column: 'bookingId' };
@@ -5675,6 +5763,7 @@ type ContractBase = Omit<
               { readonly name: 'sending'; readonly value: 'sending' },
               { readonly name: 'sent'; readonly value: 'sent' },
               { readonly name: 'failed'; readonly value: 'failed' },
+              { readonly name: 'cancelled'; readonly value: 'cancelled' },
             ];
           };
           readonly NameScript: {
@@ -5692,6 +5781,7 @@ type ContractBase = Omit<
             readonly codecId: 'pg/text@1';
             readonly members: readonly [
               { readonly name: 'pending'; readonly value: 'pending' },
+              { readonly name: 'requires_action'; readonly value: 'requires_action' },
               { readonly name: 'succeeded'; readonly value: 'succeeded' },
               { readonly name: 'declined'; readonly value: 'declined' },
               { readonly name: 'timed_out'; readonly value: 'timed_out' },
@@ -5727,6 +5817,9 @@ type ContractBase = Omit<
             readonly codecId: 'pg/text@1';
             readonly members: readonly [
               { readonly name: 'double_king'; readonly value: 'double_king' },
+              { readonly name: 'suite'; readonly value: 'suite' },
+              { readonly name: 'deluxe'; readonly value: 'deluxe' },
+              { readonly name: 'superior'; readonly value: 'superior' },
               { readonly name: 'standard'; readonly value: 'standard' },
             ];
           };
@@ -5777,6 +5870,7 @@ type ContractBase = Omit<
             { readonly name: 'sending'; readonly value: 'sending' },
             { readonly name: 'sent'; readonly value: 'sent' },
             { readonly name: 'failed'; readonly value: 'failed' },
+            { readonly name: 'cancelled'; readonly value: 'cancelled' },
           ];
           readonly NameScript: readonly [
             { readonly name: 'latin'; readonly value: 'latin' },
@@ -5788,6 +5882,7 @@ type ContractBase = Omit<
           ];
           readonly PaymentAttemptStatus: readonly [
             { readonly name: 'pending'; readonly value: 'pending' },
+            { readonly name: 'requires_action'; readonly value: 'requires_action' },
             { readonly name: 'succeeded'; readonly value: 'succeeded' },
             { readonly name: 'declined'; readonly value: 'declined' },
             { readonly name: 'timed_out'; readonly value: 'timed_out' },
@@ -5811,6 +5906,9 @@ type ContractBase = Omit<
           ];
           readonly TierKind: readonly [
             { readonly name: 'double_king'; readonly value: 'double_king' },
+            { readonly name: 'suite'; readonly value: 'suite' },
+            { readonly name: 'deluxe'; readonly value: 'deluxe' },
+            { readonly name: 'superior'; readonly value: 'superior' },
             { readonly name: 'standard'; readonly value: 'standard' },
           ];
         };

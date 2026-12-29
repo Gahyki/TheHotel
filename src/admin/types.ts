@@ -1,3 +1,4 @@
+import type { HeaderSource } from '../core/client.ts';
 import type { BookingStatus, IsoDate, LocalizedText, TierKind, Yen } from '../core/types.ts';
 
 export interface AdminPrincipal {
@@ -5,12 +6,26 @@ export interface AdminPrincipal {
   displayName: string;
 }
 
+declare const verifiedAdmin: unique symbol;
+
+/** A principal that passed requireAdmin. Only requireAdmin makes one, so an unguarded call is a type error. */
+export type VerifiedAdmin = AdminPrincipal & { readonly [verifiedAdmin]: true };
+
+/**
+ * What a guard sees: the request headers. A standard Request fits, and so does the value of Next's
+ * `await headers()` in a Server Component or Server Action.
+ */
+export interface AdminRequestContext {
+  headers: HeaderSource;
+}
+
 /**
  * The single seam where real auth plugs in later. Return a principal to allow the request,
- * null to refuse it (403 ADMIN_ACCESS_DENIED). There is no default that allows.
+ * null to refuse it (403 ADMIN_ACCESS_DENIED). There is no default that allows. A guard should also
+ * check the Host header against the hosts it serves, which defeats DNS rebinding.
  */
 export type AdminGuard = (
-  request: Request,
+  context: AdminRequestContext,
 ) => AdminPrincipal | null | Promise<AdminPrincipal | null>;
 
 export interface AdminBookingFilter {

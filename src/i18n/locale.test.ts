@@ -9,6 +9,13 @@ describe('locale', () => {
     expect(negotiateLocale('zh')).toBe('zh-CN');
   });
 
+  it('lets an explicit script win over the region', () => {
+    expect(negotiateLocale('zh-Hans-TW')).toBe('zh-CN');
+    expect(negotiateLocale('zh-Hans-HK')).toBe('zh-CN');
+    expect(negotiateLocale('zh-Hant-CN')).toBe('zh-TW');
+    expect(negotiateLocale('zh-HK')).toBe('zh-TW');
+  });
+
   it('honours q values and falls back', () => {
     expect(negotiateLocale('fr;q=1, ko;q=0.8, ja;q=0.9')).toBe('ja');
     expect(negotiateLocale('fr, de')).toBe('en');

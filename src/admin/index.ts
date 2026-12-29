@@ -11,6 +11,8 @@ export type {
   AdminGuard,
   AdminPrincipal,
   AdminPropertyRow,
+  AdminRequestContext,
   InventoryCalendarDay,
   SetInventoryInput,
+  VerifiedAdmin,
 } from './types.ts';

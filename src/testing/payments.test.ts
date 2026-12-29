@@ -36,3 +36,43 @@ describe('fake payment port', () => {
     expect(port.applied('authorize')).toEqual(['k1']);
   });
 });
+
+describe('fake payment port: wallets and requests in flight', () => {
+  it('can charge on authorize like a wallet that cannot reserve', async () => {
+    const port = createFakePaymentPort({ authorizeCaptures: true });
+    const result = await port.authorize(request('k1'));
+    expect(result.outcome === 'success' && result.status).toBe('captured');
+  });
+
+  it('answers action_required until the guest finishes, then retrieve reports the outcome', async () => {
+    const port = createFakePaymentPort();
+    port.queue('authorize', 'action_required', 'action_required');
+    const first = await port.authorize(request('k1'));
+    expect(first.outcome).toBe('action_required');
+    expect((await port.authorize(request('k1'))).outcome).toBe('action_required');
+    port.completeAction('k1', 'success');
+    const settled = await port.retrieve({ idempotencyKey: 'k1', operation: 'authorize' });
+    expect(settled?.outcome).toBe('success');
+    if (first.outcome === 'action_required' && settled?.outcome === 'success') {
+      expect(settled.providerReference).toBe(first.providerReference);
+    }
+    await port.authorize(request('k2'));
+    port.completeAction('k2', 'declined');
+    expect((await port.retrieve({ idempotencyKey: 'k2', operation: 'authorize' }))?.outcome).toBe(
+      'declined',
+    );
+    expect(port.applied('authorize')).toEqual(['k1']);
+  });
+
+  it('refuses a second request with a key that is still in flight', async () => {
+    const port = createFakePaymentPort();
+    const release = port.pause('authorize');
+    const first = port.authorize(request('k1'));
+    const second = await port.authorize(request('k1'));
+    expect(second.outcome === 'error' && second.errorCode).toBe('idempotency_key_in_use');
+    expect(second.outcome === 'error' && second.retryable).toBe(true);
+    release();
+    expect((await first).outcome).toBe('success');
+    expect(port.applied('authorize')).toEqual(['k1']);
+  });
+});
