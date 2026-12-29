@@ -181,14 +181,19 @@ const page = await listBookingsForAdmin(hotel, admin, { limit: 50 });
 ## What was proven
 
 A throwaway Next.js 16.5 app installed this repository from a local bare SHA-256 clone through a
-`git+file://` dependency pinned to a commit (npm ran `prepare`; one copy of Prisma and `pg`),
-ran `prisma db update` against an empty Postgres 17, seeded a property with the `/testing`
-fixtures from a plain `node seed.ts`, mounted `createHealthHandler` in a route handler, built with
-`next build` (Turbopack, TypeScript 5.9 and 7.1 both passed), and answered
-`GET /api/hotel/health` with `{"data":{"ok":true,"properties":1,...}}` under `next start` and
-`next dev`. `prisma db migrate` on a second empty database applied the same migration, and neither
-command wrote files when given `--no-advance-ref`. Installing from GitHub itself
-(`git+https://github.com/...#<sha>`) was not part of that run.
+`git+file://` dependency pinned to a commit (npm ran `prepare`; one copy of Prisma and `pg`).
+`prisma db push` failed with `CLI.V7_COMMAND`; `prisma db update` applied the contract to an empty
+Postgres 17 and `prisma db verify` matched; `prisma db migrate` on a second empty database applied
+the migration and `prisma migration status` reported it applied; with `--no-advance-ref` neither
+wrote files. A plain `node seed.ts` loaded a property with the `/testing` fixtures and a booking
+with `insertBookingFixture` across 29 February 2028 (accepted by `assertBookableStay` with the real
+clock and default settings), and `findInventoryDrift` found nothing. `next build` (Turbopack) passed
+with TypeScript 7.1 and 5.9, and a forged admin principal failed to compile. Under `next start`,
+`GET /api/hotel/health` answered `{"data":{"ok":true,"properties":1,...}}`, and a Server Component
+calling `requireAdmin(guard, { headers: await headers() })` allowed the guarded host and refused a
+cross-site request and a foreign `Host`. `next dev` served the health route in an earlier run of the
+same setup. Installing from GitHub itself (`git+https://github.com/...#<sha>`) was not part of
+these runs.
 
 ## Later: tables of the site's own
 
