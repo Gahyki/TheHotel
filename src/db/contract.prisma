@@ -1,0 +1,568 @@
+// use prisma-8
+
+capabilities {
+  +postgres17
+  +postgresDriver
+}
+
+// Every amount is integer yen. Every calendar date is a hotel-local date in Asia/Tokyo.
+
+types {
+  Id = Uuid
+  Yen = Int
+  CreatedAt = DateTime @default(now()) @onCreate(now())
+  UpdatedAt = DateTime @onCreate(now()) @onUpdate(now())
+}
+
+type LocalizedText {
+  en   String
+  ja   String
+  zhCN String
+  zhTW String
+  ko   String
+}
+
+type CancellationRule {
+  hoursBeforeCheckIn Int
+  chargeBasisPoints  Int
+}
+
+enum LocaleCode {
+  @@type("pg/text@1")
+  en   = "en"
+  ja   = "ja"
+  zhCN = "zh-CN"
+  zhTW = "zh-TW"
+  ko   = "ko"
+}
+
+enum TierKind {
+  @@type("pg/text@1")
+  double_king = "double_king"
+  standard    = "standard"
+}
+
+enum FeeKind {
+  @@type("pg/text@1")
+  per_stay        = "per_stay"
+  per_night       = "per_night"
+  per_guest_night = "per_guest_night"
+}
+
+enum HoldStatus {
+  @@type("pg/text@1")
+  active    = "active"
+  converted = "converted"
+  released  = "released"
+}
+
+enum HoldReleaseReason {
+  @@type("pg/text@1")
+  expired         = "expired"
+  payment_failed  = "payment_failed"
+  guest_abandoned = "guest_abandoned"
+  admin           = "admin"
+}
+
+enum BookingStatus {
+  @@type("pg/text@1")
+  pending     = "pending"
+  confirmed   = "confirmed"
+  cancelled   = "cancelled"
+  no_show     = "no_show"
+  checked_in  = "checked_in"
+  checked_out = "checked_out"
+}
+
+enum CancellationActor {
+  @@type("pg/text@1")
+  guest  = "guest"
+  admin  = "admin"
+  system = "system"
+}
+
+enum PaymentMethod {
+  @@type("pg/text@1")
+  card       = "card"
+  alipay     = "alipay"
+  wechat_pay = "wechat_pay"
+  kakao_pay  = "kakao_pay"
+}
+
+enum PaymentOperation {
+  @@type("pg/text@1")
+  authorize            = "authorize"
+  capture              = "capture"
+  cancel_authorization = "cancel_authorization"
+  refund               = "refund"
+}
+
+enum PaymentAttemptStatus {
+  @@type("pg/text@1")
+  pending   = "pending"
+  succeeded = "succeeded"
+  declined  = "declined"
+  timed_out = "timed_out"
+  failed    = "failed"
+}
+
+enum NameScript {
+  @@type("pg/text@1")
+  latin  = "latin"
+  han    = "han"
+  kana   = "kana"
+  hangul = "hangul"
+  mixed  = "mixed"
+  other  = "other"
+}
+
+enum ReviewSource {
+  @@type("pg/text@1")
+  sample   = "sample"
+  verified = "verified"
+}
+
+enum MessageKind {
+  @@type("pg/text@1")
+  booking_confirmation = "booking_confirmation"
+  booking_cancellation = "booking_cancellation"
+}
+
+enum MessageStatus {
+  @@type("pg/text@1")
+  pending = "pending"
+  sending = "sending"
+  sent    = "sent"
+  failed  = "failed"
+}
+
+model Property {
+  id                        Id                 @id @onCreate(uuid(7))
+  slug                      String             @unique
+  name                      LocalizedText
+  tagline                   LocalizedText
+  description               LocalizedText
+  region                    String
+  area                      String
+  postalCode                String
+  prefecture                String
+  municipality              String
+  streetAddress             String
+  building                  String?
+  romanizedAddress          String
+  latitude                  Float
+  longitude                 Float
+  timezone                  String             @default("Asia/Tokyo")
+  checkInTime               String             @default("15:00")
+  checkOutTime              String             @default("11:00")
+  consumptionTaxBasisPoints Int                @default(1000)
+  active                    Boolean            @default(true)
+  createdAt                 CreatedAt
+  updatedAt                 UpdatedAt
+  tiers                     RoomTier[]
+  roomTypes                 RoomType[]
+  policies                  CancellationPolicy[]
+  fees                      PropertyFee[]
+  amenities                 PropertyAmenity[]
+  photos                    Photo[]
+  reviews                   Review[]
+  holds                     Hold[]
+  bookings                  Booking[]
+
+  @@index([region, area])
+  @@check(expression: sql`"timezone" = 'Asia/Tokyo'`, name: "property_timezone_tokyo")
+  @@check(expression: sql`"postalCode" ~ '^[0-9]{3}-[0-9]{4}$'`, name: "property_postal_code")
+  @@check(expression: sql`"checkInTime" ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$' AND "checkOutTime" ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'`, name: "property_times")
+  @@check(expression: sql`"consumptionTaxBasisPoints" BETWEEN 0 AND 10000`, name: "property_tax_rate")
+  @@check(expression: sql`"latitude" BETWEEN 20 AND 46 AND "longitude" BETWEEN 122 AND 154`, name: "property_in_japan")
+}
+
+// rank 0 is the top tier and is always the Double King tier; lower tiers have rank 1, 2, ...
+model RoomTier {
+  id         Id            @id @onCreate(uuid(7))
+  propertyId Id
+  property   Property      @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  kind       TierKind
+  rank       Int
+  code       String
+  name       LocalizedText
+  createdAt  CreatedAt
+  updatedAt  UpdatedAt
+  roomTypes  RoomType[]
+
+  @@unique([propertyId, rank])
+  @@unique([propertyId, code])
+  @@unique([id, propertyId, kind])
+  @@check(expression: sql`"rank" >= 0`, name: "room_tier_rank")
+  @@check(expression: sql`("kind" = 'double_king') = ("rank" = 0)`, name: "room_tier_double_king_top")
+}
+
+model RoomType {
+  id          Id               @id @onCreate(uuid(7))
+  propertyId  Id
+  property    Property         @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  tierId      Id
+  tierKind    TierKind
+  tier        RoomTier         @relation(fields: [tierId, propertyId, tierKind], references: [id, propertyId, kind], onUpdate: Cascade)
+  code        String
+  name        LocalizedText
+  description LocalizedText
+  maxGuests   Int
+  sizeSqm     Int
+  kingBeds    Int              @default(0)
+  queenBeds   Int              @default(0)
+  doubleBeds  Int              @default(0)
+  singleBeds  Int              @default(0)
+  sofaBeds    Int              @default(0)
+  active      Boolean          @default(true)
+  createdAt   CreatedAt
+  updatedAt   UpdatedAt
+  ratePlans   RatePlan[]
+  inventory   InventoryDay[]
+  amenities   RoomTypeAmenity[]
+  photos      Photo[]
+  holds       Hold[]
+  bookings    Booking[]
+
+  @@unique([propertyId, code])
+  @@index([tierId])
+  @@check(expression: sql`"maxGuests" >= 1 AND "sizeSqm" > 0`, name: "room_type_capacity")
+  @@check(expression: sql`"kingBeds" >= 0 AND "queenBeds" >= 0 AND "doubleBeds" >= 0 AND "singleBeds" >= 0 AND "sofaBeds" >= 0`, name: "room_type_beds")
+  @@check(expression: sql`"tierKind" <> 'double_king' OR "kingBeds" = 2`, name: "room_type_double_king_beds")
+}
+
+model CancellationPolicy {
+  id         Id                 @id @onCreate(uuid(7))
+  propertyId Id
+  property   Property           @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  code       String
+  name       LocalizedText
+  rules      CancellationRule[]
+  createdAt  CreatedAt
+  updatedAt  UpdatedAt
+  ratePlans  RatePlan[]
+
+  @@unique([propertyId, code])
+}
+
+model RatePlan {
+  id                   Id                  @id @onCreate(uuid(7))
+  roomTypeId           Id
+  roomType             RoomType            @relation(fields: [roomTypeId], references: [id], onDelete: Cascade)
+  code                 String
+  name                 LocalizedText
+  refundable           Boolean
+  cancellationPolicyId Id?
+  cancellationPolicy   CancellationPolicy? @relation(fields: [cancellationPolicyId], references: [id])
+  nightlyRateYen       Yen
+  active               Boolean             @default(true)
+  createdAt            CreatedAt
+  updatedAt            UpdatedAt
+  rateDays             RateDay[]
+  holds                Hold[]
+  bookings             Booking[]
+
+  @@unique([roomTypeId, code])
+  @@check(expression: sql`"nightlyRateYen" >= 0`, name: "rate_plan_rate")
+  @@check(expression: sql`"refundable" = ("cancellationPolicyId" IS NOT NULL)`, name: "rate_plan_policy")
+}
+
+// A date-specific nightly rate that replaces the plan's nightlyRateYen.
+model RateDay {
+  ratePlanId     Id
+  ratePlan       RatePlan @relation(fields: [ratePlanId], references: [id], onDelete: Cascade)
+  date           Date
+  nightlyRateYen Yen
+
+  @@id([ratePlanId, date])
+  @@check(expression: sql`"nightlyRateYen" >= 0`, name: "rate_day_rate")
+}
+
+model PropertyFee {
+  id         Id            @id @onCreate(uuid(7))
+  propertyId Id
+  property   Property      @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  code       String
+  name       LocalizedText
+  kind       FeeKind
+  amountYen  Yen
+  taxable    Boolean
+
+  @@unique([propertyId, code])
+  @@check(expression: sql`"amountYen" >= 0`, name: "property_fee_amount")
+}
+
+// One row per room type per night. "allocated" counts rooms held or booked; the check makes overselling impossible.
+model InventoryDay {
+  id          Id               @id @onCreate(uuid(7))
+  roomTypeId  Id
+  roomType    RoomType         @relation(fields: [roomTypeId], references: [id], onDelete: Cascade)
+  date        Date
+  total       Int
+  allocated   Int              @default(0)
+  stopSell    Boolean          @default(false)
+  updatedAt   UpdatedAt
+  allocations NightAllocation[]
+
+  @@unique([roomTypeId, date])
+  @@check(expression: sql`"total" >= 0 AND "allocated" >= 0 AND "allocated" <= "total"`, name: "inventory_day_no_oversell")
+}
+
+model Hold {
+  id            Id                 @id @onCreate(uuid(7))
+  propertyId    Id
+  property      Property           @relation(fields: [propertyId], references: [id])
+  roomTypeId    Id
+  roomType      RoomType           @relation(fields: [roomTypeId], references: [id])
+  ratePlanId    Id
+  ratePlan      RatePlan           @relation(fields: [ratePlanId], references: [id])
+  checkIn       Date
+  checkOut      Date
+  rooms         Int
+  adults        Int
+  children      Int
+  quotedTotalYen Yen
+  status        HoldStatus
+  expiresAt     DateTime
+  releasedAt    DateTime?
+  releaseReason HoldReleaseReason?
+  createdAt     CreatedAt
+  updatedAt     UpdatedAt
+  allocations   NightAllocation[]
+  booking       Booking?
+
+  @@index([status, expiresAt])
+  @@check(expression: sql`"checkOut" > "checkIn"`, name: "hold_stay")
+  @@check(expression: sql`"rooms" >= 1 AND "adults" >= 1 AND "children" >= 0`, name: "hold_occupancy")
+  @@check(expression: sql`"quotedTotalYen" >= 0`, name: "hold_quote")
+  @@check(expression: sql`("status" = 'released') = ("releasedAt" IS NOT NULL AND "releaseReason" IS NOT NULL)`, name: "hold_release")
+}
+
+// One row per night of a hold. A converted hold's rows belong to its booking and no longer expire.
+model NightAllocation {
+  id             Id           @id @onCreate(uuid(7))
+  inventoryDayId Id
+  inventoryDay   InventoryDay @relation(fields: [inventoryDayId], references: [id])
+  holdId         Id
+  hold           Hold         @relation(fields: [holdId], references: [id], onDelete: Cascade)
+  bookingId      Id?
+  booking        Booking?     @relation(fields: [bookingId], references: [id])
+  date           Date
+  rooms          Int
+  expiresAt      DateTime?
+  releasedAt     DateTime?
+
+  @@unique([holdId, inventoryDayId])
+  @@index([inventoryDayId], where: sql`"releasedAt" IS NULL`, name: "night_allocation_active")
+  @@index([bookingId])
+  @@check(expression: sql`"rooms" >= 1`, name: "night_allocation_rooms")
+  @@check(expression: sql`"bookingId" IS NOT NULL OR "expiresAt" IS NOT NULL`, name: "night_allocation_owner")
+}
+
+model GuestProfile {
+  id                     Id          @id @onCreate(uuid(7))
+  email                  String?     @unique
+  givenName              String?
+  familyName             String?
+  nameScript             NameScript?
+  givenNameLatin         String?
+  familyNameLatin        String?
+  phoneE164              String?
+  phoneCountry           String?
+  preferredLocale        LocaleCode
+  marketingEmailConsent  Boolean     @default(false)
+  marketingEmailConsentAt DateTime?
+  termsAcceptedAt        DateTime?
+  anonymizedAt           DateTime?
+  createdAt              CreatedAt
+  updatedAt              UpdatedAt
+  bookings               Booking[]
+
+  @@check(expression: sql`"email" IS NULL OR "email" = lower("email")`, name: "guest_profile_email_normalized")
+  @@check(expression: sql`"phoneE164" IS NULL OR "phoneE164" ~ '^\+[1-9][0-9]{6,14}$'`, name: "guest_profile_phone_e164")
+  @@check(expression: sql`"anonymizedAt" IS NULL OR ("email" IS NULL AND "phoneE164" IS NULL AND "givenName" IS NULL AND "familyName" IS NULL)`, name: "guest_profile_anonymized")
+  @@check(expression: sql`"anonymizedAt" IS NOT NULL OR "email" IS NOT NULL`, name: "guest_profile_email_required")
+}
+
+model Booking {
+  id                  Id                 @id @onCreate(uuid(7))
+  reference           String             @unique
+  propertyId          Id
+  property            Property           @relation(fields: [propertyId], references: [id])
+  roomTypeId          Id
+  roomType            RoomType           @relation(fields: [roomTypeId], references: [id])
+  ratePlanId          Id
+  ratePlan            RatePlan           @relation(fields: [ratePlanId], references: [id])
+  holdId              Id                 @unique
+  hold                Hold               @relation(fields: [holdId], references: [id])
+  guestProfileId      Id
+  guestProfile        GuestProfile       @relation(fields: [guestProfileId], references: [id])
+  status              BookingStatus
+  checkIn             Date
+  checkOut            Date
+  checkInAt           DateTime
+  nights              Int
+  rooms               Int
+  adults              Int
+  children            Int
+  locale              LocaleCode
+  guestGivenName      String?
+  guestFamilyName     String?
+  guestGivenNameLatin String?
+  guestFamilyNameLatin String?
+  guestEmail          String?
+  guestPhoneE164      String?
+  specialRequests     String?
+  roomSubtotalYen     Yen
+  feesYen             Yen
+  taxYen              Yen
+  totalYen            Yen
+  priceBreakdown      Json(storage: jsonb)
+  policyText          String
+  policyLocale        LocaleCode
+  policySnapshot      Json(storage: jsonb)
+  paymentMethod       PaymentMethod
+  paidYen             Yen                @default(0)
+  refundedYen         Yen                @default(0)
+  cancelledBy         CancellationActor?
+  cancellationReason  String?
+  cancellationFeeYen  Yen?
+  createdAt           CreatedAt
+  updatedAt           UpdatedAt
+  confirmedAt         DateTime?
+  cancelledAt         DateTime?
+  checkedInAt         DateTime?
+  checkedOutAt        DateTime?
+  noShowAt            DateTime?
+  allocations         NightAllocation[]
+  payments            PaymentAttempt[]
+  messages            OutboundMessage[]
+
+  @@index([propertyId, checkIn])
+  @@index([guestProfileId])
+  @@index([status, checkIn])
+  @@check(expression: sql`"checkOut" > "checkIn" AND "nights" = ("checkOut" - "checkIn")`, name: "booking_stay")
+  @@check(expression: sql`"rooms" >= 1 AND "adults" >= 1 AND "children" >= 0`, name: "booking_occupancy")
+  @@check(expression: sql`"roomSubtotalYen" >= 0 AND "feesYen" >= 0 AND "taxYen" >= 0 AND "totalYen" = "roomSubtotalYen" + "feesYen" + "taxYen"`, name: "booking_total")
+  @@check(expression: sql`"paidYen" >= 0 AND "refundedYen" >= 0 AND "refundedYen" <= "paidYen"`, name: "booking_money")
+  @@check(expression: sql`"status" = 'pending' OR "confirmedAt" IS NOT NULL OR "status" = 'cancelled'`, name: "booking_confirmed_at")
+  @@check(expression: sql`("status" = 'cancelled') = ("cancelledAt" IS NOT NULL AND "cancelledBy" IS NOT NULL)`, name: "booking_cancelled")
+  @@check(expression: sql`"status" <> 'checked_in' OR "checkedInAt" IS NOT NULL`, name: "booking_checked_in")
+  @@check(expression: sql`"status" <> 'checked_out' OR ("checkedInAt" IS NOT NULL AND "checkedOutAt" IS NOT NULL)`, name: "booking_checked_out")
+  @@check(expression: sql`"status" <> 'no_show' OR "noShowAt" IS NOT NULL`, name: "booking_no_show")
+}
+
+model PaymentAttempt {
+  id                Id                   @id @onCreate(uuid(7))
+  bookingId         Id
+  booking           Booking              @relation(fields: [bookingId], references: [id])
+  operation         PaymentOperation
+  attemptNo         Int
+  method            PaymentMethod
+  status            PaymentAttemptStatus
+  amountYen         Yen
+  currency          String               @default("JPY")
+  idempotencyKey    String               @unique
+  providerReference String?
+  declineCode       String?
+  errorCode         String?
+  errorMessage      String?
+  providerResponse  Json(storage: jsonb)?
+  requestedAt       DateTime
+  completedAt       DateTime?
+
+  @@unique([bookingId, operation, attemptNo])
+  @@check(expression: sql`"currency" = 'JPY'`, name: "payment_attempt_jpy")
+  @@check(expression: sql`"amountYen" >= 0 AND "attemptNo" >= 1`, name: "payment_attempt_amount")
+}
+
+model Amenity {
+  id        Id                @id @onCreate(uuid(7))
+  code      String            @unique
+  icon      String
+  name      LocalizedText
+  sortOrder Int               @default(0)
+  properties PropertyAmenity[]
+  roomTypes RoomTypeAmenity[]
+}
+
+model PropertyAmenity {
+  propertyId Id
+  property   Property @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  amenityId  Id
+  amenity    Amenity  @relation(fields: [amenityId], references: [id], onDelete: Cascade)
+
+  @@id([propertyId, amenityId])
+  @@index([amenityId])
+}
+
+model RoomTypeAmenity {
+  roomTypeId Id
+  roomType   RoomType @relation(fields: [roomTypeId], references: [id], onDelete: Cascade)
+  amenityId  Id
+  amenity    Amenity  @relation(fields: [amenityId], references: [id], onDelete: Cascade)
+
+  @@id([roomTypeId, amenityId])
+  @@index([amenityId])
+}
+
+// Metadata only; the consumer stores and serves the image file.
+model Photo {
+  id         Id            @id @onCreate(uuid(7))
+  propertyId Id
+  property   Property      @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  roomTypeId Id?
+  roomType   RoomType?     @relation(fields: [roomTypeId], references: [id], onDelete: Cascade)
+  src        String
+  width      Int
+  height     Int
+  alt        LocalizedText
+  sortOrder  Int           @default(0)
+  credit     String?
+
+  @@index([propertyId, sortOrder])
+  @@index([roomTypeId])
+  @@check(expression: sql`"width" > 0 AND "height" > 0`, name: "photo_size")
+}
+
+// Ratings are 1 to 10. Sample reviews must be replaced with real verified reviews before going live.
+model Review {
+  id                Id             @id @onCreate(uuid(7))
+  propertyId        Id
+  property          Property       @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  source            ReviewSource
+  rating            Int
+  locale            LocaleCode
+  title             String?
+  body              String
+  bodyTranslations  LocalizedText?
+  authorDisplayName String
+  authorCountry     String?
+  stayedOn          Date?
+  publishedAt       DateTime
+
+  @@index([propertyId, publishedAt])
+  @@check(expression: sql`"rating" BETWEEN 1 AND 10`, name: "review_rating")
+}
+
+// Outbox: rows are written in the booking transaction and delivered later by the consumer's mail transport.
+model OutboundMessage {
+  id          Id                   @id @onCreate(uuid(7))
+  kind        MessageKind
+  status      MessageStatus
+  dedupeKey   String               @unique
+  locale      LocaleCode
+  toEmail     String
+  bookingId   Id?
+  booking     Booking?             @relation(fields: [bookingId], references: [id])
+  payload     Json(storage: jsonb)
+  attempts    Int                  @default(0)
+  availableAt DateTime
+  claimedAt   DateTime?
+  sentAt      DateTime?
+  lastError   String?
+  createdAt   CreatedAt
+
+  @@index([status, availableAt])
+  @@index([bookingId])
+}

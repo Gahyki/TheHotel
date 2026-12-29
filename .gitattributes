@@ -1,0 +1,4 @@
+src/db/contract.json linguist-generated
+src/db/contract.d.ts linguist-generated
+migrations/** linguist-generated
+package-lock.json linguist-generated

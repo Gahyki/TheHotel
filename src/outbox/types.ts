@@ -1,0 +1,80 @@
+import type { HotelDeps } from '../core/deps.ts';
+import type { BookingStatus, IsoDate, Locale, LocalTime, Yen } from '../core/types.ts';
+
+export type MessageKind = 'booking_confirmation' | 'booking_cancellation';
+export type MessageStatus = 'pending' | 'sending' | 'sent' | 'failed';
+
+/** Everything a template needs, already in the guest's language where it is text. */
+export interface BookingMessagePayload {
+  version: 1;
+  bookingId: string;
+  reference: string;
+  status: BookingStatus;
+  locale: Locale;
+  guestName: string;
+  propertyName: string;
+  propertyAddress: string;
+  roomTypeName: string;
+  checkIn: IsoDate;
+  checkOut: IsoDate;
+  checkInTime: LocalTime;
+  checkOutTime: LocalTime;
+  timezone: 'Asia/Tokyo';
+  nights: number;
+  rooms: number;
+  adults: number;
+  children: number;
+  currency: 'JPY';
+  totalYen: Yen;
+  taxYen: Yen;
+  policyText: string;
+  cancellationFeeYen: Yen | null;
+  refundYen: Yen | null;
+}
+
+export interface OutboundMessageView {
+  id: string;
+  kind: MessageKind;
+  status: MessageStatus;
+  locale: Locale;
+  toEmail: string;
+  bookingId: string | null;
+  payload: BookingMessagePayload;
+  attempts: number;
+  availableAt: Date;
+  createdAt: Date;
+}
+
+export interface OutgoingEmail {
+  to: string;
+  subject: string;
+  text: string;
+  html?: string;
+}
+
+/** The consumer's mail sender (SMTP, an email API, or a local file sink in development). */
+export interface MailTransport {
+  send(email: OutgoingEmail): Promise<void>;
+}
+
+/** The consumer owns email copy and branding; TheHotel supplies the data. */
+export type RenderMessage = (
+  message: OutboundMessageView,
+) => OutgoingEmail | Promise<OutgoingEmail>;
+
+export interface DeliveryDeps extends HotelDeps {
+  transport: MailTransport;
+  render: RenderMessage;
+}
+
+export interface DeliverOptions {
+  limit?: number;
+  maxAttempts?: number;
+  retryDelayMinutes?: number;
+}
+
+export interface DeliverResult {
+  sent: number;
+  retried: number;
+  failed: number;
+}
