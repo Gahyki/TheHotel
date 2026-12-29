@@ -290,7 +290,7 @@ interface Scenario {
   roomTypeId: string;
   ratePlanId: string;
   nonRefundablePlanId: string;
-  hold(input?: { stay?: Stay; ratePlanId?: string }): Promise<string>;
+  hold(input?: { stay?: Stay; ratePlanId?: string; clientKey?: string }): Promise<string>;
   place(holdId: string, input?: Partial<PlaceBookingInput>): Promise<PlaceBookingResult>;
   free(stay?: Stay): Promise<number>;
   calls(operation: PaymentOperation | 'retrieve'): string[];
@@ -352,7 +352,7 @@ async function scenario(
         ratePlanId: input.ratePlanId ?? flex.id,
         stay: input.stay ?? leapStay,
         occupancy: one,
-        clientKey: null,
+        clientKey: input.clientKey ?? null,
       });
       return hold.id;
     },
@@ -406,7 +406,7 @@ describeDb('placeBooking and retryPayment', (database) => {
 
   it('confirms, captures, books the nights, refreshes the profile and queues one email', async () => {
     const s = await setup();
-    const holdId = await s.hold();
+    const holdId = await s.hold({ clientKey: 'c'.repeat(64) });
     const result = await s.place(holdId);
     expect(result.outcome).toBe('confirmed');
     const booking = result.booking;
@@ -626,6 +626,30 @@ describeDb('placeBooking and retryPayment', (database) => {
       declineCode: 'wallet_cancelled',
       attemptsLeft: 2,
     });
+  });
+
+  it('settles a finished wallet payment once when the guest and the resolver race', async () => {
+    const s = await setup();
+    s.port.queue('authorize', 'action_required');
+    const placed = await s.place(await s.hold());
+    const bookingId = placed.booking.id;
+    s.port.completeAction(key(bookingId, 'authorize'), 'success');
+    const [guest, resolver] = await Promise.all([
+      retryPayment(s.deps, { bookingId }),
+      resolvePendingPayments(s.deps, { bookingId }),
+      resolvePendingPayments(s.deps, { bookingId }),
+    ]);
+    expect(guest.outcome).toBe('confirmed');
+    expect(resolver.cancelled).toBe(0);
+    expect(s.calls('retrieve').length).toBeGreaterThanOrEqual(2);
+    expect(s.calls('capture')).toEqual([key(bookingId, 'capture')]);
+    expect(s.calls('cancel_authorization')).toEqual([]);
+    expect(s.calls('refund')).toEqual([]);
+    expect(await s.attempts(bookingId)).toEqual([
+      ['authorize', 1, 'succeeded'],
+      ['capture', 1, 'succeeded'],
+    ]);
+    expect(await payloads(s.db, bookingId)).toHaveLength(1);
   });
 
   it('stores the provider return on the attempt and sends it, with the reference, to retrieve', async () => {

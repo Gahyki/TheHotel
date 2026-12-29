@@ -1,4 +1,4 @@
-import { expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import type { CancellationEvaluation } from '../cancellation/types.ts';
 import type { HotelDeps } from '../core/deps.ts';
 import { HotelError } from '../core/errors.ts';
@@ -147,6 +147,11 @@ async function codes(runs: Promise<unknown>[]): Promise<string[]> {
 
 describeDb('holds', (database) => {
   let n = 200;
+  let used: HotelDb | undefined;
+  afterEach(async () => {
+    if (used) expect(await findInventoryDrift(used)).toEqual([]);
+    used = undefined;
+  });
 
   async function setup(
     options: { total?: number; from?: string; to?: string; settings?: object } = {},
@@ -174,6 +179,7 @@ describeDb('holds', (database) => {
     });
     const clock = createTestClock();
     const deps = { db, clock, settings: resolveSettings(options.settings ?? {}) };
+    used = db;
     return { db, deps, clock, fixture, roomTypeId: roomType.id, ratePlanId: ratePlan.id };
   }
 

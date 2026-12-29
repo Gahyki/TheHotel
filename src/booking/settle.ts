@@ -1,4 +1,5 @@
 import { HotelError } from '../core/errors.ts';
+import type { HotelTx } from '../db/client.ts';
 import { localize } from '../i18n/locale.ts';
 import { extendHoldForPayment } from '../inventory/hold-rows.ts';
 import type {
@@ -126,6 +127,12 @@ export async function settleAuthorize(
   if (ended?.cancelled) ctx.tally.cancelled += 1;
 }
 
+async function addPaid(tx: HotelTx, bookingId: string, amountYen: number): Promise<void> {
+  await tx.orm.public.Booking.where({ id: bookingId }).updateAndCount((b, { fns }) => ({
+    paidYen: fns.raw`${b.paidYen} + ${amountYen}`.returns('pg/int4@1'),
+  }));
+}
+
 /**
  * An authorize succeeded. Confirms through the conversion (in a savepoint) and writes the capture,
  * unless the rooms are gone or the booking was already cancelled: then the payment is undone (a
@@ -141,11 +148,7 @@ async function onAuthorized(
   const captured = result.status === 'captured';
   const next = await withBookingLocked(ctx.deps.db, bookingId, async (tx, hold, booking) => {
     if (!(await casAttempt(tx, attempt, patchFor(result, now)))) return null;
-    if (captured) {
-      await tx.orm.public.Booking.where({ id: bookingId }).updateAndCount({
-        paidYen: attempt.amountYen,
-      });
-    }
+    if (captured) await addPaid(tx, bookingId, attempt.amountYen);
     const payment = {
       bookingId,
       method: attempt.method,
@@ -415,9 +418,7 @@ export async function settleFollowUp(
     if (!(await casAttempt(tx, attempt, patchFor(result, now)))) return null;
     if (result.outcome !== 'success') return isFinal(result) ? 'failed' : 'open';
     if (attempt.operation === 'capture') {
-      await tx.orm.public.Booking.where({ id: attempt.bookingId }).updateAndCount({
-        paidYen: attempt.amountYen,
-      });
+      await addPaid(tx, attempt.bookingId, attempt.amountYen);
     } else if (attempt.operation === 'refund') {
       await tx.orm.public.Booking.where({ id: attempt.bookingId }).updateAndCount((b, { fns }) => ({
         refundedYen: fns.raw`${b.refundedYen} + ${attempt.amountYen}`.returns('pg/int4@1'),

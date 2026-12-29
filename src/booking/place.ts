@@ -65,7 +65,8 @@ export function answerFor(
   view: BookingView,
   settings: Pick<HotelSettings, 'maxPaymentDeclines'>,
 ): PlaceBookingResult {
-  if (view.status === 'cancelled' && view.cancellation) {
+  if (view.status === 'cancelled') {
+    if (!view.cancellation) throw new Error(`cancelled booking ${view.id} has no cancellation`);
     return { outcome: 'failed', booking: view, reason: view.cancellation.code };
   }
   if (view.status !== 'pending') return { outcome: 'confirmed', booking: view };
