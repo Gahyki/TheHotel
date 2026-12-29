@@ -1,22 +1,19 @@
-import pg from 'pg';
 import { beforeAll, expect, it } from 'vitest';
 import { resolveSettings } from '../core/settings.ts';
-import type { IsoDate, PolicySnapshot, Stay } from '../core/types.ts';
-import { hotelLocalToInstant, nightsBetween } from '../dates/calendar.ts';
 import type { HotelDb, HotelTx } from '../db/client.ts';
-import { toJsonColumn } from '../db/json.ts';
 import { runTransaction } from '../db/tx.ts';
 import { paymentIdempotencyKey } from '../payments/port.ts';
-import type { PriceQuote } from '../pricing/types.ts';
-import { insertBookingFixture } from '../testing/bookings.ts';
 import { createTestClock } from '../testing/clock.ts';
-import {
-  buildPropertyFixture,
-  insertInventory,
-  insertPropertyFixture,
-} from '../testing/fixtures.ts';
-import { fixtureId } from '../testing/ids.ts';
+import { insertInventory, insertPropertyFixture } from '../testing/fixtures.ts';
 import { describeDb } from '../testing/vitest.ts';
+import {
+  d,
+  deferred,
+  guest,
+  profileProperty,
+  waitForLockWaiters,
+  withClient,
+} from './db-test-helpers.ts';
 import {
   ensureProfileForBooking,
   eraseProfile,
@@ -25,155 +22,12 @@ import {
   getStayHistory,
   refreshProfileFromBooking,
 } from './store.ts';
-import type { GuestInput, ValidGuest } from './types.ts';
-import { validateGuestInput } from './validation.ts';
+import type { ValidGuest } from './types.ts';
 
-const d = (value: string) => value as IsoDate;
-const fixture = buildPropertyFixture({ n: 32 });
-const roomType = present(fixture.roomTypes[0]);
-const ratePlan = present(fixture.ratePlans[0]);
-
-function present<T>(value: T | undefined): T {
-  if (value === undefined) throw new Error('fixture shape');
-  return value;
-}
-
-function guest(email: string, overrides: Partial<GuestInput> = {}): ValidGuest {
-  return validateGuestInput({
-    givenName: '小明',
-    familyName: '王',
-    givenNameLatin: 'Xiaoming',
-    familyNameLatin: 'Wang',
-    email,
-    phone: '+86 138 0013 8000',
-    locale: 'zh-CN',
-    ...overrides,
-  });
-}
+const { fixture, roomTypeId, book, insertPendingBooking } = profileProperty(32, 'ERASE');
 
 /** Everything that identifies the default guest, as it could appear in any column. */
 const NEEDLES = ['+8613800138000', '13800138000', '王', '小明', 'Wang', 'Xiaoming'];
-
-function quoteFor(stay: Stay): PriceQuote {
-  const nights = nightsBetween(stay.checkIn, stay.checkOut);
-  return {
-    version: 1,
-    currency: 'JPY',
-    nights,
-    rooms: 1,
-    lines: [],
-    roomSubtotalYen: 30_000 * nights,
-    feesYen: 0,
-    taxableYen: 30_000 * nights,
-    taxYen: 3_000 * nights,
-    totalYen: 33_000 * nights,
-    taxBasisPoints: 1000,
-    taxRounding: 'floor',
-  };
-}
-
-function policyFor(stay: Stay): { snapshot: PolicySnapshot; text: string } {
-  return {
-    snapshot: {
-      version: 1,
-      refundable: true,
-      policyCode: fixture.policy.code,
-      rules: fixture.policy.rules,
-      timezone: 'Asia/Tokyo',
-      checkIn: stay.checkIn,
-      checkInTime: '15:00',
-      checkInAt: hotelLocalToInstant(stay.checkIn, '15:00').toISOString(),
-    },
-    text: 'Free cancellation until 48 hours before check-in.',
-  };
-}
-
-function stayFor(n: number): Stay {
-  const day = String(1 + (n % 28)).padStart(2, '0');
-  const next = String(2 + (n % 28)).padStart(2, '0');
-  return { checkIn: d(`2028-04-${day}`), checkOut: d(`2028-04-${next}`) };
-}
-
-function book(db: HotelDb, n: number, who: ValidGuest, confirmedAt: Date) {
-  const stay = stayFor(n);
-  return insertBookingFixture(db, {
-    n,
-    propertyId: fixture.property.id,
-    roomTypeId: roomType.id,
-    ratePlanId: ratePlan.id,
-    stay,
-    guest: { ...who },
-    quote: quoteFor(stay),
-    policy: policyFor(stay),
-    reference: `ERASE${n}`,
-    confirmedAt,
-  });
-}
-
-/** What placeBooking's first transaction writes after ensureProfileForBooking. */
-async function insertPendingBooking(tx: HotelTx, n: number, profileId: string, who: ValidGuest) {
-  const orm = tx.orm.public;
-  const stay = stayFor(n);
-  const quote = quoteFor(stay);
-  const policy = policyFor(stay);
-  const now = new Date('2028-02-25T01:00:00.000Z');
-  const hold = await orm.Hold.create({
-    id: fixtureId('hold', n),
-    propertyId: fixture.property.id,
-    roomTypeId: roomType.id,
-    ratePlanId: ratePlan.id,
-    ...stay,
-    rooms: 1,
-    adults: 2,
-    children: 0,
-    quotedTotalYen: quote.totalYen,
-    status: 'active',
-    expiresAt: new Date(now.getTime() + 15 * 60_000),
-  });
-  const booking = await orm.Booking.create({
-    id: fixtureId('booking', n),
-    reference: `ERASEPENDING${n}`,
-    propertyId: fixture.property.id,
-    roomTypeId: roomType.id,
-    ratePlanId: ratePlan.id,
-    holdId: hold.id,
-    guestProfileId: profileId,
-    status: 'pending',
-    ...stay,
-    checkInAt: new Date(policy.snapshot.checkInAt),
-    nights: 1,
-    rooms: 1,
-    adults: 2,
-    children: 0,
-    locale: who.locale,
-    guestGivenName: who.givenName,
-    guestFamilyName: who.familyName,
-    guestGivenNameLatin: who.givenNameLatin,
-    guestFamilyNameLatin: who.familyNameLatin,
-    guestEmail: who.email,
-    guestPhoneE164: who.phoneE164,
-    roomSubtotalYen: quote.roomSubtotalYen,
-    feesYen: 0,
-    taxYen: quote.taxYen,
-    totalYen: quote.totalYen,
-    priceBreakdown: toJsonColumn(quote),
-    policyText: policy.text,
-    policyLocale: who.locale,
-    policySnapshot: toJsonColumn(policy.snapshot),
-    paymentMethod: 'card',
-  });
-  await orm.PaymentAttempt.create({
-    bookingId: booking.id,
-    operation: 'authorize',
-    attemptNo: 1,
-    method: 'card',
-    status: 'pending',
-    amountYen: quote.totalYen,
-    idempotencyKey: paymentIdempotencyKey(booking.id, 'authorize', 1),
-    requestedAt: now,
-  });
-  return booking.id;
-}
 
 function message(
   db: HotelDb,
@@ -210,38 +64,6 @@ function leakIntoAttempts(db: HotelDb, bookingId: string, who: ValidGuest) {
       holder: `${who.familyName}${who.givenName}`,
     },
     errorMessage: `card holder ${who.familyName}${who.givenName} (${who.email})`,
-  });
-}
-
-function deferred() {
-  let resolve!: () => void;
-  const promise = new Promise<void>((done) => {
-    resolve = done;
-  });
-  return { promise, resolve };
-}
-
-async function withClient<T>(url: string, run: (client: pg.Client) => Promise<T>): Promise<T> {
-  const client = new pg.Client({ connectionString: url });
-  await client.connect();
-  try {
-    return await run(client);
-  } finally {
-    await client.end();
-  }
-}
-
-function waitForLockWaiters(url: string, count: number): Promise<void> {
-  return withClient(url, async (client) => {
-    for (let i = 0; i < 400; i++) {
-      const { rows } = await client.query<{ n: number }>(
-        `SELECT count(*)::int AS n FROM pg_stat_activity
-         WHERE datname = current_database() AND wait_event_type = 'Lock'`,
-      );
-      if ((rows[0]?.n ?? 0) >= count) return;
-      await new Promise((done) => setTimeout(done, 25));
-    }
-    throw new Error(`fewer than ${count} transactions waiting on a lock`);
   });
 }
 
@@ -296,7 +118,7 @@ describeDb('eraseProfile', (database) => {
     const { db } = database();
     await insertPropertyFixture(db, fixture);
     await insertInventory(db, {
-      roomTypeId: roomType.id,
+      roomTypeId,
       from: d('2028-04-01'),
       to: d('2028-05-01'),
       total: 50,

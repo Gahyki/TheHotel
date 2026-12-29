@@ -1,4 +1,4 @@
-import parsePhoneNumber, { isSupportedCountry } from 'libphonenumber-js';
+import parsePhoneNumber, { isSupportedCountry } from 'libphonenumber-js/max';
 import { type ErrorCode, type FieldIssue, HotelError, validationError } from '../core/errors.ts';
 import type { Locale, NameScript } from '../core/types.ts';
 import { isLocale } from '../i18n/locale.ts';
@@ -24,7 +24,12 @@ const SCRIPTS: ReadonlyArray<readonly [RegExp, NameScript]> = [
 const EMAIL_LOCAL = /^[a-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[a-z0-9!#$%&'*+/=?^_`{|}~-]+)*$/;
 const EMAIL_DOMAIN = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/;
 
-type NameField = 'givenName' | 'familyName' | 'givenNameLatin' | 'familyNameLatin';
+const NAME_PAIRS = [
+  ['givenName', 'givenNameLatin'],
+  ['familyName', 'familyNameLatin'],
+] as const;
+
+type NameField = (typeof NAME_PAIRS)[number][number];
 type Report<F extends string> = (field: F, code: ErrorCode) => void;
 interface Names {
   givenName: string;
@@ -42,7 +47,8 @@ type ProfileChanges = Partial<
  * field, at `guest.<field>` as in the body of POST /bookings: NAME_INVALID (empty, over 100
  * characters, a control character or no letter), NAME_ROMANIZATION_REQUIRED (a name part not in
  * Latin script without a Latin-script form), EMAIL_INVALID, PHONE_INVALID (also for phoneCountry),
- * VALIDATION_FAILED (locale, specialRequests). Names are kept as typed, trimmed.
+ * VALIDATION_FAILED (locale, specialRequests). Names are kept as typed, trimmed; Latin-script forms
+ * are also NFKC-folded, so full-width letters become ASCII.
  */
 export function validateGuestInput(input: GuestInput): ValidGuest {
   const source: Partial<Record<keyof GuestInput, unknown>> = input ?? {};
@@ -93,10 +99,11 @@ export function normalizeEmail(email: string): string {
 }
 
 /**
- * E.164 via libphonenumber-js (default metadata, which checks a number's length per country);
- * supports +81, +82, +86, +886 and every other country code, a national format with
- * defaultCountry (ISO 3166-1 alpha-2) and full-width digits. Throws PHONE_INVALID otherwise, for a
- * number with an extension and for one of no country (+800 and the other non-geographic codes).
+ * E.164 via libphonenumber-js (max metadata, which knows the ranges each country has allocated, so a
+ * mobile number with a digit missing is refused); supports +81, +82, +86, +886 and every other
+ * country code, a national format with defaultCountry (ISO 3166-1 alpha-2) and full-width digits.
+ * Throws PHONE_INVALID otherwise, for a number with an extension and for one of no country (+800
+ * and the other non-geographic codes).
  */
 export function normalizePhone(
   input: string,
@@ -110,9 +117,10 @@ export function normalizePhone(
 
 /**
  * The columns a profile patch writes. The merged names pass the same rules as a booking's guest
- * and nameScript is detected again; a phone is read with phoneCountry, else the profile's country,
- * for a national format, and the stored country is the number's. Throws VALIDATION_FAILED with
- * issues at the patch's field names.
+ * and nameScript is detected again. A name part in the patch takes its Latin-script form from the
+ * patch only: copied when the new part is Latin, else NAME_ROMANIZATION_REQUIRED. A phone is read
+ * with phoneCountry, else the profile's country, for a national format, and the stored country is
+ * the number's. Throws VALIDATION_FAILED with issues at the patch's field names.
  */
 export function validateProfilePatch(
   current: GuestProfileView,
@@ -121,10 +129,13 @@ export function validateProfilePatch(
   const issues: FieldIssue[] = [];
   const report: Report<keyof ProfilePatch> = (field, code) => issues.push({ path: field, code });
   const changes: ProfileChanges = {};
-  const nameFields = ['givenName', 'familyName', 'givenNameLatin', 'familyNameLatin'] as const;
-  if (nameFields.some((field) => patch[field] !== undefined)) {
+  if (NAME_PAIRS.flat().some((field) => patch[field] !== undefined)) {
     const merged: Partial<Record<NameField, unknown>> = {};
-    for (const field of nameFields) merged[field] = patch[field] ?? current[field];
+    for (const [native, latin] of NAME_PAIRS) {
+      const replaced = patch[native] !== undefined && patch[native] !== null;
+      merged[native] = patch[native] ?? current[native];
+      merged[latin] = replaced ? patch[latin] : (patch[latin] ?? current[latin]);
+    }
     Object.assign(changes, checkNames(merged, report));
   }
   if (patch.phoneE164 !== undefined || patch.phoneCountry !== undefined) {
@@ -180,13 +191,16 @@ function nativeName(value: unknown): string | null {
   return valid ? name : null;
 }
 
-/** The Latin-script form of a name part; the part itself when it is Latin and none was given. */
+/** The Latin-script form of a name part (NFKC); the part itself when it is Latin and none was given. */
 function latinName(native: string | null, value: unknown): string | { code: ErrorCode } {
-  if (value === null || value === undefined || (typeof value === 'string' && value.trim() === '')) {
-    if (native === null || detectNameScript(native) === 'latin') return native ?? '';
-    return { code: 'NAME_ROMANIZATION_REQUIRED' };
+  const missing =
+    value === null || value === undefined || (typeof value === 'string' && value.trim() === '');
+  if (missing) {
+    if (native === null) return '';
+    if (detectNameScript(native) !== 'latin') return { code: 'NAME_ROMANIZATION_REQUIRED' };
   }
-  const latin = nativeName(value);
+  const source = missing ? native : value;
+  const latin = nativeName(typeof source === 'string' ? source.normalize('NFKC') : source);
   if (latin === null) return { code: 'NAME_INVALID' };
   return detectNameScript(latin) === 'latin' ? latin : { code: 'NAME_ROMANIZATION_REQUIRED' };
 }

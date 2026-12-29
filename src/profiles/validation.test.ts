@@ -105,8 +105,6 @@ describe('validateGuestInput: names in any script', () => {
       ['Văn An', 'Nguyễn'],
       ['Zoë', "O'Brien-Łukasiewicz"],
       ['Søren', 'Kierkegård'],
-      ['Jose\u0301', 'Garci\u0301a'],
-      ['Ｔａｒｏ', 'Ｙａｍａｄａ'],
     ] as const) {
       expect(validateGuestInput({ ...base, givenName, familyName })).toMatchObject({
         givenName,
@@ -116,6 +114,27 @@ describe('validateGuestInput: names in any script', () => {
         familyNameLatin: familyName,
       });
     }
+  });
+
+  it('keeps full-width and decomposed Latin names as typed but folds their Latin-script form', () => {
+    expect(
+      validateGuestInput({ ...base, givenName: 'Ｔａｒｏ', familyName: 'Garci\u0301a' }),
+    ).toMatchObject({
+      givenName: 'Ｔａｒｏ',
+      familyName: 'Garci\u0301a',
+      nameScript: 'latin',
+      givenNameLatin: 'Taro',
+      familyNameLatin: 'Garc\u00eda',
+    });
+    expect(
+      validateGuestInput({
+        ...base,
+        givenName: '太郎',
+        familyName: '山田',
+        givenNameLatin: '\u3000Ｔａｒｏ',
+        familyNameLatin: 'ＹＡＭＡＤＡ',
+      }),
+    ).toMatchObject({ givenName: '太郎', givenNameLatin: 'Taro', familyNameLatin: 'YAMADA' });
   });
 
   it('keeps a given Latin-script form of a Latin name', () => {
@@ -287,6 +306,24 @@ describe('validateGuestInput: phone', () => {
     expect(phone('+82 10 1234 5678')).toEqual(['+821012345678', 'KR']);
     expect(phone('+886 912 345 678')).toEqual(['+886912345678', 'TW']);
     expect(phone('13800138000', 'CN')).toEqual(['+8613800138000', 'CN']);
+  });
+
+  it('accepts landlines and toll-free numbers but not a mobile with a digit missing', () => {
+    expect(phone('+81 3-1234-5678')).toEqual(['+81312345678', 'JP']);
+    expect(phone('0120-123-456', 'JP')).toEqual(['+81120123456', 'JP']);
+    expect(phone('+82 2 1234 5678')).toEqual(['+82212345678', 'KR']);
+    expect(phone('+86 10 1234 5678')).toEqual(['+861012345678', 'CN']);
+    expect(phone('+886 2 2345 6789')).toEqual(['+886223456789', 'TW']);
+    for (const [value, phoneCountry] of [
+      ['+81 90 1234 567', null],
+      ['090-1234-567', 'JP'],
+      ['+86 138 0013 800', null],
+      ['+86 100 0013 8000', null],
+    ] as const) {
+      expect(guestIssues({ phone: value, phoneCountry })).toEqual([
+        { path: 'guest.phone', code: 'PHONE_INVALID' },
+      ]);
+    }
   });
 
   it('covers every other country code', () => {
@@ -489,15 +526,55 @@ describe('validateProfilePatch', () => {
       givenNameLatin: 'Sakura',
       familyNameLatin: 'Yamada',
     });
-    expect(
-      validateProfilePatch(current, { familyName: 'Smith', familyNameLatin: '' }),
-    ).toMatchObject({ familyName: 'Smith', familyNameLatin: 'Smith', nameScript: 'mixed' });
+    expect(validateProfilePatch(current, { familyName: 'Smith' })).toMatchObject({
+      familyName: 'Smith',
+      familyNameLatin: 'Smith',
+      nameScript: 'mixed',
+    });
     expect(patchIssues({ givenNameLatin: 'たろう' })).toEqual([
       { path: 'givenNameLatin', code: 'NAME_ROMANIZATION_REQUIRED' },
     ]);
     expect(patchIssues({ familyName: '\u0000' })).toEqual([
       { path: 'familyName', code: 'NAME_INVALID' },
     ]);
+  });
+
+  it('takes a changed name part’s Latin-script form from the patch, never the stored one', () => {
+    const latin = {
+      ...current,
+      givenName: 'Taro',
+      familyName: 'Yamada',
+      nameScript: 'latin' as const,
+    };
+    expect(validateProfilePatch(latin, { givenName: 'Jiro' })).toEqual({
+      givenName: 'Jiro',
+      familyName: 'Yamada',
+      nameScript: 'latin',
+      givenNameLatin: 'Jiro',
+      familyNameLatin: 'Yamada',
+    });
+    expect(validateProfilePatch(latin, { familyName: 'Suzuki' })).toMatchObject({
+      givenNameLatin: 'Taro',
+      familyNameLatin: 'Suzuki',
+    });
+    expect(patchIssues({ givenName: '次郎' })).toEqual([
+      { path: 'givenNameLatin', code: 'NAME_ROMANIZATION_REQUIRED' },
+    ]);
+    expect(patchIssues({ familyName: '鈴木', givenName: null as never })).toEqual([
+      { path: 'familyNameLatin', code: 'NAME_ROMANIZATION_REQUIRED' },
+    ]);
+    expect(validateProfilePatch(current, { givenName: '次郎', givenNameLatin: 'Jiro' })).toEqual({
+      givenName: '次郎',
+      familyName: '山田',
+      nameScript: 'han',
+      givenNameLatin: 'Jiro',
+      familyNameLatin: 'Yamada',
+    });
+    expect(validateProfilePatch(current, { givenNameLatin: 'Tarou' })).toMatchObject({
+      givenName: '太郎',
+      givenNameLatin: 'Tarou',
+      familyNameLatin: 'Yamada',
+    });
   });
 
   it('reads a national phone with the profile’s country and stores the number’s country', () => {

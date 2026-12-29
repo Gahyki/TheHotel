@@ -105,8 +105,9 @@ export async function findProfileByEmail(
 }
 
 /**
- * Validates the patch against the merged profile (validateProfilePatch). Throws PROFILE_NOT_FOUND,
- * VALIDATION_FAILED, or CONFLICT for an erased profile.
+ * Validates the patch against the merged profile (validateProfilePatch): a name part in the patch
+ * needs its Latin-script form in the patch too, unless the new part is Latin. Throws
+ * PROFILE_NOT_FOUND, VALIDATION_FAILED, or CONFLICT for an erased profile.
  */
 export async function updateProfile(
   deps: HotelDeps,
@@ -184,7 +185,7 @@ export async function eraseProfile(deps: HotelDeps, profileId: string): Promise<
   return runTransaction(deps.db, async (tx) => {
     const orm = tx.orm.public;
     const before = await orm.Booking.where({ guestProfileId: profileId }).select('holdId').all();
-    const holdIds = [...new Set(before.map((booking) => booking.holdId))];
+    const holdIds = before.map((booking) => booking.holdId);
     if (holdIds.length > 0) {
       await orm.Hold.where((h) => h.id.in(holdIds))
         .orderBy((h) => h.id.asc())
