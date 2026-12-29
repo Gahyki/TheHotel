@@ -163,7 +163,8 @@ Postgres on 127.0.0.1, applies `migrations/` to an empty database (the template)
 against the contract. Each `describeDb` block clones the template into its own database
 (`CREATE DATABASE ... TEMPLATE`), so files run in parallel and concurrency tests can use many
 connections. Without `TEST_DATABASE_URL`, DB tests fail when `CI=true` and are skipped otherwise.
-Tests use `createTestClock` (fixed at 2028-02-25 10:00 JST) and the deterministic fixtures of `/testing`.
+Tests use `createTestClock` (fixed at 2028-02-25 10:00 JST), the deterministic fixtures of `/testing`,
+and `createFakePaymentPort`, which honours idempotency keys and can script declines and timeouts.
 
 ## Changing shared files
 
