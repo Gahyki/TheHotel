@@ -9,6 +9,7 @@ import { searchProperties } from '../search/search.ts';
 import { findInventoryDrift } from './bookings.ts';
 import { createTestClock } from './clock.ts';
 import { type DemoSeed, seedDemoData } from './seed.ts';
+import { TEST_SETTINGS } from './settings.ts';
 import { describeDb } from './vitest.ts';
 
 const SEASON = '2026-12-29T03:00:00.000Z';
@@ -40,19 +41,28 @@ describeDb('seedDemoData', (database) => {
     expect((await orm.NearbyPlace.all()).length).toBeGreaterThan(0);
     const bookings = await orm.Booking.all();
     for (const booking of bookings) {
-      expect(booking.totalYen).toBe(booking.roomSubtotalYen + booking.feesYen + booking.taxYen);
+      const tax = booking.taxIncluded ? 0 : booking.taxAmount;
+      expect(booking.total).toBe(booking.roomSubtotal + booking.feeTotal + tax);
+      const property = seed.properties.find((entry) => entry.property.id === booking.propertyId);
+      expect(booking.currency).toBe(property?.property.currency);
       expect(booking.policyText.length).toBeGreaterThan(0);
       expect(booking.policyLocale).toBe(booking.locale);
     }
   });
 
   it('keeps a stay across 29 February 2028 bookable from 2026-12-29 under the defaults', async () => {
-    const deps = createHotelDeps({ db: database().db, clock });
+    const deps = createHotelDeps({ db: database().db, clock, settings: TEST_SETTINGS });
     const leapStay = seed.leapStay;
     if (!leapStay) throw new Error('expected a leap stay');
-    expect(() =>
-      assertBookableStay(leapStay, { now: clock.now(), settings: deps.settings }),
-    ).not.toThrow();
+    for (const { property } of seed.properties) {
+      expect(() =>
+        assertBookableStay(leapStay, {
+          now: clock.now(),
+          timeZone: property.timezone,
+          settings: deps.settings,
+        }),
+      ).not.toThrow();
+    }
     const roomTypeIds = seed.properties.flatMap((property) =>
       property.roomTypes.map((room) => room.id),
     );
@@ -62,18 +72,18 @@ describeDb('seedDemoData', (database) => {
       stay: leapStay,
       occupancy: { adults: 2, children: 0, rooms: 1 },
     });
-    expect(result.hits.map((hit) => hit.slug)).toEqual(
-      seed.properties.map((property) => property.property.slug),
+    // Listed by region, then area: the two coast properties before the hills one.
+    expect(result.hits.map((hit) => [hit.slug, hit.currency, hit.offers[0]?.tier.name.en])).toEqual(
+      [
+        ['example-bay-suites', 'USD', 'Harbor Suite'],
+        ['example-isle-villas', 'JPY', 'Lagoon Villa'],
+        ['example-fells-lodge', 'GBP', 'Loft Studio'],
+      ],
     );
-    expect(result.hits.map((hit) => hit.offers[0]?.tier.name.en)).toEqual([
-      'Double King',
-      'Grand Loft',
-      'Reef Villa',
-    ]);
   });
 
   it('has same-day rooms and fully booked nights that search leaves out', async () => {
-    const deps = createHotelDeps({ db: database().db, clock });
+    const deps = createHotelDeps({ db: database().db, clock, settings: TEST_SETTINGS });
     const sameDay = await searchProperties(deps, {
       stay: { checkIn: seed.today, checkOut: addDays(seed.today, 1) },
       occupancy: { adults: 2, children: 0, rooms: 1 },

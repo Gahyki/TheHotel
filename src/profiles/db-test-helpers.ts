@@ -1,13 +1,14 @@
 import pg from 'pg';
 import type { IsoDate, PolicySnapshot, Stay } from '../core/types.ts';
-import { hotelLocalToInstant, nightsBetween } from '../dates/calendar.ts';
+import { localToInstant, nightsBetween } from '../dates/calendar.ts';
 import type { HotelDb, HotelTx } from '../db/client.ts';
 import { toJsonColumn } from '../db/json.ts';
 import { paymentIdempotencyKey } from '../payments/port.ts';
 import type { PriceQuote } from '../pricing/types.ts';
 import { insertBookingFixture } from '../testing/bookings.ts';
-import { buildPropertyFixture } from '../testing/fixtures.ts';
+import { buildPropertyFixture, FIXTURE_TIME_ZONE } from '../testing/fixtures.ts';
 import { fixtureId } from '../testing/ids.ts';
+import { TEST_I18N } from '../testing/settings.ts';
 import type { GuestInput, ValidGuest } from './types.ts';
 import { validateGuestInput } from './validation.ts';
 
@@ -22,16 +23,19 @@ export function present<T>(value: T | undefined): T {
 
 /** 王小明 (Wang Xiaoming) from China, at `email`. */
 export function guest(email: string, overrides: Partial<GuestInput> = {}): ValidGuest {
-  return validateGuestInput({
-    givenName: '小明',
-    familyName: '王',
-    givenNameLatin: 'Xiaoming',
-    familyNameLatin: 'Wang',
-    email,
-    phone: '+86 138 0013 8000',
-    locale: 'zh-CN',
-    ...overrides,
-  });
+  return validateGuestInput(
+    {
+      givenName: '小明',
+      familyName: '王',
+      givenNameLatin: 'Xiaoming',
+      familyNameLatin: 'Wang',
+      email,
+      phone: '+86 138 0013 8000',
+      locale: 'zh-CN',
+      ...overrides,
+    },
+    TEST_I18N,
+  );
 }
 
 /** One night in April 2028, by n mod 28. */
@@ -44,17 +48,19 @@ export function stayFor(n: number): Stay {
 function quoteFor(stay: Stay): PriceQuote {
   const nights = nightsBetween(stay.checkIn, stay.checkOut);
   return {
-    version: 1,
-    currency: 'JPY',
+    version: 2,
+    currency: 'USD',
     nights,
     rooms: 1,
     lines: [],
-    roomSubtotalYen: 30_000 * nights,
-    feesYen: 0,
-    taxableYen: 30_000 * nights,
-    taxYen: 3_000 * nights,
-    totalYen: 33_000 * nights,
+    roomSubtotal: 30_000 * nights,
+    feeTotal: 0,
+    taxableAmount: 30_000 * nights,
+    taxAmount: 3_000 * nights,
+    total: 33_000 * nights,
+    taxName: { en: 'Tax' },
     taxBasisPoints: 1000,
+    taxIncluded: false,
     taxRounding: 'floor',
   };
 }
@@ -71,10 +77,10 @@ export function profileProperty(n: number, prefix: string) {
       refundable: true,
       policyCode: fixture.policy.code,
       rules: fixture.policy.rules,
-      timezone: 'Asia/Tokyo',
+      timezone: FIXTURE_TIME_ZONE,
       checkIn: stay.checkIn,
       checkInTime: '15:00',
-      checkInAt: hotelLocalToInstant(stay.checkIn, '15:00').toISOString(),
+      checkInAt: localToInstant(stay.checkIn, '15:00', FIXTURE_TIME_ZONE).toISOString(),
     },
     text: 'Free cancellation until 48 hours before check-in.',
   });
@@ -107,7 +113,7 @@ export function profileProperty(n: number, prefix: string) {
       rooms: 1,
       adults: 2,
       children: 0,
-      quotedTotalYen: quote.totalYen,
+      quotedTotal: quote.total,
       status: 'active',
       expiresAt: new Date(now.getTime() + 15 * 60_000),
     });
@@ -131,10 +137,12 @@ export function profileProperty(n: number, prefix: string) {
       guestFamilyNameLatin: who.familyNameLatin,
       guestEmail: who.email,
       guestPhoneE164: who.phoneE164,
-      roomSubtotalYen: quote.roomSubtotalYen,
-      feesYen: 0,
-      taxYen: quote.taxYen,
-      totalYen: quote.totalYen,
+      currency: quote.currency,
+      roomSubtotal: quote.roomSubtotal,
+      feeTotal: 0,
+      taxAmount: quote.taxAmount,
+      total: quote.total,
+      taxIncluded: false,
       priceBreakdown: toJsonColumn(quote),
       policyText: policy.text,
       policyLocale: who.locale,
@@ -147,7 +155,8 @@ export function profileProperty(n: number, prefix: string) {
       attemptNo: 1,
       method: 'card',
       status: 'pending',
-      amountYen: quote.totalYen,
+      amount: quote.total,
+      currency: quote.currency,
       idempotencyKey: paymentIdempotencyKey(booking.id, 'authorize', 1),
       requestedAt: now,
     });

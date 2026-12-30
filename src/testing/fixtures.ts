@@ -1,23 +1,39 @@
 import { validateCancellationRules } from '../cancellation/policy.ts';
+import { validationError } from '../core/errors.ts';
+import { isCurrencyCode } from '../core/money.ts';
 import { assertTierLadder } from '../core/tiers.ts';
 import type {
   CancellationRule,
+  CurrencyCode,
   FeeKind,
   IsoDate,
   LocalizedText,
   LocalTime,
+  TaxRounding,
   TierKind,
+  TimeZone,
 } from '../core/types.ts';
-import { eachNight } from '../dates/calendar.ts';
+import { eachNight, parseTimeZone } from '../dates/calendar.ts';
 import type { HotelQueryable } from '../db/client.ts';
 import { fixtureId } from './ids.ts';
 
-/** The same words in every locale, for tests that do not care about translation. */
-export function sameText(text: string): LocalizedText {
-  return { en: text, ja: text, zhCN: text, zhTW: text, ko: text };
+/**
+ * Text for tests that do not care about translation: under "en" only, which every locale's
+ * fallback chain reaches. Pass locales to repeat it under each.
+ */
+export function sameText(text: string, locales: readonly string[] = ['en']): LocalizedText {
+  return Object.fromEntries(locales.map((locale) => [locale, text]));
 }
 
-/** A region or area: its URL code and its name in every locale. */
+/**
+ * The fixtures' default zone when none is given: a fixed UTC+9 with no daylight saving and no
+ * country, so test instants read simply (15:00 local is 06:00Z). Pass timezone for any other.
+ */
+export const FIXTURE_TIME_ZONE = 'Etc/GMT-9';
+/** The fixtures' default currency (two minor-unit digits): amounts are cents. */
+export const FIXTURE_CURRENCY = 'USD';
+
+/** A region or area: its URL code and its name. */
 export interface PlaceFixture {
   code: string;
   name: LocalizedText;
@@ -57,7 +73,7 @@ export interface RatePlanFixture {
   name: LocalizedText;
   refundable: boolean;
   cancellationPolicyId: string | null;
-  nightlyRateYen: number;
+  nightlyRate: number;
 }
 
 export interface PropertyFixture {
@@ -73,16 +89,23 @@ export interface PropertyFixture {
     region: string;
     /** area.code */
     area: string;
-    postalCode: string;
-    prefecture: string;
-    municipality: string;
-    streetAddress: string;
-    building: string | null;
-    romanizedAddress: string;
+    countryCode: string;
+    postalCode: string | null;
+    administrativeArea: string | null;
+    locality: string | null;
+    addressLine1: string;
+    addressLine2: string | null;
+    addressForms: LocalizedText | null;
     latitude: number;
     longitude: number;
+    timezone: TimeZone;
     checkInTime: LocalTime;
     checkOutTime: LocalTime;
+    currency: CurrencyCode;
+    taxName: LocalizedText;
+    taxBasisPoints: number;
+    pricesIncludeTax: boolean;
+    taxRounding: TaxRounding;
   };
   tiers: TierFixture[];
   roomTypes: RoomTypeFixture[];
@@ -93,12 +116,12 @@ export interface PropertyFixture {
     code: string;
     name: LocalizedText;
     kind: FeeKind;
-    amountYen: number;
+    amount: number;
     taxable: boolean;
   }>;
 }
 
-/** A region or area by code (its name is the code, capitalized, in every locale) or in full. */
+/** A region or area by code (its name is the code's words, capitalized) or in full. */
 export type PlaceOption = string | { code: string; name: LocalizedText; sortOrder?: number };
 
 /** One step of a ladder: its code, its cross-property class ('standard' by default) and its name. */
@@ -114,8 +137,10 @@ export interface RoomTypeOverride extends Partial<BedMix> {
   description?: LocalizedText;
   maxGuests?: number;
   sizeSqm?: number;
-  /** The flexible plan's rate; the non-refundable plan is 90% of it. Tax-exclusive. */
-  nightlyRateYen?: number;
+  /**
+   * The flexible plan's rate; the non-refundable plan is 90% of it. As the property enters prices.
+   */
+  nightlyRate?: number;
 }
 
 export interface PropertyFixtureOptions {
@@ -129,10 +154,14 @@ export interface PropertyFixtureOptions {
    * By default a 'Suite' (class suite) over a standard twin.
    */
   tiers?: Array<string | TierOption>;
-  /** The top tier's plan rate; each tier below steps down by 4,000 yen. Tax-exclusive. */
-  nightlyRateYen?: number;
+  /** The top tier's plan rate; each tier below steps down by 4,000 minor units. */
+  nightlyRate?: number;
   rules?: CancellationRule[];
-  /** Replaces generated property fields: names, address, location, check-in and check-out times. */
+  /**
+   * Replaces generated property fields: names, address, location, zone (FIXTURE_TIME_ZONE by
+   * default), check-in and check-out times, currency (FIXTURE_CURRENCY) and tax (10% added on top,
+   * rounded down, named "Tax").
+   */
   property?: Partial<Omit<PropertyFixture['property'], 'id' | 'slug' | 'region' | 'area'>>;
   /** Per tier code: that tier's room type, beds included (two double beds unless given). */
   roomTypes?: Readonly<Record<string, RoomTypeOverride>>;
@@ -143,7 +172,8 @@ function place(option: PlaceOption | undefined, fallback: string): PlaceFixture 
     return { code: option.code, name: option.name, sortOrder: option.sortOrder ?? 0 };
   }
   const code = option ?? fallback;
-  return { code, name: sameText(code.charAt(0).toUpperCase() + code.slice(1)), sortOrder: 0 };
+  const words = code.split('-').map((word) => word.charAt(0).toUpperCase() + word.slice(1));
+  return { code, name: sameText(words.join(' ')), sortOrder: 0 };
 }
 
 const DEFAULT_TIERS: TierOption[] = [
@@ -164,9 +194,9 @@ const DEFAULT_BEDS: BedMix = {
 export function buildPropertyFixture(options: PropertyFixtureOptions = {}): PropertyFixture {
   const n = options.n ?? 1;
   const slug = options.slug ?? `test-property-${n}`;
-  const baseRate = options.nightlyRateYen ?? 30_000;
-  const region = place(options.region, 'okinawa');
-  const area = place(options.area, 'chatan');
+  const baseRate = options.nightlyRate ?? 30_000;
+  const region = place(options.region, 'example-coast');
+  const area = place(options.area, 'example-bay');
   const ladder = (options.tiers ?? DEFAULT_TIERS).map((tier) =>
     typeof tier === 'string' ? { code: tier } : tier,
   );
@@ -181,7 +211,7 @@ export function buildPropertyFixture(options: PropertyFixtureOptions = {}): Prop
   const overrides = tiers.map((tier) => options.roomTypes?.[tier.code] ?? {});
   const roomTypes: RoomTypeFixture[] = tiers.map((tier, index) => {
     const top = tier.rank === 0;
-    const { nightlyRateYen: _rate, ...override } = overrides[index] ?? {};
+    const { nightlyRate: _rate, ...override } = overrides[index] ?? {};
     return {
       id: fixtureId('roomType', sub(index)),
       tierId: tier.id,
@@ -204,7 +234,7 @@ export function buildPropertyFixture(options: PropertyFixtureOptions = {}): Prop
     ],
   };
   const ratePlans: RatePlanFixture[] = roomTypes.flatMap((roomType, index) => {
-    const rate = overrides[index]?.nightlyRateYen ?? Math.max(1_000, baseRate - index * 4_000);
+    const rate = overrides[index]?.nightlyRate ?? Math.max(1_000, baseRate - index * 4_000);
     return [
       {
         id: fixtureId('ratePlan', sub(index * 2)),
@@ -213,7 +243,7 @@ export function buildPropertyFixture(options: PropertyFixtureOptions = {}): Prop
         name: sameText('Flexible'),
         refundable: true,
         cancellationPolicyId: policy.id,
-        nightlyRateYen: rate,
+        nightlyRate: rate,
       },
       {
         id: fixtureId('ratePlan', sub(index * 2 + 1)),
@@ -222,7 +252,7 @@ export function buildPropertyFixture(options: PropertyFixtureOptions = {}): Prop
         name: sameText('Non-refundable'),
         refundable: false,
         cancellationPolicyId: null,
-        nightlyRateYen: Math.floor((rate * 9) / 10),
+        nightlyRate: Math.floor((rate * 9) / 10),
       },
     ];
   });
@@ -235,16 +265,23 @@ export function buildPropertyFixture(options: PropertyFixtureOptions = {}): Prop
       name: sameText(`Test Property ${n}`),
       tagline: sameText('A test stay'),
       description: sameText('A property built by the test fixtures.'),
-      postalCode: '904-0000',
-      prefecture: '沖縄県',
-      municipality: '中頭郡北谷町',
-      streetAddress: `テスト${n}-1-1`,
-      building: null,
-      romanizedAddress: `Test ${n}-1-1, Chatan, Nakagami District, Okinawa`,
-      latitude: 26.31,
-      longitude: 127.76,
+      countryCode: 'US',
+      postalCode: '00000',
+      administrativeArea: 'Example State',
+      locality: 'Example Bay',
+      addressLine1: `${n} Example Street`,
+      addressLine2: null,
+      addressForms: null,
+      latitude: 10.5,
+      longitude: 20.5,
+      timezone: FIXTURE_TIME_ZONE,
       checkInTime: '15:00',
       checkOutTime: '11:00',
+      currency: FIXTURE_CURRENCY,
+      taxName: sameText('Tax'),
+      taxBasisPoints: 1000,
+      pricesIncludeTax: false,
+      taxRounding: 'floor',
       ...options.property,
       region: region.code,
       area: area.code,
@@ -259,7 +296,7 @@ export function buildPropertyFixture(options: PropertyFixtureOptions = {}): Prop
         code: 'cleaning',
         name: sameText('Cleaning fee'),
         kind: 'per_stay',
-        amountYen: 3_000,
+        amount: 3_000,
         taxable: true,
       },
     ],
@@ -269,7 +306,8 @@ export function buildPropertyFixture(options: PropertyFixtureOptions = {}): Prop
 /**
  * Inserts a fixture with one statement per table. Its region and area are created when missing
  * (an existing one keeps its names). Pass a transaction to compose it with other writes. Throws
- * TIER_LADDER_INVALID and CANCELLATION_RULES_INVALID before any write.
+ * TIER_LADDER_INVALID, CANCELLATION_RULES_INVALID and VALIDATION_FAILED (an unknown time zone or
+ * currency) before any write.
  */
 export async function insertPropertyFixture(
   db: HotelQueryable,
@@ -277,13 +315,17 @@ export async function insertPropertyFixture(
 ): Promise<void> {
   assertTierLadder(fixture.tiers);
   validateCancellationRules(fixture.policy.rules);
+  const timezone = parseTimeZone(fixture.property.timezone, 'property.timezone');
+  if (!isCurrencyCode(fixture.property.currency)) {
+    throw validationError([{ path: 'property.currency', code: 'VALIDATION_FAILED' }]);
+  }
   const orm = db.orm.public;
   const propertyId = fixture.property.id;
   await orm.Region.createAndCount([fixture.region], { onConflict: 'skip' });
   await orm.Area.createAndCount([{ ...fixture.area, regionCode: fixture.region.code }], {
     onConflict: 'skip',
   });
-  await orm.Property.create(fixture.property);
+  await orm.Property.create({ ...fixture.property, timezone });
   await orm.RoomTier.createAndCount(fixture.tiers.map((tier) => ({ ...tier, propertyId })));
   await orm.RoomType.createAndCount(
     fixture.roomTypes.map((roomType) => ({ ...roomType, propertyId })),

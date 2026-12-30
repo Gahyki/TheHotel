@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { assertTierLadder } from '../core/tiers.ts';
-import { buildPropertyFixture, sameText } from './fixtures.ts';
+import { buildPropertyFixture, FIXTURE_CURRENCY, FIXTURE_TIME_ZONE, sameText } from './fixtures.ts';
 
 describe('buildPropertyFixture', () => {
   it('is deterministic, with a generic two-tier ladder by default', () => {
@@ -24,30 +24,50 @@ describe('buildPropertyFixture', () => {
         sofaBeds: 0,
       });
     }
-    expect(fixture.property).toMatchObject({ checkInTime: '15:00', checkOutTime: '11:00' });
-    expect(fixture.region).toEqual({ code: 'okinawa', name: sameText('Okinawa'), sortOrder: 0 });
-    expect(fixture.area.code).toBe('chatan');
+    expect(fixture.property).toMatchObject({
+      checkInTime: '15:00',
+      checkOutTime: '11:00',
+      timezone: FIXTURE_TIME_ZONE,
+      currency: FIXTURE_CURRENCY,
+      taxBasisPoints: 1000,
+      pricesIncludeTax: false,
+      taxRounding: 'floor',
+      locality: 'Example Bay',
+      addressForms: null,
+    });
+    expect(fixture.region).toEqual({
+      code: 'example-coast',
+      name: sameText('Example Coast'),
+      sortOrder: 0,
+    });
+    expect(fixture.area.code).toBe('example-bay');
   });
 
   it('takes names, times, places, tier names, beds and rates from the options', () => {
-    const name = { en: 'Sea House', ja: 'シーハウス', zhCN: '海屋', zhTW: '海屋', ko: '씨하우스' };
+    const name = { en: 'Sea House', ja: 'シーハウス', 'zh-TW': '海屋', ko: '씨하우스' };
     const fixture = buildPropertyFixture({
       n: 8,
-      region: { code: 'miyako', name: sameText('Miyako'), sortOrder: 2 },
-      area: 'irabu',
+      region: { code: 'example-isles', name: sameText('Example Isles'), sortOrder: 2 },
+      area: 'example-cove',
       tiers: [
         { code: 'tower', kind: 'suite', name: sameText('Tower Suite') },
         { code: 'family', kind: 'suite', name: sameText('Courtyard Suite') },
         'studio',
       ],
-      property: { name, checkInTime: '16:00', checkOutTime: '10:00' },
+      property: {
+        name,
+        checkInTime: '16:00',
+        checkOutTime: '10:00',
+        timezone: 'Australia/Lord_Howe',
+        currency: 'AUD',
+      },
       roomTypes: {
         tower: { sofaBeds: 1, maxGuests: 5 },
         family: {
           kingBeds: 1,
           singleBeds: 2,
           name: sameText('Family room'),
-          nightlyRateYen: 20_000,
+          nightlyRate: 20_000,
         },
       },
     });
@@ -55,11 +75,13 @@ describe('buildPropertyFixture', () => {
       name,
       checkInTime: '16:00',
       checkOutTime: '10:00',
-      region: 'miyako',
-      area: 'irabu',
+      region: 'example-isles',
+      area: 'example-cove',
+      timezone: 'Australia/Lord_Howe',
+      currency: 'AUD',
     });
     expect(fixture.region.sortOrder).toBe(2);
-    expect(fixture.area.name).toEqual(sameText('Irabu'));
+    expect(fixture.area.name).toEqual(sameText('Example Cove'));
     expect(fixture.tiers.map((tier) => [tier.rank, tier.kind, tier.name.en])).toEqual([
       [0, 'suite', 'Tower Suite'],
       [1, 'suite', 'Courtyard Suite'],
@@ -73,7 +95,7 @@ describe('buildPropertyFixture', () => {
     });
     expect(fixture.roomTypes[1]).toMatchObject({ kingBeds: 1, singleBeds: 2 });
     expect(fixture.roomTypes[1]?.name.en).toBe('Family room');
-    expect(fixture.ratePlans.map((plan) => plan.nightlyRateYen)).toEqual([
+    expect(fixture.ratePlans.map((plan) => plan.nightlyRate)).toEqual([
       30_000, 27_000, 20_000, 18_000, 22_000, 19_800,
     ]);
   });

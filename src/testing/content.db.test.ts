@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import type { IsoDate } from '../core/types.ts';
 import { addDays } from '../dates/calendar.ts';
+import { textOf } from '../db/json.ts';
 import { getAvailability } from '../inventory/availability.ts';
 import { createTestClock } from './clock.ts';
 import { insertAmenities, insertPropertyContent } from './content.ts';
@@ -17,8 +18,14 @@ import { describeDb } from './vitest.ts';
 const d = (value: string) => value as IsoDate;
 
 describeDb('site seeding helpers', (database) => {
-  const first = buildPropertyFixture({ n: 11, area: { code: 'chatan', name: sameText('Chatan') } });
-  const second = buildPropertyFixture({ n: 12, area: { code: 'chatan', name: sameText('Other') } });
+  const first = buildPropertyFixture({
+    n: 11,
+    area: { code: 'north-bay', name: sameText('North Bay') },
+  });
+  const second = buildPropertyFixture({
+    n: 12,
+    area: { code: 'north-bay', name: sameText('Other') },
+  });
   const [suite, twin] = first.roomTypes;
 
   it('shares one region and area between properties and keeps the first names', async () => {
@@ -26,11 +33,11 @@ describeDb('site seeding helpers', (database) => {
     await insertPropertyFixture(db, first);
     await insertPropertyFixture(db, second);
     expect(await db.orm.public.Region.all()).toEqual([
-      { code: 'okinawa', name: sameText('Okinawa'), sortOrder: 0 },
+      { code: 'example-coast', name: sameText('Example Coast'), sortOrder: 0 },
     ]);
     const areas = await db.orm.public.Area.all();
-    expect(areas.map((area) => [area.regionCode, area.code, area.name.en])).toEqual([
-      ['okinawa', 'chatan', 'Chatan'],
+    expect(areas.map((area) => [area.regionCode, area.code, textOf(area.name).en])).toEqual([
+      ['example-coast', 'north-bay', 'North Bay'],
     ]);
     const property = await db.orm.public.Property.where({ id: first.property.id }).first();
     expect(property).toMatchObject({ checkInTime: '15:00', checkOutTime: '11:00' });
@@ -112,16 +119,16 @@ describeDb('site seeding helpers', (database) => {
       nearby: [
         {
           id: fixtureId('nearby', 1),
-          code: 'araha_beach',
+          code: 'north_beach',
           kind: 'beach',
-          name: sameText('Araha Beach'),
-          latitude: 26.3,
-          longitude: 127.75,
+          name: sameText('North Beach'),
+          latitude: 10.3,
+          longitude: 20.75,
           minutes: 9,
           mode: 'on_foot',
         },
       ],
-      rateDays: [{ ratePlanId: flex.id, date: d('2028-02-29'), nightlyRateYen: 45_000 }],
+      rateDays: [{ ratePlanId: flex.id, date: d('2028-02-29'), nightlyRate: 45_000 }],
     });
     const orm = db.orm.public;
     expect(await orm.PropertyAmenity.where({ propertyId: first.property.id }).all()).toHaveLength(
@@ -137,33 +144,38 @@ describeDb('site seeding helpers', (database) => {
     ]);
     expect(await orm.Review.where({ propertyId: first.property.id }).all()).toHaveLength(1);
     expect(await orm.NearbyPlace.where({ propertyId: first.property.id }).first()).toMatchObject({
-      code: 'araha_beach',
+      code: 'north_beach',
       minutes: 9,
       mode: 'on_foot',
       sortOrder: 0,
     });
     expect(await orm.RateDay.where({ ratePlanId: flex.id }).first()).toMatchObject({
       date: '2028-02-29',
-      nightlyRateYen: 45_000,
+      nightlyRate: 45_000,
     });
     await expect(
       insertPropertyContent(db, { propertyId: first.property.id, amenityCodes: ['sauna'] }),
     ).rejects.toThrow(/unknown amenity codes: sauna/);
   });
 
-  it('refuses nearby places outside Japan, without a travel time or with a bad kind', async () => {
+  it('refuses nearby places off the globe, without a travel time or with a bad kind', async () => {
     const { db } = database();
     const place = {
       propertyId: first.property.id,
       code: 'bad',
       kind: 'beach',
       name: sameText('Bad'),
-      latitude: 26.3,
-      longitude: 127.75,
+      latitude: 10.5,
+      longitude: 20.5,
       minutes: 5,
       mode: 'drive' as const,
     };
-    for (const extra of [{ latitude: 10 }, { minutes: 0 }, { kind: 'Beach Front' }]) {
+    for (const extra of [
+      { latitude: 90.5 },
+      { longitude: -180.5 },
+      { minutes: 0 },
+      { kind: 'Beach Front' },
+    ]) {
       await expect(db.orm.public.NearbyPlace.create({ ...place, ...extra })).rejects.toThrow();
     }
   });
@@ -185,7 +197,7 @@ describeDb('site seeding helpers', (database) => {
       rooms: 2,
       adults: 2,
       children: 0,
-      quotedTotalYen: 1_000,
+      quotedTotal: 1_000,
       status: 'active',
       expiresAt: later,
     });

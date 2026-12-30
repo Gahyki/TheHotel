@@ -1,6 +1,6 @@
 // One guest journey through the public entry points against Postgres: search, availability, quote,
 // hold, payment (success, decline, timeout then retry, action required), confirmation, the outbox,
-// cancellation by the stored policy in Asia/Tokyo, and erasure.
+// cancellation by the stored policy in the property's zone, and erasure.
 import pg from 'pg';
 import { beforeAll, expect, it } from 'vitest';
 import { listBookingsForAdmin } from '../admin/index.ts';
@@ -16,7 +16,7 @@ import {
   retryPayment,
 } from '../booking/index.ts';
 import { freeCancellationDeadline } from '../cancellation/index.ts';
-import { renderPolicyText } from '../i18n/index.ts';
+import { i18nFor, renderPolicyText } from '../i18n/index.ts';
 import {
   clientKeyFor,
   createHotelDeps,
@@ -48,23 +48,24 @@ import {
   findInventoryDrift,
   insertInventory,
   insertPropertyFixture,
+  TEST_SETTINGS,
   type TestClock,
 } from '../testing/index.ts';
 import { describeDb } from '../testing/vitest.ts';
 
 const d = (value: string) => value as IsoDate;
-/** Across 29 February 2028; check-in 2028-02-28 15:00 JST. */
+/** Across 29 February 2028; check-in 2028-02-28 15:00 at the property (UTC+9). */
 const stay: Stay = { checkIn: d('2028-02-28'), checkOut: d('2028-03-01') };
 const occupancy = { adults: 2, children: 0, rooms: 1 };
-/** Top tier, flexible: 2 nights x 30,000 + cleaning 3,000, plus 10% consumption tax. */
+/** Top tier, flexible: 2 nights x 30,000 + cleaning 3,000, plus 10% tax, in cents. */
 const TOTAL = 69_300;
 const SECRET = 'journey-client-key-secret-0123456789';
 
 const CLEANING: LocalizedText = {
   en: 'Cleaning fee',
   ja: '清掃料',
-  zhCN: '清洁费',
-  zhTW: '清潔費',
+  'zh-CN': '清洁费',
+  'zh-TW': '清潔費',
   ko: '청소비',
 };
 
@@ -152,7 +153,7 @@ describeDb('booking journey through the public entry points', (database) => {
     deps = createHotelDeps({
       db,
       clock,
-      settings: { clientIpHeader: 'x-client-ip', clientKeySecret: SECRET },
+      settings: { ...TEST_SETTINGS, clientIpHeader: 'x-client-ip', clientKeySecret: SECRET },
     });
     port = createFakePaymentPort({ clock, timeoutsApplied: true });
     paying = { ...deps, payments: port };
@@ -182,7 +183,7 @@ describeDb('booking journey through the public entry points', (database) => {
       occupancy,
       clientKey: clientKeyFor(headers, deps.settings),
     });
-  const place = (holdId: string, guest: GuestInput, method: 'card' | 'kakao_pay' = 'card') =>
+  const place = (holdId: string, guest: GuestInput, method: 'card' | 'redirect_wallet' = 'card') =>
     placeBooking(paying, {
       holdId,
       guest,
@@ -191,8 +192,8 @@ describeDb('booking journey through the public entry points', (database) => {
       clientIp: '203.0.113.7',
     });
 
-  it('finds the property, its live availability and the tax-inclusive price in yen', async () => {
-    const result = await searchProperties(deps, { region: 'okinawa', stay, occupancy });
+  it("finds the property, its live availability and the price with tax in the property's currency", async () => {
+    const result = await searchProperties(deps, { region: fixture.region.code, stay, occupancy });
     const hit = result.hits.find((entry) => entry.slug === 'journey-stay');
     const offer = hit?.offers[0];
     expect(offer).toMatchObject({
@@ -203,22 +204,20 @@ describeDb('booking journey through the public entry points', (database) => {
     });
     const plan = offer?.ratePlans.find((entry) => entry.ratePlanId === flex?.id);
     expect(plan?.quote).toMatchObject({
-      currency: 'JPY',
+      currency: 'USD',
       nights: 2,
-      roomSubtotalYen: 60_000,
-      feesYen: 3_000,
-      taxYen: 6_300,
-      totalYen: TOTAL,
+      roomSubtotal: 60_000,
+      feeTotal: 3_000,
+      taxAmount: 6_300,
+      total: TOTAL,
     });
-    expect(plan?.quote.lines.map((line) => [line.kind, line.date, line.amountYen])).toEqual([
+    expect(plan?.quote.lines.map((line) => [line.kind, line.date, line.amount])).toEqual([
       ['room_night', '2028-02-28', 30_000],
       ['room_night', '2028-02-29', 30_000],
       ['fee', null, 3_000],
-      ['consumption_tax', null, 6_300],
+      ['tax', null, 6_300],
     ]);
-    expect(hit?.fromTotalYen).toBe(
-      Math.min(...(offer?.ratePlans ?? []).map((p) => p.quote.totalYen)),
-    );
+    expect(hit?.fromTotal).toBe(Math.min(...(offer?.ratePlans ?? []).map((p) => p.quote.total)));
     expect(await free()).toBe(3);
     expect(await quoteRatePlan(db, { ratePlanId: flex?.id ?? '', stay, occupancy })).toEqual(
       plan?.quote,
@@ -230,7 +229,7 @@ describeDb('booking journey through the public entry points', (database) => {
     expect(view).toMatchObject({
       status: 'active',
       stay,
-      quote: { totalYen: TOTAL },
+      quote: { total: TOTAL },
       roomType: { tier: { rank: 0, code: 'suite' } },
       ratePlan: { code: 'flex', refundable: true },
     });
@@ -255,12 +254,14 @@ describeDb('booking journey through the public entry points', (database) => {
     expect(booking).toMatchObject({
       status: 'confirmed',
       guest: { email: 'wang.xiaoming@example.com', phoneE164: '+8613800138000' },
-      payment: { paidYen: TOTAL, refundedYen: 0, declines: 1 },
+      payment: { paidAmount: TOTAL, refundedAmount: 0, declines: 1 },
       policy: { locale: 'zh-CN' },
     });
     expect(port.applied('authorize')).toEqual([paymentIdempotencyKey(bookingId, 'authorize', 2)]);
     expect(port.applied('capture')).toHaveLength(1);
-    expect(booking.policy.text).toBe(renderPolicyText(booking.policy.snapshot, 'zh-CN'));
+    expect(booking.policy.text).toBe(
+      renderPolicyText(booking.policy.snapshot, 'zh-CN', i18nFor(deps.settings)),
+    );
     expect(booking.policy.text).toContain('免费取消');
     bookings.wang = booking;
   });
@@ -268,7 +269,7 @@ describeDb('booking journey through the public entry points', (database) => {
   it('confirms a wallet payment that needs the guest at the provider', async () => {
     port.queue('authorize', 'action_required');
     const view = await hold();
-    const waiting = await place(view.id, kim, 'kakao_pay');
+    const waiting = await place(view.id, kim, 'redirect_wallet');
     if (waiting.outcome !== 'action_required') throw new Error(waiting.outcome);
     expect(waiting.action).toMatchObject({ type: 'redirect' });
     expect(waiting.booking.status).toBe('pending');
@@ -277,17 +278,17 @@ describeDb('booking journey through the public entry points', (database) => {
     const booking = confirmed(
       await retryPayment(paying, {
         bookingId: waiting.booking.id,
-        providerReturn: { pg_token: 'pg_journey' },
+        providerReturn: { return_token: 'pg_journey' },
       }),
     );
-    expect(booking.payment).toMatchObject({ method: 'kakao_pay', paidYen: TOTAL });
+    expect(booking.payment).toMatchObject({ method: 'redirect_wallet', paidAmount: TOTAL });
     const retrieve = port.calls.find(
       (call) => call.operation === 'retrieve' && call.idempotencyKey === key,
     );
     expect(retrieve && 'request' in retrieve ? retrieve.request : null).toMatchObject({
-      providerReturn: { pg_token: 'pg_journey' },
-      method: 'kakao_pay',
-      amountYen: TOTAL,
+      providerReturn: { return_token: 'pg_journey' },
+      method: 'redirect_wallet',
+      amount: TOTAL,
     });
     bookings.kim = booking;
   });
@@ -321,39 +322,39 @@ describeDb('booking journey through the public entry points', (database) => {
     expect(await deliverPendingMessages(mail)).toEqual({ sent: 0, retried: 0, failed: 0 });
   });
 
-  it('cancels by the stored policy in Asia/Tokyo and refunds what the window allows', async () => {
+  it("cancels by the stored policy in the property's zone and refunds what the window allows", async () => {
     const admin = await createTestAdmin();
-    // 48 hours before 2028-02-28 15:00 JST, written as a guest in UTC-8 would see it: free.
+    // 48 hours before 2028-02-28 15:00 at UTC+9, written as a guest in UTC-8 would see it: free.
     expect(freeCancellationDeadline(booked('wang').policy.snapshot)).toEqual(
       new Date('2028-02-26T15:00:00+09:00'),
     );
     clock.set('2028-02-25T22:00:00-08:00');
     expect(await previewCancellation(deps, booked('wang').id)).toMatchObject({
       hoursBeforeCheckIn: 48,
-      feeYen: 0,
-      refundYen: TOTAL,
+      fee: 0,
+      refund: TOTAL,
     });
     const first = await cancelBooking(paying, { bookingId: booked('wang').id, admin });
-    expect(first.evaluation).toMatchObject({ feeYen: 0, refundYen: TOTAL, freeCancellation: true });
+    expect(first.evaluation).toMatchObject({ fee: 0, refund: TOTAL, freeCancellation: true });
     expect(first.refund).toMatchObject({ outcome: 'success', status: 'refunded' });
     expect(first.booking).toMatchObject({
       status: 'cancelled',
-      payment: { refundedYen: TOTAL },
-      cancellation: { by: 'admin', code: 'staff_cancelled', feeYen: 0 },
+      payment: { refundedAmount: TOTAL },
+      cancellation: { by: 'admin', code: 'staff_cancelled', fee: 0 },
     });
 
     // One minute past the free window: 50%, rounded down.
     clock.set('2028-02-26T15:01:00+09:00');
     const second = await cancelBooking(paying, { bookingId: booked('kim').id, admin });
-    expect(second.evaluation).toMatchObject({ chargeBasisPoints: 5_000, feeYen: 34_650 });
-    expect(second.booking.payment).toMatchObject({ paidYen: TOTAL, refundedYen: 34_650 });
+    expect(second.evaluation).toMatchObject({ chargeBasisPoints: 5_000, fee: 34_650 });
+    expect(second.booking.payment).toMatchObject({ paidAmount: TOTAL, refundedAmount: 34_650 });
 
     // Inside the last 24 hours: nothing is owed back, so no refund call.
     clock.set('2028-02-27T15:00:01+09:00');
     const third = await cancelBooking(paying, { bookingId: booked('yamada').id, admin });
-    expect(third.evaluation).toMatchObject({ chargeBasisPoints: 10_000, refundYen: 0 });
+    expect(third.evaluation).toMatchObject({ chargeBasisPoints: 10_000, refund: 0 });
     expect(third.refund).toBeNull();
-    expect(third.booking.payment.refundedYen).toBe(0);
+    expect(third.booking.payment.refundedAmount).toBe(0);
 
     expect(port.applied('refund')).toHaveLength(2);
     expect(await free()).toBe(3);

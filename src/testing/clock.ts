@@ -1,6 +1,9 @@
 import type { Clock } from '../core/clock.ts';
 
-/** 2028-02-25 10:00 in Asia/Tokyo: stays from here can cross 29 February 2028. */
+/**
+ * 2028-02-25 10:00 in the fixtures' zone (UTC+9, FIXTURE_TIME_ZONE): stays from here can cross 29
+ * February 2028.
+ */
 export const FIXED_NOW = '2028-02-25T01:00:00.000Z';
 
 export interface TestClock extends Clock {

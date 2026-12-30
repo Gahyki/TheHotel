@@ -26,10 +26,11 @@ export interface BookingFixtureInput {
     phoneCountry: string;
     locale: Locale;
   };
-  /** totalYen must equal roomSubtotalYen + feesYen + taxYen. */
+  /** From quoteRatePlan (or a quote of the same shape); its currency is the booking's. */
   quote: PriceQuote;
   policy: { snapshot: PolicySnapshot; text: string };
   reference: string;
+  /** 'card' by default; any id (the fixture does not check settings.paymentMethods). */
   paymentMethod?: PaymentMethod;
   confirmedAt: Date;
 }
@@ -83,7 +84,7 @@ export async function insertBookingFixture(
       rooms: occupancy.rooms,
       adults: occupancy.adults,
       children: occupancy.children,
-      quotedTotalYen: quote.totalYen,
+      quotedTotal: quote.total,
       status: 'converted',
       expiresAt: confirmedAt,
     });
@@ -110,16 +111,18 @@ export async function insertBookingFixture(
       guestFamilyNameLatin: guest.familyNameLatin,
       guestEmail: guest.email,
       guestPhoneE164: guest.phoneE164,
-      roomSubtotalYen: quote.roomSubtotalYen,
-      feesYen: quote.feesYen,
-      taxYen: quote.taxYen,
-      totalYen: quote.totalYen,
+      currency: quote.currency,
+      roomSubtotal: quote.roomSubtotal,
+      feeTotal: quote.feeTotal,
+      taxAmount: quote.taxAmount,
+      total: quote.total,
+      taxIncluded: quote.taxIncluded,
       priceBreakdown: toJsonColumn(quote),
       policyText: input.policy.text,
       policyLocale: guest.locale,
       policySnapshot: toJsonColumn(input.policy.snapshot),
       paymentMethod: method,
-      paidYen: quote.totalYen,
+      paidAmount: quote.total,
       confirmedAt,
     });
     for (const date of nights) {
@@ -146,7 +149,8 @@ export async function insertBookingFixture(
         attemptNo: 1,
         method,
         status: 'succeeded',
-        amountYen: quote.totalYen,
+        amount: quote.total,
+        currency: quote.currency,
         idempotencyKey: paymentIdempotencyKey(bookingId, operation, 1),
         providerReference: `fixture_${input.n}`,
         requestedAt: confirmedAt,

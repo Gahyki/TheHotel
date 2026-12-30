@@ -2,7 +2,7 @@
 import { beforeAll, expect, it, vi } from 'vitest';
 import type { BookingApi, BookingApiEvent } from '../http/index.ts';
 import { createBookingApi, createHealthHandler } from '../http/index.ts';
-import { errorMessage } from '../i18n/index.ts';
+import { i18nFor } from '../i18n/index.ts';
 import { createHotelDeps, type HotelDeps } from '../index.ts';
 import {
   createFakePaymentPort,
@@ -11,6 +11,7 @@ import {
   type FakePaymentPort,
   findInventoryDrift,
   seedDemoData,
+  TEST_SETTINGS,
 } from '../testing/index.ts';
 import { describeDb } from '../testing/vitest.ts';
 
@@ -34,7 +35,7 @@ describeDb('HTTP handlers over the demo seed', (database) => {
     deps = createHotelDeps({
       db,
       clock,
-      settings: { clientIpHeader: 'x-client-ip', clientKeySecret: SECRET },
+      settings: { ...TEST_SETTINGS, clientIpHeader: 'x-client-ip', clientKeySecret: SECRET },
     });
     port = createFakePaymentPort({ clock });
     api = createBookingApi({
@@ -100,9 +101,9 @@ describeDb('HTTP handlers over the demo seed', (database) => {
     expect(search.status).toBe(200);
     const hit = search.json.data.hits[0];
     const offer = hit.offers[0];
-    expect(offer.tier).toMatchObject({ code: 'double_king', kind: 'suite', rank: 0 });
-    const familySuite = seed.properties[0]?.tiers.find((tier) => tier.code === 'family_suite');
-    const atLeast = await call('GET', `/search?${query}&minTier=${familySuite?.id}`);
+    expect(offer.tier).toMatchObject({ code: 'harbor_suite', kind: 'suite', rank: 0 });
+    const bayRoom = seed.properties[0]?.tiers.find((tier) => tier.code === 'bay_room');
+    const atLeast = await call('GET', `/search?${query}&minTier=${bayRoom?.id}`);
     expect(
       atLeast.json.data.hits.map(
         (entry: { slug: string; offers: Array<{ tier: { code: string } }> }) => [
@@ -111,8 +112,9 @@ describeDb('HTTP handlers over the demo seed', (database) => {
         ],
       ),
     ).toEqual([
-      ['chatan-shore-residences', ['double_king', 'family_suite']],
-      ['miyako-reef-house', ['reef_villa', 'ocean_suite']],
+      ['example-bay-suites', ['harbor_suite', 'bay_room']],
+      ['example-isle-villas', ['lagoon_villa']],
+      ['example-fells-lodge', ['loft_studio']],
     ]);
     expect((await call('GET', `/search?${query}&minTier=suite`)).json.error).toMatchObject({
       code: 'VALIDATION_FAILED',
@@ -138,7 +140,7 @@ describeDb('HTTP handlers over the demo seed', (database) => {
       rooms: 1,
     });
     expect(hold.status).toBe(201);
-    expect(hold.json.data.quote.totalYen).toBe(plan.quote.totalYen);
+    expect(hold.json.data.quote.total).toBe(plan.quote.total);
     expect((await call('GET', `/holds/${hold.json.data.id}`)).json.data.status).toBe('active');
 
     const body = {
@@ -272,7 +274,7 @@ describeDb('HTTP handlers over the demo seed', (database) => {
         email: 'minjun.kim@example.com',
         phone: '+82 10-1234-5678',
       },
-      payment: { method: 'kakao_pay' },
+      payment: { method: 'redirect_wallet' },
       acceptTerms: true,
     });
     expect(placed.json.data.outcome).toBe('action_required');
@@ -282,7 +284,7 @@ describeDb('HTTP handlers over the demo seed', (database) => {
 
     // The wallet app opens the return URL in the phone's own browser, which has no cookie.
     const phone = { 'x-browser': 'guest-phone' };
-    const providerReturn = { pg_token: 'pg_e2e' };
+    const providerReturn = { return_token: 'pg_e2e' };
     const returned = await call(
       'POST',
       `/bookings/${bookingId}/payment`,
@@ -355,7 +357,7 @@ describeDb('HTTP handlers over the demo seed', (database) => {
     expect(leapless.status).toBe(400);
     expect(leapless.json.error).toMatchObject({
       code: 'DATE_INVALID',
-      message: errorMessage('DATE_INVALID', 'ja'),
+      message: i18nFor(deps.settings).errorMessage('DATE_INVALID', 'ja'),
     });
     const backwards = await call(
       'GET',
@@ -365,7 +367,7 @@ describeDb('HTTP handlers over the demo seed', (database) => {
     );
     expect(backwards.json.error).toMatchObject({
       code: 'STAY_CHECKOUT_NOT_AFTER_CHECKIN',
-      message: errorMessage('STAY_CHECKOUT_NOT_AFTER_CHECKIN', 'ko'),
+      message: i18nFor(deps.settings).errorMessage('STAY_CHECKOUT_NOT_AFTER_CHECKIN', 'ko'),
     });
     const plain = await api.handle(
       new Request(`${BASE}/holds`, {

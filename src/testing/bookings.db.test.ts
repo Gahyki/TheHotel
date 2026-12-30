@@ -1,18 +1,24 @@
 import { expect, it } from 'vitest';
 import type { IsoDate, PolicySnapshot } from '../core/types.ts';
-import { hotelLocalToInstant } from '../dates/calendar.ts';
+import { localToInstant } from '../dates/calendar.ts';
 import { getAvailability } from '../inventory/availability.ts';
 import type { PriceQuote } from '../pricing/types.ts';
 import { findInventoryDrift, insertBookingFixture } from './bookings.ts';
 import { createTestClock } from './clock.ts';
-import { buildPropertyFixture, insertInventory, insertPropertyFixture } from './fixtures.ts';
+import {
+  buildPropertyFixture,
+  FIXTURE_CURRENCY,
+  FIXTURE_TIME_ZONE,
+  insertInventory,
+  insertPropertyFixture,
+} from './fixtures.ts';
 import { describeDb } from './vitest.ts';
 
 const d = (value: string) => value as IsoDate;
 
 const sampleQuote: PriceQuote = {
-  version: 1,
-  currency: 'JPY',
+  version: 2,
+  currency: FIXTURE_CURRENCY,
   nights: 2,
   rooms: 1,
   lines: [
@@ -22,8 +28,8 @@ const sampleQuote: PriceQuote = {
       name: null,
       date: d('2028-02-28'),
       quantity: 1,
-      unitYen: 30_000,
-      amountYen: 30_000,
+      unitAmount: 30_000,
+      amount: 30_000,
       taxable: true,
     },
     {
@@ -32,27 +38,29 @@ const sampleQuote: PriceQuote = {
       name: null,
       date: d('2028-02-29'),
       quantity: 1,
-      unitYen: 30_000,
-      amountYen: 30_000,
+      unitAmount: 30_000,
+      amount: 30_000,
       taxable: true,
     },
     {
-      kind: 'consumption_tax',
-      code: 'consumption_tax',
-      name: null,
+      kind: 'tax',
+      code: 'tax',
+      name: { en: 'Tax' },
       date: null,
       quantity: 1,
-      unitYen: 6_000,
-      amountYen: 6_000,
+      unitAmount: 6_000,
+      amount: 6_000,
       taxable: false,
     },
   ],
-  roomSubtotalYen: 60_000,
-  feesYen: 0,
-  taxableYen: 60_000,
-  taxYen: 6_000,
-  totalYen: 66_000,
+  roomSubtotal: 60_000,
+  feeTotal: 0,
+  taxableAmount: 60_000,
+  taxAmount: 6_000,
+  total: 66_000,
+  taxName: { en: 'Tax' },
   taxBasisPoints: 1000,
+  taxIncluded: false,
   taxRounding: 'floor',
 };
 
@@ -66,10 +74,10 @@ describeDb('insertBookingFixture', (database) => {
     refundable: true,
     policyCode: fixture.policy.code,
     rules: fixture.policy.rules,
-    timezone: 'Asia/Tokyo',
+    timezone: FIXTURE_TIME_ZONE,
     checkIn: stay.checkIn,
     checkInTime: '15:00',
-    checkInAt: hotelLocalToInstant(stay.checkIn, '15:00').toISOString(),
+    checkInAt: localToInstant(stay.checkIn, '15:00', FIXTURE_TIME_ZONE).toISOString(),
   };
 
   it('books the last room across 29 February and keeps it sold whatever the clock says', async () => {

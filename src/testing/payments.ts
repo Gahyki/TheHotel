@@ -10,6 +10,13 @@ import type {
   RetrieveRequest,
 } from '../payments/port.ts';
 
+/** What a call moves: an amount in minor units of currency, by a method. */
+interface Charge {
+  amount: number;
+  currency: string;
+  method: PaymentMethod;
+}
+
 export type FakeOutcome =
   'success' | 'declined' | 'timeout' | 'error' | 'retryable_error' | 'action_required';
 
@@ -45,11 +52,11 @@ export function createFakePaymentPort(
   const clock = options.clock ?? systemClock;
   const queues = new Map<PaymentOperation, FakeOutcome[]>();
   const ledger = new Map<string, PaymentResult>();
-  const amounts = new Map<string, { amountYen: number; method: PaymentMethod }>();
+  const amounts = new Map<string, Charge>();
   const calls: FakePaymentPort['calls'] = [];
   const inFlight = new Set<string>();
   const gates = new Map<PaymentOperation, Promise<void>>();
-  const methodByReference = new Map<string, PaymentMethod>();
+  const chargeByReference = new Map<string, Omit<Charge, 'amount'>>();
   let sequence = 0;
 
   const successStatus = {
@@ -61,8 +68,7 @@ export function createFakePaymentPort(
 
   function succeeded(
     operation: PaymentOperation,
-    amountYen: number,
-    method: PaymentMethod,
+    { amount, currency, method }: Charge,
     providerReference = `fake_${++sequence}`,
   ): PaymentSucceeded {
     return {
@@ -70,8 +76,8 @@ export function createFakePaymentPort(
       operation,
       status: successStatus[operation],
       providerReference,
-      amountYen,
-      currency: 'JPY',
+      amount,
+      currency,
       method,
       processedAt: clock.now(),
       providerResponse: { fake: true },
@@ -89,18 +95,13 @@ export function createFakePaymentPort(
     };
   }
 
-  function settle(
-    operation: PaymentOperation,
-    key: string,
-    amountYen: number,
-    method: PaymentMethod,
-  ): PaymentResult {
+  function settle(operation: PaymentOperation, key: string, charge: Charge): PaymentResult {
     const known = ledger.get(key);
     if (known) return known;
     const outcome = queues.get(operation)?.shift() ?? 'success';
     switch (outcome) {
       case 'success': {
-        const result = succeeded(operation, amountYen, method);
+        const result = succeeded(operation, charge);
         ledger.set(key, result);
         return result;
       }
@@ -120,11 +121,11 @@ export function createFakePaymentPort(
           providerResponse: { fake: true },
         };
         ledger.set(key, result);
-        amounts.set(key, { amountYen, method });
+        amounts.set(key, charge);
         return result;
       }
       case 'timeout':
-        if (options.timeoutsApplied) ledger.set(key, succeeded(operation, amountYen, method));
+        if (options.timeoutsApplied) ledger.set(key, succeeded(operation, charge));
         return { outcome: 'timeout', operation, elapsedMs: 30_000 };
       case 'error':
       case 'retryable_error': {
@@ -146,8 +147,7 @@ export function createFakePaymentPort(
   async function call(
     operation: PaymentOperation,
     key: string,
-    amountYen: number,
-    method: PaymentMethod,
+    charge: Charge,
   ): Promise<PaymentResult> {
     calls.push({ operation, idempotencyKey: key });
     if (inFlight.has(key)) {
@@ -163,9 +163,12 @@ export function createFakePaymentPort(
     inFlight.add(key);
     try {
       await gates.get(operation);
-      const result = settle(operation, key, amountYen, method);
+      const result = settle(operation, key, charge);
       if (result.outcome === 'success' || result.outcome === 'action_required') {
-        methodByReference.set(result.providerReference, method);
+        chargeByReference.set(result.providerReference, {
+          currency: charge.currency,
+          method: charge.method,
+        });
       }
       return result;
     } finally {
@@ -173,7 +176,14 @@ export function createFakePaymentPort(
     }
   }
 
-  const methodOf = (reference: string) => methodByReference.get(reference) ?? 'card';
+  const paidWith = (reference: string, amount: number, currency?: string): Charge => {
+    const known = chargeByReference.get(reference);
+    return {
+      amount,
+      currency: currency ?? known?.currency ?? 'USD',
+      method: known?.method ?? 'card',
+    };
+  };
 
   return {
     calls,
@@ -194,7 +204,7 @@ export function createFakePaymentPort(
       ledger.set(
         key,
         outcome === 'success'
-          ? succeeded('authorize', amount.amountYen, amount.method, open.providerReference)
+          ? succeeded('authorize', amount, open.providerReference)
           : { ...declined('authorize'), declineCode: 'wallet_cancelled' },
       );
     },
@@ -211,23 +221,20 @@ export function createFakePaymentPort(
         release();
       };
     },
-    authorize: (request) =>
-      call('authorize', request.idempotencyKey, request.amountYen, request.method),
+    authorize: (request) => call('authorize', request.idempotencyKey, request),
     capture: (request) =>
       call(
         'capture',
         request.idempotencyKey,
-        request.amountYen,
-        methodOf(request.providerReference),
+        paidWith(request.providerReference, request.amount, request.currency),
       ),
     cancelAuthorization: (request) =>
-      call('cancel_authorization', request.idempotencyKey, 0, methodOf(request.providerReference)),
+      call('cancel_authorization', request.idempotencyKey, paidWith(request.providerReference, 0)),
     refund: (request) =>
       call(
         'refund',
         request.idempotencyKey,
-        request.amountYen,
-        methodOf(request.providerReference),
+        paidWith(request.providerReference, request.amount, request.currency),
       ),
     async retrieve(request) {
       calls.push({ operation: 'retrieve', idempotencyKey: request.idempotencyKey, request });

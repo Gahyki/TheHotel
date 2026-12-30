@@ -54,7 +54,7 @@ export interface NearbyPlaceFixture {
 export interface RateDayFixture {
   ratePlanId: string;
   date: IsoDate;
-  nightlyRateYen: number;
+  nightlyRate: number;
 }
 
 export interface PropertyContentFixture {

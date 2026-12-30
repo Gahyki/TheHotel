@@ -4,9 +4,9 @@ import { createFakePaymentPort } from './payments.ts';
 
 const request = (key: string): AuthorizeRequest => ({
   idempotencyKey: key,
-  amountYen: 33_000,
-  currency: 'JPY',
-  method: 'alipay',
+  amount: 33_000,
+  currency: 'USD',
+  method: 'qr_wallet',
   paymentToken: null,
   bookingReference: 'TESTREF001',
   description: 'test',
@@ -18,8 +18,9 @@ const lookup = (key: string, providerReturn: ProviderReturn | null = null): Retr
   idempotencyKey: key,
   operation: 'authorize',
   providerReference: null,
-  method: 'alipay',
-  amountYen: 33_000,
+  method: 'qr_wallet',
+  amount: 33_000,
+  currency: 'USD',
   providerReturn,
 });
 
@@ -71,12 +72,12 @@ describe('fake payment port: wallets and requests in flight', () => {
 
   it('records what each retrieve was given, including the provider return', async () => {
     const port = createFakePaymentPort();
-    await port.retrieve(lookup('k1', { pg_token: 'token-1' }));
+    await port.retrieve(lookup('k1', { return_token: 'token-1' }));
     expect(port.calls).toEqual([
       {
         operation: 'retrieve',
         idempotencyKey: 'k1',
-        request: lookup('k1', { pg_token: 'token-1' }),
+        request: lookup('k1', { return_token: 'token-1' }),
       },
     ]);
   });
