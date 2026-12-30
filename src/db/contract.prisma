@@ -469,6 +469,8 @@ model Booking {
   guestEmail          String?
   guestPhoneE164      String?
   specialRequests     String?
+  // The marketing consent the guest gave with this booking; the profile takes it at confirmation.
+  marketingEmailConsent Boolean          @default(false)
   roomSubtotalYen     Yen
   feesYen             Yen
   taxYen              Yen
@@ -511,7 +513,7 @@ model Booking {
   @@check(expression: sql`"status" <> 'checked_in' OR "checkedInAt" IS NOT NULL`, name: "booking_checked_in")
   @@check(expression: sql`"status" <> 'checked_out' OR ("checkedInAt" IS NOT NULL AND "checkedOutAt" IS NOT NULL)`, name: "booking_checked_out")
   @@check(expression: sql`"status" <> 'no_show' OR "noShowAt" IS NOT NULL`, name: "booking_no_show")
-  @@check(expression: sql`"anonymizedAt" IS NULL OR ("guestGivenName" IS NULL AND "guestFamilyName" IS NULL AND "guestGivenNameLatin" IS NULL AND "guestFamilyNameLatin" IS NULL AND "guestEmail" IS NULL AND "guestPhoneE164" IS NULL AND "specialRequests" IS NULL)`, name: "booking_anonymized")
+  @@check(expression: sql`"anonymizedAt" IS NULL OR ("guestGivenName" IS NULL AND "guestFamilyName" IS NULL AND "guestGivenNameLatin" IS NULL AND "guestFamilyNameLatin" IS NULL AND "guestEmail" IS NULL AND "guestPhoneE164" IS NULL AND "specialRequests" IS NULL AND NOT "marketingEmailConsent")`, name: "booking_anonymized")
 }
 
 // requestedAt is when the request was last sent (a resend with the same key moves it). An attempt is

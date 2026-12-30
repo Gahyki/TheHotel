@@ -40,7 +40,6 @@ export const errors: Record<ErrorCode, string> = {
     '您的網路連線已保留多間房間。請先完成或取消其中一筆訂房，或等待幾分鐘讓保留自動逾時。',
   UNSUPPORTED_MEDIA_TYPE: '無法讀取此請求的格式，請重新整理頁面後再試一次。',
   ADMIN_ACCESS_DENIED: '您沒有存取此頁面的權限。',
-  NOT_IMPLEMENTED: '此功能尚未開放。',
   INTERNAL: '系統發生問題，請稍後再試。',
 };
 

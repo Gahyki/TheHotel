@@ -1,11 +1,9 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import type { CancellationEvaluation } from '../cancellation/types.ts';
 import type { HotelDeps } from '../core/deps.ts';
 import { HotelError } from '../core/errors.ts';
 import { resolveSettings } from '../core/settings.ts';
-import type { CancellationRule, IsoDate, Occupancy, PolicySnapshot, Stay } from '../core/types.ts';
-import type { HotelDb, HotelQueryable } from '../db/client.ts';
-import type { PriceLine, PriceQuote } from '../pricing/types.ts';
+import type { IsoDate } from '../core/types.ts';
+import type { HotelDb } from '../db/client.ts';
 import { findInventoryDrift } from '../testing/bookings.ts';
 import { createTestClock, type TestClock } from '../testing/clock.ts';
 import {
@@ -18,118 +16,6 @@ import { describeDb } from '../testing/vitest.ts';
 import { getAvailability } from './availability.ts';
 import { createHold, getHold, releaseHold, sweepExpiredHolds } from './holds.ts';
 import { lockInventoryDays, releaseExpiredOnDays } from './locking.ts';
-
-// Stand-ins for section S1 (pricing, cancellation) until it merges, following its documented rules.
-vi.mock('../pricing/load.ts', async () => {
-  const { HotelError } = await import('../core/errors.ts');
-  const { eachNight } = await import('../dates/calendar.ts');
-  return {
-    loadQuoteInput: () => {
-      throw new Error('not used');
-    },
-    async quoteRatePlan(
-      db: HotelQueryable,
-      request: { ratePlanId: string; stay: Stay; occupancy: Occupancy },
-    ): Promise<PriceQuote> {
-      const plan = await db.orm.public.RatePlan.where({ id: request.ratePlanId })
-        .include('roomType', (r) => r.include('property'))
-        .first();
-      const property = plan?.roomType?.property;
-      if (!plan || !property) throw new HotelError('RATE_PLAN_NOT_FOUND');
-      const fees = await db.orm.public.PropertyFee.where({ propertyId: property.id }).all();
-      const { rooms, adults, children } = request.occupancy;
-      const nights = eachNight(request.stay);
-      const lines: PriceLine[] = nights.map((date) => ({
-        kind: 'room_night',
-        code: 'room',
-        name: null,
-        date,
-        quantity: rooms,
-        unitYen: plan.nightlyRateYen,
-        amountYen: plan.nightlyRateYen * rooms,
-        taxable: true,
-      }));
-      for (const fee of fees) {
-        const per = { per_stay: 1, per_night: nights.length * rooms };
-        const quantity =
-          fee.kind === 'per_guest_night' ? nights.length * (adults + children) : per[fee.kind];
-        lines.push({
-          kind: 'fee',
-          code: fee.code,
-          name: fee.name,
-          date: null,
-          quantity,
-          unitYen: fee.amountYen,
-          amountYen: fee.amountYen * quantity,
-          taxable: fee.taxable,
-        });
-      }
-      const sum = (kind: string) =>
-        lines.filter((l) => l.kind === kind).reduce((s, l) => s + l.amountYen, 0);
-      const taxableYen = lines.filter((l) => l.taxable).reduce((s, l) => s + l.amountYen, 0);
-      const taxYen = Math.floor((taxableYen * property.consumptionTaxBasisPoints) / 10000);
-      return {
-        version: 1,
-        currency: 'JPY',
-        nights: nights.length,
-        rooms,
-        lines,
-        roomSubtotalYen: sum('room_night'),
-        feesYen: sum('fee'),
-        taxableYen,
-        taxYen,
-        totalYen: sum('room_night') + sum('fee') + taxYen,
-        taxBasisPoints: property.consumptionTaxBasisPoints,
-        taxRounding: 'floor',
-      };
-    },
-  };
-});
-
-vi.mock('../cancellation/policy.ts', async () => {
-  const { hotelLocalToInstant, hoursBetween } = await import('../dates/calendar.ts');
-  const sorted = (rules: readonly CancellationRule[]) =>
-    [...rules].sort((a, b) => b.hoursBeforeCheckIn - a.hoursBeforeCheckIn);
-  return {
-    validateCancellationRules: sorted,
-    buildPolicySnapshot: (input: {
-      refundable: boolean;
-      policyCode: string | null;
-      rules: readonly CancellationRule[];
-      checkIn: IsoDate;
-      checkInTime: string;
-    }): PolicySnapshot => ({
-      version: 1,
-      refundable: input.refundable,
-      policyCode: input.policyCode,
-      rules: input.refundable ? sorted(input.rules) : [],
-      timezone: 'Asia/Tokyo',
-      checkIn: input.checkIn,
-      checkInTime: input.checkInTime,
-      checkInAt: hotelLocalToInstant(input.checkIn, input.checkInTime).toISOString(),
-    }),
-    evaluateCancellation: (
-      snapshot: PolicySnapshot,
-      input: { at: Date; totalYen: number; paidYen: number },
-    ): CancellationEvaluation => {
-      const hours = hoursBetween(input.at, new Date(snapshot.checkInAt));
-      const index = snapshot.refundable
-        ? snapshot.rules.findIndex((r) => r.hoursBeforeCheckIn <= hours)
-        : -1;
-      const bp = index === -1 ? 10000 : (snapshot.rules[index]?.chargeBasisPoints ?? 10000);
-      const feeYen = Math.min(Math.floor((input.totalYen * bp) / 10000), input.paidYen);
-      return {
-        hoursBeforeCheckIn: hours,
-        ruleIndex: index === -1 ? null : index,
-        chargeBasisPoints: bp,
-        feeYen,
-        refundYen: input.paidYen - feeYen,
-        freeCancellation: bp === 0,
-      };
-    },
-    freeCancellationDeadline: () => null,
-  };
-});
 
 const d = (value: string) => value as IsoDate;
 const KEY_A = 'a'.repeat(64);

@@ -24,142 +24,10 @@ import { listProperties } from './list.ts';
 import { getPropertyDetail, getRatingSummary, listReviews } from './property.ts';
 import { searchProperties } from './search.ts';
 
-// S1 (pricing, cancellation) is built in parallel: each call goes to the real function and falls
-// back to a stand-in of its contract only while the real one is still a stub.
-const { preferReal } = vi.hoisted(() => {
-  const stub = (error: unknown) =>
-    error instanceof Error && error.message.startsWith('not implemented:');
-  function preferReal<A extends unknown[], R>(
-    real: (...args: A) => R,
-    standIn: (...args: A) => R,
-  ): (...args: A) => R {
-    return (...args) => {
-      try {
-        const result = real(...args);
-        if (!(result instanceof Promise)) return result;
-        return result.catch((error: unknown) => {
-          if (stub(error)) return standIn(...args);
-          throw error;
-        }) as R;
-      } catch (error) {
-        if (stub(error)) return standIn(...args);
-        throw error;
-      }
-    };
-  }
-  return { preferReal };
-});
-
-vi.mock('../pricing/quote.ts', async (importOriginal) => {
-  const real = await importOriginal<typeof import('../pricing/quote.ts')>();
-  return {
-    ...real,
-    consumptionTax: preferReal(real.consumptionTax, (taxable: number, basisPoints: number) =>
-      Math.floor((taxable * basisPoints) / 10_000),
-    ),
-  };
-});
-
-vi.mock('../cancellation/policy.ts', async (importOriginal) => {
-  const real = await importOriginal<typeof import('../cancellation/policy.ts')>();
-  const { hotelLocalToInstant } = await import('../dates/calendar.ts');
-  return {
-    ...real,
-    buildPolicySnapshot: preferReal(real.buildPolicySnapshot, (input) => ({
-      version: 1 as const,
-      refundable: input.refundable,
-      policyCode: input.policyCode,
-      rules: [...input.rules].sort((a, b) => b.hoursBeforeCheckIn - a.hoursBeforeCheckIn),
-      timezone: 'Asia/Tokyo' as const,
-      checkIn: input.checkIn,
-      checkInTime: input.checkInTime,
-      checkInAt: hotelLocalToInstant(input.checkIn, input.checkInTime).toISOString(),
-    })),
-  };
-});
-
+// A spy over the real quote, so one test can make a plan unpriced (the schema always has a rate).
 vi.mock('../pricing/load.ts', async (importOriginal) => {
   const real = await importOriginal<typeof import('../pricing/load.ts')>();
-  const { HotelError } = await import('../core/errors.ts');
-  const { eachNight } = await import('../dates/calendar.ts');
-  const standIn: typeof real.quoteRatePlan = async (db, { ratePlanId, stay, occupancy }) => {
-    const orm = db.orm.public;
-    const plan = await orm.RatePlan.where({ id: ratePlanId }).include('rateDays').first();
-    if (!plan) throw new HotelError('RATE_PLAN_NOT_FOUND');
-    const room = await orm.RoomType.where({ id: plan.roomTypeId }).first();
-    const property = await orm.Property.where({ id: room?.propertyId ?? '' }).first();
-    const fees = await orm.PropertyFee.where({ propertyId: property?.id ?? '' }).all();
-    const nights = eachNight(stay);
-    const guests = occupancy.adults + occupancy.children;
-    const roomLines = nights.map((date) => {
-      const rate =
-        plan.rateDays.find((day) => day.date === date)?.nightlyRateYen ?? plan.nightlyRateYen;
-      return {
-        kind: 'room_night' as const,
-        code: 'room',
-        name: null,
-        date,
-        quantity: occupancy.rooms,
-        unitYen: rate,
-        amountYen: rate * occupancy.rooms,
-        taxable: true,
-      };
-    });
-    const feeLines = fees.map((fee) => {
-      const quantity =
-        fee.kind === 'per_stay'
-          ? 1
-          : fee.kind === 'per_night'
-            ? nights.length * occupancy.rooms
-            : nights.length * guests;
-      return {
-        kind: 'fee' as const,
-        code: fee.code,
-        name: fee.name,
-        date: null,
-        quantity,
-        unitYen: fee.amountYen,
-        amountYen: fee.amountYen * quantity,
-        taxable: fee.taxable,
-      };
-    });
-    const roomSubtotalYen = roomLines.reduce((sum, line) => sum + line.amountYen, 0);
-    const feesYen = feeLines.reduce((sum, line) => sum + line.amountYen, 0);
-    const taxableYen = [...roomLines, ...feeLines]
-      .filter((l) => l.taxable)
-      .reduce((s, l) => s + l.amountYen, 0);
-    const taxBasisPoints = property?.consumptionTaxBasisPoints ?? 1000;
-    const taxYen = Math.floor((taxableYen * taxBasisPoints) / 10_000);
-    return {
-      version: 1,
-      currency: 'JPY',
-      nights: nights.length,
-      rooms: occupancy.rooms,
-      lines: [
-        ...roomLines,
-        ...feeLines,
-        {
-          kind: 'consumption_tax',
-          code: 'consumption_tax',
-          name: null,
-          date: null,
-          quantity: 1,
-          unitYen: taxYen,
-          amountYen: taxYen,
-          taxable: false,
-        },
-      ],
-      roomSubtotalYen,
-      feesYen,
-      taxableYen,
-      taxYen,
-      totalYen: roomSubtotalYen + feesYen + taxYen,
-      taxBasisPoints,
-      taxRounding: 'floor',
-    };
-  };
-  const quote = preferReal(real.quoteRatePlan, standIn);
-  return { ...real, quoteRatePlan: vi.fn(quote), defaultQuote: quote };
+  return { ...real, quoteRatePlan: vi.fn(real.quoteRatePlan) };
 });
 
 const d = (value: string) => value as IsoDate;
@@ -715,9 +583,8 @@ describeDb('searchProperties', (database) => {
     const suiteIds = chatanStay.ratePlans
       .filter((plan) => plan.roomTypeId === roomOf(chatanStay, 'suite').id)
       .map((plan) => plan.id);
-    const { defaultQuote } = (await import('../pricing/load.ts')) as unknown as {
-      defaultQuote: typeof quoteRatePlan;
-    };
+    const { quoteRatePlan: defaultQuote } =
+      await vi.importActual<typeof import('../pricing/load.ts')>('../pricing/load.ts');
     vi.mocked(quoteRatePlan).mockImplementation(async (db, request) => {
       if (request.ratePlanId === flexSuite?.id) throw new HotelError('RATE_NOT_AVAILABLE');
       return defaultQuote(db, request);

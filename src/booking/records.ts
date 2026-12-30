@@ -102,9 +102,8 @@ export async function releaseAndCancel(
 }
 
 /**
- * The guest as the booking stored them, for the profile refresh when the confirmation happens in a
- * later request than the booking. The booking does not record the checkout's marketing choice, so
- * it counts as no consent: a guest who opted out is never kept on the list. Null after erasure.
+ * The guest as the booking stored them, with the marketing choice made at checkout, for the profile
+ * refresh when the confirmation happens in a later request than the booking. Null after erasure.
  */
 export function guestFromBooking(booking: BookingRow): ValidGuest | null {
   const {
@@ -128,7 +127,7 @@ export function guestFromBooking(booking: BookingRow): ValidGuest | null {
     phoneE164,
     phoneCountry: normalizePhone(phoneE164).country,
     locale: booking.locale as Locale,
-    marketingEmailConsent: false,
+    marketingEmailConsent: booking.marketingEmailConsent,
     specialRequests: booking.specialRequests,
   };
 }

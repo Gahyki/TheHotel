@@ -38,4 +38,10 @@ export {
 export { expireHoldNow } from './holds.ts';
 export { type FixtureKind, fixtureId } from './ids.ts';
 export { createFakePaymentPort, type FakeOutcome, type FakePaymentPort } from './payments.ts';
-export { buildDemoSeed, type DemoSeed, type DemoSeedOptions, seedDemoData } from './seed.ts';
+export {
+  buildDemoSeed,
+  type DemoBooking,
+  type DemoSeed,
+  type DemoSeedOptions,
+  seedDemoData,
+} from './seed.ts';

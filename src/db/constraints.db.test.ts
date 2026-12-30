@@ -209,12 +209,15 @@ describeDb('ownership and privacy constraints', (database) => {
     await expect(db.orm.public.GuestProfile.create(erased)).resolves.toBeDefined();
   });
 
-  it('refuses an anonymized booking that keeps guest details or special requests', async () => {
+  it('refuses an anonymized booking that keeps guest details, special requests or consent', async () => {
     const { db, booking } = rows;
     const target = db.orm.public.Booking.where({ id: booking.id });
     await expect(target.updateFirst({ anonymizedAt: now })).rejects.toThrow();
     await expect(
       target.updateFirst({ anonymizedAt: now, guestEmail: null, specialRequests: 'late' }),
+    ).rejects.toThrow();
+    await expect(
+      target.updateFirst({ anonymizedAt: now, guestEmail: null, marketingEmailConsent: true }),
     ).rejects.toThrow();
     await expect(
       target.updateFirst({ anonymizedAt: now, guestEmail: null }),

@@ -4,6 +4,27 @@ TheHotel is a host-neutral TypeScript library for booking hotel rooms in Japan. 
 model, the booking rules and framework-neutral HTTP handlers. A site (the consumer) owns the UI,
 deployment, payment adapters, mail delivery and authentication, and passes them in.
 
+## The three rules, in short
+
+- **Leap years.** A date is an `IsoDate` string checked against the real calendar (`isIsoDate`:
+  29 February only when `isLeapYear`). Stay arithmetic works on day numbers (`addDays`,
+  `eachNight`), never on `Date` objects in some local zone, so a stay across February lists exactly
+  the nights that exist (2028-02-28, 2028-02-29; 2029-02-28, 2029-03-01). Search, quotes, holds and
+  the calendar parse their dates first (`parseStay`, `parseIsoDate`), so 2027-02-29 is refused with
+  `DATE_INVALID` before any query. Code: `src/dates/calendar.ts`.
+- **Cancellation windows in JST.** At booking, the property's check-in time on the check-in date in
+  Asia/Tokyo (from the IANA zone, `hotelLocalToInstant`) becomes one instant, `checkInAt`, stored in
+  the booking's `PolicySnapshot` with the windows and the text the guest saw.
+  `evaluateCancellation` measures the hours from `clock.now()` to that instant, so neither the
+  guest's zone nor the server's enters, and the text names each deadline on the JST calendar. Code:
+  `src/cancellation/policy.ts`, `src/i18n/policy-text.ts`.
+- **Inventory locking.** One `InventoryDay` row per room type and night. Every writer takes locks in
+  one order (the `Hold` row it changes, if any, then the stay's days `FOR NO KEY UPDATE` in date
+  order), releases expired hold rows on those days, and only then adds to `allocated`; a check makes
+  Postgres refuse `allocated > total` whatever the code does. Readers take no locks and count
+  expired holds as free. Code: `src/inventory/locking.ts`, `src/inventory/holds.ts`,
+  `src/booking/conversion.ts`; details under "Inventory and holds".
+
 ## Entry points
 
 | Import                        | Contents                                                                                                    |
@@ -68,7 +89,7 @@ Rules the database itself enforces:
   attempt may be `retryable`. Only an authorize stores `providerReturn` (a JSON object).
 - A guest profile's email is stored normalized (lower case). An erased profile has no email, phone,
   phone country, names in any script or marketing consent; an anonymized booking has no guest
-  fields or special requests; a redacted message has no recipient and an empty payload, and a
+  fields, special requests or marketing consent; a redacted message has no recipient and an empty payload, and a
   pending or sending message always has a recipient.
 
 `Booking.priceBreakdown` is a `PriceQuote` and `policySnapshot` a `PolicySnapshot`; both carry
@@ -184,8 +205,10 @@ so when a live request and the resolver race, one settles and the other sees it 
 **Payment grace.** Each authorize call (a new attempt or a resend) runs, in the transaction that
 marks the attempt `pending` and holds the `Hold` row lock, `expiresAt = max(expiresAt, now +
 paymentGraceSeconds)` on the hold and its unreleased hold rows. If fewer rows than nights are still
-unreleased, the hold already lost rooms and the call is refused with `HOLD_EXPIRED`. Readers, writers
-and the sweep all go by `expiresAt`, so they agree that a payment in flight keeps its rooms.
+unreleased, the hold already lost rooms and the call is refused with `HOLD_EXPIRED`; nothing can then
+pay for the booking, so it is cancelled first (`hold_expired`, and a resent attempt the provider never
+saw ends `failed` with `hold_expired`). Readers, writers and the sweep all go by `expiresAt`, so they
+agree that a payment in flight keeps its rooms.
 
 `placeBooking` (hold -> payment -> confirm):
 
@@ -269,21 +292,32 @@ authentication.
 One profile per normalized email. Because no one has proved they own the email, a booking attempt
 never changes an existing profile: `placeBooking` only creates a missing one
 (`INSERT ... ON CONFLICT (email) DO NOTHING`, safe for two first bookings at once), and the booking
-keeps its own copy of the guest's details. Only the confirm transaction (payment succeeded) copies
-details, locale, terms acceptance and marketing consent onto the profile and records the booking in
-`detailsBookingId`. Stay history is derived from bookings, so until login exists it can include
-bookings someone else made with the same email; a loyalty program must not award points on it
-without a verified owner.
+keeps its own copy of the guest's details. `ensureProfileForBooking` holds the profile row `FOR KEY
+SHARE` until that transaction ends, so an erasure waits for the booking; when an erasure got there
+first, the booking gets a new profile. The booking also stores the marketing choice made at
+checkout. Only the confirm transaction (payment succeeded) copies the booking's details, locale,
+terms acceptance and marketing consent onto the profile and records the booking in
+`detailsBookingId`, also when the payment settles in a later request; it never writes to an erased
+profile. Stay history is derived from the bookings
+that were ever confirmed (`confirmedAt` set), latest check-in first, so until login exists it can
+include bookings someone else made with the same email; a loyalty program must not award points on
+it without a verified owner.
 
-Names are kept as typed in any script, with a detected script and a Latin-script name (required
-when the native name is not Latin, as on a passport). Phones are stored in E.164
-(`libphonenumber-js`), with +81, +82, +86, +886 and every other country code. Marketing consent has
-its timestamp, which moves only when the value changes. `eraseProfile` deletes a profile without
+Names are kept as typed in any script, trimmed, at most 100 characters, with a letter and no control
+or invisible formatting character, with a detected script and a Latin-script name (required for each
+name part that is not Latin, as on a passport). Emails and phone digits typed full-width are folded.
+Phones are stored in E.164 (`libphonenumber-js`), with +81, +82, +86, +886 and every other country
+code; a number with an extension or of no country (+800 ...) is refused. `validateGuestInput`
+reports each issue at `guest.<field>`, as in the body of `POST /bookings`. Marketing consent has its
+timestamp, which moves only when the value changes. `eraseProfile` deletes a profile without
 bookings; otherwise, in one transaction, it clears the profile's personal fields and consent,
-anonymizes its bookings (guest fields and special requests, keeping amounts and dates), redacts
-their emails in the outbox (pending ones are cancelled) and drops `providerResponse` and
-`providerReturn` from their payment attempts; the database checks above hold it to that. A future loyalty program can key on
-`GuestProfile.id`.
+anonymizes its bookings (guest fields, special requests, marketing consent and staff's
+cancellation note, keeping amounts and dates), redacts their emails in the outbox (recipient, payload and last error; pending
+ones are cancelled) and drops `providerResponse`, `providerReturn`, `errorMessage` and `action` from
+their payment attempts; the database checks above hold it to that. It locks the bookings' `Hold`
+rows first (as booking writers do), then the profile `FOR UPDATE`, then the messages and attempts,
+and refuses with `CONFLICT` (`details.reason`) while a booking is pending, an email is sending or an
+attempt is open or unsettled. A future loyalty program can key on `GuestProfile.id`.
 
 ## Search and property content
 
@@ -300,7 +334,9 @@ reviews; `includesSamples` says when sample reviews are among them.
 ## Email outbox
 
 Confirmation and cancellation emails are rows in `OutboundMessage`, written in the same transaction
-as the booking change (one per kind per booking). The payload is already in the guest's language,
+as the booking change (one per kind per booking). The confirmation is queued by the conversion and
+the cancellation by `cancelBooking`; a pending booking the system cancels (declines, expiry, a lost
+night) sends none, since the guest never had a confirmation. The payload is already in the guest's language,
 including each price line (fee names too). The consumer runs `deliverPendingMessages` with its
 own `render` (copy and branding) and `MailTransport`; delivery claims rows with `SKIP LOCKED`,
 retries with backoff, and takes `bookingId` to deliver one booking's messages right away.
@@ -313,7 +349,10 @@ retries with backoff, and takes `bookingId` to deliver one booking's messages ri
 The routes and request rules are listed on `BookingApi` in `src/http/types.ts`. Success bodies are
 `{ "data": ... }`; errors are `{ "error": { "code", "message", "details" } }` with the code's HTTP
 status. Codes are stable; the consumer shows `errorMessage(code, locale)` from `/i18n` (or its own
-copy). Unknown errors become `INTERNAL` without their message.
+copy), and the API's own `message` is that text in the request's locale. Unknown errors become
+`INTERNAL` without their message. An unknown path answers 404 `NOT_FOUND` and a wrong method 405
+`METHOD_NOT_ALLOWED` with `Allow`; they concern the route, not the domain, so they are not
+`ErrorCode`s. `POST /holds` answers 201; a JSON body is at most 64 KiB of UTF-8.
 
 - `POST` and `PUT` need `Content-Type: application/json`, else 415. A cross-site page can send only
   form or text bodies without a CORS preflight, and the API grants none, so it cannot place holds
@@ -340,9 +379,15 @@ later. A guard should also check `Host` against the hosts it serves (DNS rebindi
 
 ## Tests
 
-`*.test.ts` are unit tests; `*.db.test.ts` need Postgres. `scripts/test-db.sh` starts a throwaway
-Postgres on 127.0.0.1, applies `migrations/` to an empty database (the template) and verifies it
-against the contract; the URL reaches every command through the environment, never argv. Each
+`*.test.ts` are unit tests; `*.db.test.ts` need Postgres. `src/e2e/` holds the cross-module
+tests: one guest journey through the public entry points (search to erasure), the HTTP handlers
+over the demo seed, and one named test per testability requirement of the spec
+(`spec-requirements.db.test.ts`: leap year, same-day booking, check-out after check-in, the last
+room, JST cancellation windows, hold expiry, payment outcomes, five languages).
+
+`scripts/test-db.sh` starts a throwaway Postgres on 127.0.0.1, applies `migrations/` to an empty
+database (the template) and verifies it against the contract; the URL reaches every command
+through the environment, never argv. Each
 `describeDb` block clones the template into its own database (`CREATE DATABASE ... TEMPLATE`), so
 files run in parallel and concurrency tests can use many connections. Without `TEST_DATABASE_URL`,
 DB tests fail when `CI=true` and are skipped otherwise.

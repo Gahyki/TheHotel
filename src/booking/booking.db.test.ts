@@ -1,17 +1,9 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import type { CancellationEvaluation } from '../cancellation/types.ts';
 import { HotelError } from '../core/errors.ts';
 import { type HotelSettings, resolveSettings } from '../core/settings.ts';
-import type {
-  CancellationRule,
-  IsoDate,
-  Locale,
-  LocalizedText,
-  Occupancy,
-  PolicySnapshot,
-  Stay,
-} from '../core/types.ts';
-import type { HotelDb, HotelQueryable, HotelTx } from '../db/client.ts';
+import type { IsoDate, Locale, LocalizedText, Stay } from '../core/types.ts';
+import type { HotelDb } from '../db/client.ts';
+import { renderPolicyText } from '../i18n/policy-text.ts';
 import { getAvailability } from '../inventory/availability.ts';
 import { createHold, getHold, releaseHold, sweepExpiredHolds } from '../inventory/holds.ts';
 import { enqueueBookingMessage } from '../outbox/enqueue.ts';
@@ -21,8 +13,7 @@ import {
   type PaymentResult,
   paymentIdempotencyKey,
 } from '../payments/port.ts';
-import type { PriceLine, PriceQuote } from '../pricing/types.ts';
-import type { GuestInput, ValidGuest } from '../profiles/types.ts';
+import type { GuestInput } from '../profiles/types.ts';
 import { createTestAdmin, findInventoryDrift } from '../testing/bookings.ts';
 import { createTestClock, type TestClock } from '../testing/clock.ts';
 import {
@@ -46,198 +37,6 @@ import {
 import { placeBooking, resolvePendingPayments, retryPayment } from './place.ts';
 import { generateBookingReference } from './reference.ts';
 import type { PaymentDeps, PlaceBookingInput, PlaceBookingResult } from './types.ts';
-
-// Stand-ins for sections S1 (pricing, cancellation, policy text) and S3 (guest validation and
-// profiles) until they merge. Each follows the rules those sections document.
-vi.mock('../pricing/load.ts', async () => {
-  const { HotelError } = await import('../core/errors.ts');
-  const { eachNight } = await import('../dates/calendar.ts');
-  return {
-    loadQuoteInput: () => {
-      throw new Error('not used');
-    },
-    async quoteRatePlan(
-      db: HotelQueryable,
-      request: { ratePlanId: string; stay: Stay; occupancy: Occupancy },
-    ): Promise<PriceQuote> {
-      const plan = await db.orm.public.RatePlan.where({ id: request.ratePlanId })
-        .include('roomType', (r) => r.include('property'))
-        .first();
-      const property = plan?.roomType?.property;
-      if (!plan || !property) throw new HotelError('RATE_PLAN_NOT_FOUND');
-      const fees = await db.orm.public.PropertyFee.where({ propertyId: property.id }).all();
-      const { rooms, adults, children } = request.occupancy;
-      const nights = eachNight(request.stay);
-      const lines: PriceLine[] = nights.map((date) => ({
-        kind: 'room_night',
-        code: 'room',
-        name: null,
-        date,
-        quantity: rooms,
-        unitYen: plan.nightlyRateYen,
-        amountYen: plan.nightlyRateYen * rooms,
-        taxable: true,
-      }));
-      for (const fee of fees) {
-        const per = { per_stay: 1, per_night: nights.length * rooms };
-        const quantity =
-          fee.kind === 'per_guest_night' ? nights.length * (adults + children) : per[fee.kind];
-        lines.push({
-          kind: 'fee',
-          code: fee.code,
-          name: fee.name,
-          date: null,
-          quantity,
-          unitYen: fee.amountYen,
-          amountYen: fee.amountYen * quantity,
-          taxable: fee.taxable,
-        });
-      }
-      const sum = (kind: string) =>
-        lines.filter((l) => l.kind === kind).reduce((s, l) => s + l.amountYen, 0);
-      const taxableYen = lines.filter((l) => l.taxable).reduce((s, l) => s + l.amountYen, 0);
-      const taxYen = Math.floor((taxableYen * property.consumptionTaxBasisPoints) / 10000);
-      return {
-        version: 1,
-        currency: 'JPY',
-        nights: nights.length,
-        rooms,
-        lines,
-        roomSubtotalYen: sum('room_night'),
-        feesYen: sum('fee'),
-        taxableYen,
-        taxYen,
-        totalYen: sum('room_night') + sum('fee') + taxYen,
-        taxBasisPoints: property.consumptionTaxBasisPoints,
-        taxRounding: 'floor',
-      };
-    },
-  };
-});
-
-vi.mock('../cancellation/policy.ts', async () => {
-  const { hotelLocalToInstant, hoursBetween } = await import('../dates/calendar.ts');
-  const sorted = (rules: readonly CancellationRule[]) =>
-    [...rules].sort((a, b) => b.hoursBeforeCheckIn - a.hoursBeforeCheckIn);
-  return {
-    validateCancellationRules: sorted,
-    buildPolicySnapshot: (input: {
-      refundable: boolean;
-      policyCode: string | null;
-      rules: readonly CancellationRule[];
-      checkIn: IsoDate;
-      checkInTime: string;
-    }): PolicySnapshot => ({
-      version: 1,
-      refundable: input.refundable,
-      policyCode: input.policyCode,
-      rules: input.refundable ? sorted(input.rules) : [],
-      timezone: 'Asia/Tokyo',
-      checkIn: input.checkIn,
-      checkInTime: input.checkInTime,
-      checkInAt: hotelLocalToInstant(input.checkIn, input.checkInTime).toISOString(),
-    }),
-    evaluateCancellation: (
-      snapshot: PolicySnapshot,
-      input: { at: Date; totalYen: number; paidYen: number },
-    ): CancellationEvaluation => {
-      const hours = hoursBetween(input.at, new Date(snapshot.checkInAt));
-      const index = snapshot.refundable
-        ? snapshot.rules.findIndex((r) => r.hoursBeforeCheckIn <= hours)
-        : -1;
-      const bp = index === -1 ? 10000 : (snapshot.rules[index]?.chargeBasisPoints ?? 10000);
-      const feeYen = Math.min(Math.floor((input.totalYen * bp) / 10000), input.paidYen);
-      return {
-        hoursBeforeCheckIn: hours,
-        ruleIndex: index === -1 ? null : index,
-        chargeBasisPoints: bp,
-        feeYen,
-        refundYen: input.paidYen - feeYen,
-        freeCancellation: bp === 0,
-      };
-    },
-    freeCancellationDeadline: () => null,
-  };
-});
-
-vi.mock('../i18n/policy-text.ts', () => ({
-  renderPolicyText: (snapshot: PolicySnapshot, locale: Locale) =>
-    `[${locale}] ${snapshot.refundable ? 'refundable' : 'non-refundable'} until ${snapshot.checkInAt}`,
-}));
-
-vi.mock('../profiles/validation.ts', async () => {
-  const { validationError } = await import('../core/errors.ts');
-  const latin = (name: string) => /^[A-Za-z\s'.-]+$/.test(name);
-  const country = (e164: string) =>
-    ['+81', '+82', '+886', '+86'].find((prefix) => e164.startsWith(prefix)) === '+82' ? 'KR' : 'JP';
-  const phone = (input: string) => {
-    const e164 = input.replace(/[^\d+]/g, '');
-    return { e164, country: country(e164) };
-  };
-  return {
-    detectNameScript: (name: string) => (latin(name) ? 'latin' : 'hangul'),
-    normalizeEmail: (email: string) => email.trim().toLowerCase(),
-    normalizePhone: phone,
-    validateGuestInput(input: GuestInput): ValidGuest {
-      const native = latin(`${input.givenName}${input.familyName}`);
-      if (!native && (!input.givenNameLatin || !input.familyNameLatin)) {
-        throw validationError([
-          { path: 'guest.givenNameLatin', code: 'NAME_ROMANIZATION_REQUIRED' },
-        ]);
-      }
-      if (!input.email.includes('@')) {
-        throw validationError([{ path: 'guest.email', code: 'EMAIL_INVALID' }]);
-      }
-      const { e164, country: phoneCountry } = phone(input.phone);
-      return {
-        givenName: input.givenName,
-        familyName: input.familyName,
-        nameScript: native ? 'latin' : 'hangul',
-        givenNameLatin: input.givenNameLatin ?? input.givenName,
-        familyNameLatin: input.familyNameLatin ?? input.familyName,
-        email: input.email.trim().toLowerCase(),
-        phoneE164: e164,
-        phoneCountry,
-        locale: input.locale,
-        marketingEmailConsent: input.marketingEmailConsent ?? false,
-        specialRequests: input.specialRequests ?? null,
-      };
-    },
-  };
-});
-
-vi.mock('../profiles/store.ts', () => ({
-  async ensureProfileForBooking(tx: HotelTx, guest: ValidGuest) {
-    await tx.orm.public.GuestProfile.createAndCount(
-      [
-        {
-          email: guest.email,
-          givenName: guest.givenName,
-          familyName: guest.familyName,
-          nameScript: guest.nameScript,
-          givenNameLatin: guest.givenNameLatin,
-          familyNameLatin: guest.familyNameLatin,
-          phoneE164: guest.phoneE164,
-          phoneCountry: guest.phoneCountry,
-          preferredLocale: guest.locale,
-        },
-      ],
-      { onConflict: 'skip' },
-    );
-    return tx.orm.public.GuestProfile.where({ email: guest.email }).first();
-  },
-  async refreshProfileFromBooking(
-    tx: HotelTx,
-    input: { profileId: string; bookingId: string; guest: ValidGuest; now: Date },
-  ) {
-    return tx.orm.public.GuestProfile.where({ id: input.profileId }).updateFirst({
-      preferredLocale: input.guest.locale,
-      marketingEmailConsent: input.guest.marketingEmailConsent,
-      termsAcceptedAt: input.now,
-      detailsBookingId: input.bookingId,
-    });
-  },
-}));
 
 vi.mock('./reference.ts', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./reference.ts')>();
@@ -434,7 +233,8 @@ describeDb('placeBooking and retryPayment', (database) => {
       confirmedAt: s.clock.now(),
     });
     expect(booking.reference).toMatch(/^[0-9A-HJKMNP-TV-Z]{10}$/);
-    expect(booking.policy.text).toBe('[ko] refundable until 2028-02-28T06:00:00.000Z');
+    expect(booking.policy.text).toBe(renderPolicyText(booking.policy.snapshot, 'ko'));
+    expect(booking.policy.text).toContain('2028년 2월 26일 (토) 15:00 JST');
     expect(await s.attempts(booking.id)).toEqual([
       ['authorize', 1, 'succeeded'],
       ['capture', 1, 'succeeded'],
@@ -1708,12 +1508,13 @@ describeDb('cancelBooking, stay transitions and the outbox', (database) => {
         feesYen: 3_000,
         taxYen: 6_300,
         totalYen: TOTAL,
-        policyText: '[ja] refundable until 2028-02-28T06:00:00.000Z',
+        policyText: renderPolicyText(placed.booking.policy.snapshot, 'ja'),
       });
       expect(payload.lines.map((line) => [line.kind, line.name, line.amountYen])).toEqual([
         ['room_night', null, 30_000],
         ['room_night', null, 30_000],
         ['fee', '清掃料', 3_000],
+        ['consumption_tax', null, 6_300],
       ]);
     }
     expect(messages[0]?.payload).toMatchObject({ cancellationFeeYen: 0, refundYen: TOTAL });
@@ -1729,7 +1530,7 @@ describeDb('cancelBooking, stay transitions and the outbox', (database) => {
     ]);
   });
 
-  it('refreshes the profile from a booking confirmed in a later request, without its consent', async () => {
+  it('refreshes the profile from a booking confirmed in a later request, with its consent', async () => {
     const s = await setup();
     const profile = (id: string) => s.db.orm.public.GuestProfile.where({ id }).first();
     const first = await s.place(await s.hold());
@@ -1738,24 +1539,29 @@ describeDb('cancelBooking, stay transitions and the outbox', (database) => {
       detailsBookingId: first.booking.id,
       marketingEmailConsent: true,
     });
-    s.port.queue('authorize', 'action_required');
-    const placed = await s.place(await s.hold(), {
-      guest: guestInput({ marketingEmailConsent: false, locale: 'ja' }),
-    });
-    expect(placed.booking.guestProfileId).toBe(profileId);
+    const later = async (marketingEmailConsent: boolean, locale: Locale) => {
+      s.port.queue('authorize', 'action_required');
+      const placed = await s.place(await s.hold(), {
+        guest: guestInput({ marketingEmailConsent, locale }),
+      });
+      expect(placed.booking.guestProfileId).toBe(profileId);
+      expect(await profile(profileId)).not.toMatchObject({ detailsBookingId: placed.booking.id });
+      s.port.completeAction(key(placed.booking.id, 'authorize'), 'success');
+      s.clock.advance({ seconds: 120 });
+      await resolvePendingPayments(s.deps, { bookingId: placed.booking.id });
+      return placed.booking.id;
+    };
+    const optOut = await later(false, 'ja');
     expect(await profile(profileId)).toMatchObject({
-      detailsBookingId: first.booking.id,
-      preferredLocale: 'ko',
-      marketingEmailConsent: true,
-    });
-    s.port.completeAction(key(placed.booking.id, 'authorize'), 'success');
-    s.clock.advance({ seconds: 120 });
-    await resolvePendingPayments(s.deps, { bookingId: placed.booking.id });
-    // the booking does not record the checkout's choice, so this confirmation never keeps consent
-    expect(await profile(profileId)).toMatchObject({
-      detailsBookingId: placed.booking.id,
+      detailsBookingId: optOut,
       preferredLocale: 'ja',
       marketingEmailConsent: false,
+    });
+    const optIn = await later(true, 'zh-TW');
+    expect(await profile(profileId)).toMatchObject({
+      detailsBookingId: optIn,
+      preferredLocale: 'zh-TW',
+      marketingEmailConsent: true,
     });
   });
 });

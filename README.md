@@ -13,10 +13,13 @@ supplies those, plus payment adapters and mail delivery.
   `i18n`, `inventory`, `booking`, `payments`, `profiles`, `search`, `admin`, `outbox`, `http`,
   `testing`); `index.ts` is the public surface, `types.ts` the contract. `client` is the
   browser-safe entry (guest validation, messages, formatting).
+- `src/e2e/` — cross-module tests: a guest journey from search to erasure, the HTTP handlers over
+  the demo seed, and one named test per testability requirement of the spec.
 - `src/db/contract.prisma` — the data contract; `contract.json` / `contract.d.ts` are emitted from it.
 - `migrations/` — planned migrations applied by consumers.
 - `scripts/` — test database, contract check, leak guard.
-- `docs/architecture.md` — the design; `docs/consuming.md` — how a site installs and runs it.
+- `docs/architecture.md` — the design (leap years, JST cancellation windows and inventory locking
+  in short at the top); `docs/consuming.md` — how a site installs and runs it.
 
 ## Develop and test
 
@@ -26,20 +29,22 @@ Node 24 and Docker.
 npm install
 npm run typecheck && npm run lint && npm test   # unit tests
 npm run test:db                                 # throwaway Postgres on 127.0.0.1, then the DB tests
+CI=true npm run test:all                        # as CI: empty database, every test, none skipped
 npm run leaks:test && npm run leaks             # leak guard self-test, then the guard
 npm run contract:check                          # emitted contract and migrations are current
 ```
 
-DB tests read `TEST_DATABASE_URL`; `npm run test:db` sets it. Without it they are skipped locally
-and fail in CI.
+DB tests read `TEST_DATABASE_URL`; `npm run test:db` sets it (`TEST_PG_PORT` picks the local port).
+Without it they are skipped locally and fail in CI.
 
 ## Use it from a site
 
 Install as a git dependency pinned to a commit, list the Prisma 8 packages and `pg` beside it, and
 point `prisma.config.ts` at `thehotelOrmConfig()`. Then
-`npx prisma db update --no-advance-ref` creates the tables (Prisma 8 has no `db push`). In
-production set `clientIpHeader` (it turns on the per-client hold cap) with a `clientKeySecret`, and
-run the email and payment jobs. Browser code imports only `/client` and `/dates`. A seed uses the
+`npx prisma db update --no-advance-ref` creates the tables (Prisma 8 has no `db push`). Mount
+`createBookingApi(...).handle` in a catch-all route, pass a `PaymentPort` and an `AdminGuard`, and
+run the email and payment jobs. In production set `clientIpHeader` (it turns on the per-client hold
+cap) with a `clientKeySecret`. Browser code imports only `/client` and `/dates`. A seed uses the
 `/testing` builders and inserters (or `seedDemoData`). Details in
 [docs/consuming.md](docs/consuming.md).
 

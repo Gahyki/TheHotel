@@ -40,7 +40,6 @@ export const errors: Record<ErrorCode, string> = {
     '您的网络连接已保留了多间房间。请先完成或取消其中一个预订，或等待几分钟让保留自动过期。',
   UNSUPPORTED_MEDIA_TYPE: '请求的格式无法读取，请刷新页面后重试。',
   ADMIN_ACCESS_DENIED: '您没有访问此页面的权限。',
-  NOT_IMPLEMENTED: '此功能暂未开放。',
   INTERNAL: '系统出现问题，请稍后再试。',
 };
 

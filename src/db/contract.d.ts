@@ -19,7 +19,7 @@ import type {
 } from '@prisma/orm-postgres/contract-types';
 
 export type StorageHash =
-  StorageHashBase<'9fa5ca7be150609166fc3969666c9790c7c3b051b72da94d1babf802e6524b72'>;
+  StorageHashBase<'b4b1b0595973a07183e2fdcbf161e0d667b3e56c4bcdbe051561dd0c0138823a'>;
 export type ExecutionHash =
   ExecutionHashBase<'6932778e3d21e3d8cc87df496c59d661a2d477932038354c299a85c4e98ce916'>;
 export type ProfileHash =
@@ -641,6 +641,7 @@ export namespace Models {
     holdId: FieldOutputTypes['public']['Booking']['holdId'];
     id: FieldOutputTypes['public']['Booking']['id'];
     locale: FieldOutputTypes['public']['Booking']['locale'];
+    marketingEmailConsent: FieldOutputTypes['public']['Booking']['marketingEmailConsent'];
     nights: FieldOutputTypes['public']['Booking']['nights'];
     noShowAt: FieldOutputTypes['public']['Booking']['noShowAt'];
     paidYen: FieldOutputTypes['public']['Booking']['paidYen'];
@@ -1311,6 +1312,16 @@ type ContractBase = Omit<
                   readonly dataType: 'pg/text';
                   readonly codecId: 'pg/text@1';
                   readonly nullable: false;
+                  readonly many: false;
+                };
+                readonly marketingEmailConsent: {
+                  readonly dataType: 'pg/bool';
+                  readonly codecId: 'pg/bool@1';
+                  readonly nullable: false;
+                  readonly default: {
+                    readonly kind: 'literal';
+                    readonly value: DefaultLiteralValue<'pg/bool@1', false>;
+                  };
                   readonly many: false;
                 };
                 readonly nights: {
@@ -4000,6 +4011,10 @@ type ContractBase = Omit<
                 readonly nullable: false;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
               };
+              readonly marketingEmailConsent: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/bool@1' };
+              };
               readonly nights: {
                 readonly nullable: false;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/int4@1' };
@@ -4211,6 +4226,7 @@ type ContractBase = Omit<
                 readonly holdId: { readonly column: 'holdId' };
                 readonly id: { readonly column: 'id' };
                 readonly locale: { readonly column: 'locale' };
+                readonly marketingEmailConsent: { readonly column: 'marketingEmailConsent' };
                 readonly nights: { readonly column: 'nights' };
                 readonly noShowAt: { readonly column: 'noShowAt' };
                 readonly paidYen: { readonly column: 'paidYen' };

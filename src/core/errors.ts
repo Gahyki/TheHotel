@@ -37,7 +37,6 @@ export const ERROR_HTTP_STATUS = {
   HOLD_LIMIT_REACHED: 429,
   UNSUPPORTED_MEDIA_TYPE: 415,
   ADMIN_ACCESS_DENIED: 403,
-  NOT_IMPLEMENTED: 501,
   INTERNAL: 500,
 } as const;
 
@@ -82,9 +81,4 @@ export function isHotelError(value: unknown): value is HotelError {
 
 export function validationError(issues: FieldIssue[], message = 'Validation failed'): HotelError {
   return new HotelError('VALIDATION_FAILED', message, { issues });
-}
-
-/** The body of every section stub until the owning section implements it. */
-export function notImplemented(name: string): never {
-  throw new Error(`not implemented: ${name}`);
 }

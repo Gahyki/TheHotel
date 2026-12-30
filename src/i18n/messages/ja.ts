@@ -48,7 +48,6 @@ export const errors: Record<ErrorCode, string> = {
   UNSUPPORTED_MEDIA_TYPE:
     '読み取れない形式でリクエストが送信されました。ページを再読み込みしてもう一度お試しください。',
   ADMIN_ACCESS_DENIED: 'このページへのアクセス権限がありません。',
-  NOT_IMPLEMENTED: 'この機能はまだご利用いただけません。',
   INTERNAL: 'システムで問題が発生しました。少し時間をおいてもう一度お試しください。',
 };
 

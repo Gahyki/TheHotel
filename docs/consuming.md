@@ -144,7 +144,8 @@ leap-year scenarios use `nextLeapDay(today)`: stays across it are bookable
 only while it is inside `bookingHorizonDays` (default 540, about 18 months). From 2026-12-29 that is
 2028-02-29; after that day the next one, 2032-02-29, comes inside the horizon only in September
 2030, and `seedDemoData` reports `leapDay: null` until then. A site that lowers the horizon loses
-those stays until closer to the date.
+those stays until closer to the date. The returned `DemoSeed` also lists its `bookings`, the
+`fullyBooked` stays (one property is sold out entirely) and a bookable `leapStay`, for end-to-end tests.
 
 ## Mounting the handlers in Next.js
 

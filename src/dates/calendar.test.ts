@@ -5,12 +5,17 @@ import type { IsoDate } from '../core/types.ts';
 import {
   addDays,
   assertBookableStay,
+  daysInMonth,
   eachNight,
   hotelLocalToInstant,
+  hoursBetween,
   instantToHotelLocal,
   isIsoDate,
+  isLeapYear,
   nextLeapDay,
   nightsBetween,
+  parseIsoDate,
+  parseLocalTime,
   parseStay,
   todayInHotelZone,
 } from './calendar.ts';
@@ -32,6 +37,30 @@ describe('calendar dates', () => {
     expect(isIsoDate('2000-02-29')).toBe(true);
     expect(isIsoDate('2027-02-29')).toBe(false);
     expect(isIsoDate('2100-02-29')).toBe(false);
+  });
+
+  it('knows leap years by the Gregorian rules and February has 29 days only in them', () => {
+    expect([2028, 2027, 2100, 2000, 2032].map(isLeapYear)).toEqual([
+      true,
+      false,
+      false,
+      true,
+      true,
+    ]);
+    expect([2028, 2027, 2100, 2000].map((year) => daysInMonth(year, 2))).toEqual([29, 28, 28, 29]);
+    expect(daysInMonth(2027, 12)).toBe(31);
+    expect(parseIsoDate('2028-02-29')).toBe('2028-02-29');
+    expect(codeOf(() => parseIsoDate('2027-02-29', 'checkIn'))).toBe('DATE_INVALID');
+  });
+
+  it('parses HH:MM wall times and measures signed hours between instants', () => {
+    expect(parseLocalTime('00:30')).toBe('00:30');
+    for (const value of ['24:00', '9:00', '15:60', '']) {
+      expect(codeOf(() => parseLocalTime(value))).toBe('TIME_INVALID');
+    }
+    const checkIn = new Date('2028-03-01T15:00:00+09:00');
+    expect(hoursBetween(new Date('2028-02-28T15:00:00+09:00'), checkIn)).toBe(48);
+    expect(hoursBetween(checkIn, new Date('2028-03-01T13:00:00+09:00'))).toBe(-2);
   });
 
   it('rejects malformed or impossible dates', () => {

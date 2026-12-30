@@ -46,7 +46,6 @@ export const errors: Record<ErrorCode, string> = {
   UNSUPPORTED_MEDIA_TYPE:
     '읽을 수 없는 형식으로 요청이 전송되었습니다. 페이지를 새로 고친 후 다시 시도해 주세요.',
   ADMIN_ACCESS_DENIED: '이 페이지에 접근할 권한이 없습니다.',
-  NOT_IMPLEMENTED: '이 기능은 아직 제공되지 않습니다.',
   INTERNAL: '시스템에 문제가 발생했습니다. 잠시 후 다시 시도해 주세요.',
 };
 

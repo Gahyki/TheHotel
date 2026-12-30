@@ -174,6 +174,7 @@ async function openBooking(
       guestEmail: guest.email,
       guestPhoneE164: guest.phoneE164,
       specialRequests: guest.specialRequests,
+      marketingEmailConsent: guest.marketingEmailConsent,
       roomSubtotalYen: quote.roomSubtotalYen,
       feesYen: quote.feesYen,
       taxYen: quote.taxYen,

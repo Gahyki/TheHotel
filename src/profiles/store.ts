@@ -169,7 +169,7 @@ export async function getStayHistory(
 /**
  * Privacy erasure, one transaction. Deletes a profile with no bookings. Otherwise: the profile's
  * personal fields and consent are cleared (guest_profile_anonymized); its bookings get anonymizedAt
- * with guest fields, specialRequests and staff's cancellation note cleared (booking_anonymized),
+ * with guest fields, specialRequests, marketing consent and staff's cancellation note cleared (booking_anonymized),
  * keeping amounts and dates; their OutboundMessages are redacted (toEmail null, payload {},
  * lastError null, redactedAt; pending ones cancelled); their PaymentAttempts lose providerResponse,
  * providerReturn, errorMessage and action. Throws CONFLICT (details.reason) while one of those
@@ -239,6 +239,7 @@ export async function eraseProfile(deps: HotelDeps, profileId: string): Promise<
       guestEmail: null,
       guestPhoneE164: null,
       specialRequests: null,
+      marketingEmailConsent: false,
       cancellationReason: null,
       anonymizedAt: now,
     });

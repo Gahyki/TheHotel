@@ -49,7 +49,6 @@ export const errors: Record<ErrorCode, string> = {
   UNSUPPORTED_MEDIA_TYPE:
     'The request was sent in a format we cannot read. Please reload the page and try again.',
   ADMIN_ACCESS_DENIED: 'You do not have access to this page.',
-  NOT_IMPLEMENTED: 'This feature is not available yet.',
   INTERNAL: 'Something went wrong on our side. Please try again in a moment.',
 };
 

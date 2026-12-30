@@ -849,6 +849,13 @@
                   "plane": "domain"
                 }
               },
+              "marketingEmailConsent": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/bool@1",
+                  "kind": "scalar"
+                }
+              },
               "nights": {
                 "nullable": false,
                 "type": {
@@ -1220,6 +1227,9 @@
                 },
                 "locale": {
                   "column": "locale"
+                },
+                "marketingEmailConsent": {
+                  "column": "marketingEmailConsent"
                 },
                 "nights": {
                   "column": "nights"
@@ -4686,8 +4696,8 @@
                   "prefix": "Booking_status_check"
                 },
                 {
-                  "expression": "\"anonymizedAt\" IS NULL OR (\"guestGivenName\" IS NULL AND \"guestFamilyName\" IS NULL AND \"guestGivenNameLatin\" IS NULL AND \"guestFamilyNameLatin\" IS NULL AND \"guestEmail\" IS NULL AND \"guestPhoneE164\" IS NULL AND \"specialRequests\" IS NULL)",
-                  "name": "booking_anonymized_445829ef",
+                  "expression": "\"anonymizedAt\" IS NULL OR (\"guestGivenName\" IS NULL AND \"guestFamilyName\" IS NULL AND \"guestGivenNameLatin\" IS NULL AND \"guestFamilyNameLatin\" IS NULL AND \"guestEmail\" IS NULL AND \"guestPhoneE164\" IS NULL AND \"specialRequests\" IS NULL AND NOT \"marketingEmailConsent\")",
+                  "name": "booking_anonymized_807c2b23",
                   "prefix": "booking_anonymized"
                 },
                 {
@@ -4909,6 +4919,15 @@
                     "namespaceId": "public",
                     "plane": "storage"
                   }
+                },
+                "marketingEmailConsent": {
+                  "codecId": "pg/bool@1",
+                  "dataType": "pg/bool",
+                  "default": {
+                    "kind": "literal",
+                    "value": false
+                  },
+                  "nullable": false
                 },
                 "nights": {
                   "codecId": "pg/int4@1",
@@ -8237,7 +8256,7 @@
         "kind": "postgres-schema"
       }
     },
-    "storageHash": "9fa5ca7be150609166fc3969666c9790c7c3b051b72da94d1babf802e6524b72"
+    "storageHash": "b4b1b0595973a07183e2fdcbf161e0d667b3e56c4bcdbe051561dd0c0138823a"
   },
   "execution": {
     "executionHash": "6932778e3d21e3d8cc87df496c59d661a2d477932038354c299a85c4e98ce916",

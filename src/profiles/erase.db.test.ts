@@ -156,6 +156,7 @@ describeDb('eraseProfile', (database) => {
     });
     await db.orm.public.Booking.where({ id: first.bookingId }).updateFirst({
       specialRequests: '王小明 arrives late, call +8613800138000',
+      marketingEmailConsent: true,
     });
     await db.orm.public.Booking.where({ id: second.bookingId }).updateFirst({
       status: 'cancelled',
@@ -250,9 +251,16 @@ describeDb('eraseProfile', (database) => {
       ['confirmed', now, 33_000, 33_000, '2028-04-02', null],
       ['cancelled', now, 33_000, 33_000, '2028-04-03', 'staff_cancelled'],
     ]);
-    expect(bookings.map((b) => [b.specialRequests, b.cancellationReason, b.locale])).toEqual([
-      [null, null, 'zh-CN'],
-      [null, null, 'zh-CN'],
+    expect(
+      bookings.map((b) => [
+        b.specialRequests,
+        b.cancellationReason,
+        b.marketingEmailConsent,
+        b.locale,
+      ]),
+    ).toEqual([
+      [null, null, false, 'zh-CN'],
+      [null, null, false, 'zh-CN'],
     ]);
     const messages = await db.orm.public.OutboundMessage.where((m) =>
       m.bookingId.in([first.bookingId, second.bookingId]),
