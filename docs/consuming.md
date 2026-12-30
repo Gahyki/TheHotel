@@ -178,7 +178,8 @@ export const DELETE = api.handle;
 ```
 
 `createHotelDb` accepts a missing URL, because Next evaluates route modules during `next build`; the
-first query fails instead. Single handlers such as `createHealthHandler(hotel)` can be mounted on
+first query fails instead. Settings are checked when the deps are built, so with `clientIpHeader`
+set, `clientKeySecret` must be in the build environment too. Single handlers such as `createHealthHandler(hotel)` can be mounted on
 their own routes the same way.
 
 `onChange` is awaited after every successful write (`hold_created`, `hold_released`,
@@ -284,34 +285,23 @@ const page = await listBookingsForAdmin(hotel, admin, { limit: 50 });
 
 ## What was proven
 
-On the contract amended for the site (`/client`, regions and areas, nearby places, the HMAC client
-key, idempotent retries, `onChange`), a throwaway Node 24 consumer installed this repository from a
-local bare SHA-256 clone through a `git+file://` dependency pinned to the commit (npm ran `prepare`;
-one copy of Prisma and `pg`). `tsc` (TypeScript 7.1) type-checked a module using `/client`, `/http`
-with `onChange`, the new `RetrieveRequest`, `HoldView`, `PropertyList`, the calendar and `/testing`.
-`prisma db update --no-advance-ref` applied the contract to an empty Postgres 17 and
-`prisma db verify` matched. `insertPropertyFixture` (creating its region and area),
-`insertPropertyContent` and one batched `insertInventory` (1,080 nights) loaded a property,
-`findInventoryDrift` found nothing, and `createHealthHandler` answered
-`{"data":{"ok":true,"properties":1,...}}`. `createHotelDeps` refused `clientIpHeader` without
-`clientKeySecret`. The installed `dist/client` reached only TheHotel's pure modules, and its
-`package.json` carried `"sideEffects": false`.
+On the integrated library (every section merged, no stubs), a throwaway Next.js 16.5 app installed
+this repository from a local bare SHA-256 clone through a `git+file://` dependency pinned to the
+commit (npm ran `prepare`; one copy of Prisma and `pg`). `prisma db push` failed with
+`CLI.V7_COMMAND`; `prisma db update --no-advance-ref` applied the contract to an empty Postgres 17
+and `prisma db verify` matched. `seedDemoData` with the real clock loaded three properties with
+`leapDay` 2028-02-29 and no inventory drift. `next build` (Turbopack, TypeScript 7.1) passed with a
+client page importing `/client` and `/dates` and a catch-all route like the one above. Under
+`next start` on 127.0.0.1, through that route: `GET /health`, `GET /search` across 29 February
+2028, `POST /holds` (201) and `POST /bookings` for a guest from Taiwan with the fake payment port
+answered `confirmed`, with no email or phone in the body; the same request again answered
+`confirmed` for the same booking, and `/admin` with a guard returning `null` answered 403. The
+booking and the new profile both kept the guest's marketing consent.
 
-Earlier, on the previous contract, a throwaway Next.js 16.5 app installed this repository from a
-local bare SHA-256 clone through a `git+file://` dependency pinned to a commit (npm ran `prepare`;
-one copy of Prisma and `pg`).
-`prisma db push` failed with `CLI.V7_COMMAND`; `prisma db update` applied the contract to an empty
-Postgres 17 and `prisma db verify` matched; `prisma db migrate` on a second empty database applied
-the migration and `prisma migration status` reported it applied; with `--no-advance-ref` neither
-wrote files. A plain `node seed.ts` loaded a property with the `/testing` fixtures and a booking
-with `insertBookingFixture` across 29 February 2028 (accepted by `assertBookableStay` with the real
-clock and default settings), and `findInventoryDrift` found nothing. `next build` (Turbopack) passed
-with TypeScript 7.1 and 5.9, and a forged admin principal failed to compile. Under `next start`,
-`GET /api/hotel/health` answered `{"data":{"ok":true,"properties":1,...}}`, and a Server Component
-calling `requireAdmin(guard, { headers: await headers() })` allowed the guarded host and refused a
-cross-site request and a foreign `Host`. `next dev` served the health route in an earlier run of the
-same setup. Installing from GitHub itself (`git+https://github.com/...#<sha>`) was not part of
-these runs.
+Runs on earlier contracts also proved `prisma db migrate` with `prisma migration status`, that a
+forged admin principal fails to compile, and `requireAdmin` in a Server Component refusing a
+cross-site request and a foreign `Host`. Installing from GitHub itself
+(`git+https://github.com/...#<sha>`) was not part of these runs.
 
 ## Later: tables of the site's own
 
