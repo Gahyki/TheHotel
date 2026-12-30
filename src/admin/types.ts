@@ -34,7 +34,7 @@ export interface AdminBookingFilter {
   checkInFrom?: IsoDate;
   /** Exclusive. */
   checkInTo?: IsoDate;
-  /** Matches a booking reference exactly or a guest email (normalized). */
+  /** A booking reference or a guest email, either as typed (hyphens, full-width, any case). */
   search?: string;
   cursor?: string | null;
   limit?: number;
@@ -55,6 +55,13 @@ export interface AdminBookingRow {
   guestEmail: string | null;
   totalYen: Yen;
   paidYen: Yen;
+  refundedYen: Yen;
+  /**
+   * No payment is open or unsettled, yet a kept booking is paid less than its total (its capture
+   * failed) or a cancelled one got back less than it is owed (its refund failed): staff settle it
+   * at the provider.
+   */
+  paymentAttention: boolean;
   createdAt: Date;
 }
 

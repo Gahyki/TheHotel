@@ -103,7 +103,8 @@ async function writeMoneyBack(
  * policy evaluated at clock.now(), nights released, a 'pending'
  * refund attempt (key paymentIdempotencyKey(id, 'refund', n), amount evaluation.refundYen) when
  * money is owed back, or a 'pending' cancel_authorization when an authorization was never captured,
- * and the cancellation email queued. Then the port call; its result settles the attempt, and
+ * and the cancellation email queued (none once the guest was erased; their booking also keeps no
+ * note). Then the port call; its result settles the attempt, and
  * refundedYen moves only on success. A timeout or retryable error is left to resolvePendingPayments;
  * a non-retryable error stays visible on the booking's attempts.
  */
@@ -124,7 +125,8 @@ export async function cancelBooking(
     await releaseAndCancel(tx, hold, booking, {
       by: 'admin',
       code: 'staff_cancelled',
-      reason: input.reason ?? null,
+      // An erased guest's booking keeps no new free text.
+      reason: booking.anonymizedAt ? null : (input.reason ?? null),
       feeYen: evaluation.feeYen,
       holdReason: 'admin',
       now,
@@ -135,7 +137,7 @@ export async function cancelBooking(
   });
   let refund: PaymentResult | null = null;
   if (done.moneyBack) {
-    const ctx = { deps, guest: null, clientIp: null, token: null, tally: newTally() };
+    const ctx = { deps, guest: null, clientIp: null, tally: newTally() };
     refund = await sendFollowUp(ctx, done.moneyBack);
   }
   return { booking: await getBooking(deps, bookingId), evaluation: done.evaluation, refund };

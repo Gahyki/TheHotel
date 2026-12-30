@@ -1,9 +1,9 @@
-import { HotelError } from '../core/errors.ts';
 import type { HotelTx } from '../db/client.ts';
 import { localize } from '../i18n/locale.ts';
 import { extendHoldForPayment } from '../inventory/hold-rows.ts';
 import type {
   AuthorizeRequest,
+  PaymentDeclined,
   PaymentResult,
   PaymentSucceeded,
   RefundRequest,
@@ -26,12 +26,11 @@ export interface PayContext {
   /** The guest as validated in this request; null when the booking was placed in an earlier one. */
   guest: ValidGuest | null;
   clientIp: string | null;
-  token: string | null;
   tally: ResolveResult;
 }
 
 export function newTally(): ResolveResult {
-  return { settled: 0, confirmed: 0, cancelled: 0, captured: 0, refunded: 0 };
+  return { settled: 0, confirmed: 0, cancelled: 0, captured: 0, refunded: 0, failed: 0 };
 }
 
 /** A result that ends the request: anything but a pending answer the same key may still change. */
@@ -41,6 +40,13 @@ function isFinal(result: PaymentResult): boolean {
     result.outcome === 'declined' ||
     (result.outcome === 'error' && !result.retryable)
   );
+}
+
+/** What retrieve may settle an attempt with: never a failed lookup (timeout or error). */
+function isSettledRecord(
+  result: PaymentResult | null,
+): result is PaymentSucceeded | PaymentDeclined {
+  return result?.outcome === 'success' || result?.outcome === 'declined';
 }
 
 // Authorize
@@ -59,7 +65,7 @@ async function authorizeRequest(
     amountYen: attempt.amountYen,
     currency: 'JPY',
     method: attempt.method,
-    paymentToken: ctx.token,
+    paymentToken: attempt.paymentToken,
     bookingReference: booking.reference,
     description: `${property ? localize(property.name, 'en') : 'Stay'}, ${booking.checkIn} to ${booking.checkOut}`,
     customer: {
@@ -186,11 +192,11 @@ async function onAuthorized(
 }
 
 /**
- * Resends an unsettled or stale authorize with its own key, after the payment grace. When the rooms
- * are gone it is not sent again: a pending booking is cancelled (hold_expired) and HOLD_EXPIRED is
- * thrown. The attempt then ends (errorCode hold_expired) only if the provider never saw the key
- * (`unseen`); after an inconclusive lookup it stays unsettled, so a payment that went through after
- * all is undone once retrieve reports it.
+ * Resends an unsettled or stale authorize with its own key, token and amount, after the payment
+ * grace. When the rooms are gone it is not sent again: a pending booking is cancelled
+ * (hold_expired). The attempt then ends (errorCode hold_expired) only if the provider never saw the
+ * key (`unseen`); after an inconclusive lookup it stays unsettled, so a payment that went through
+ * after all is undone once retrieve reports it.
  */
 async function resendAuthorize(
   ctx: PayContext,
@@ -239,11 +245,7 @@ async function resendAuthorize(
   if (!step) return;
   if (step.resend) return sendAuthorize(ctx, step.resend.booking, step.resend.attempt);
   if (step.ended) ctx.tally.settled += 1;
-  if (!step.cancelled) return;
-  ctx.tally.cancelled += 1;
-  throw new HotelError('HOLD_EXPIRED', 'The hold expired before the payment finished', {
-    bookingId: attempt.bookingId,
-  });
+  if (step.cancelled) ctx.tally.cancelled += 1;
 }
 
 /**
@@ -306,19 +308,20 @@ async function holdHasExpired(ctx: PayContext, bookingId: string, now: Date): Pr
 }
 
 /**
- * An open or unsettled authorize: asks retrieve first. A final answer settles it; an open action is
- * kept while the hold lasts and abandoned after; otherwise the same request is sent again. An
- * abandoned action whose cancel failed only waits for the provider's final answer.
+ * An open or unsettled authorize: asks retrieve first. A success or decline settles it. An open
+ * action is kept while the hold lasts and abandoned after; so is a requires_action attempt whose
+ * lookup failed (the cancel then decides). Otherwise the same request is sent again: a failed
+ * lookup (timeout or error) is never taken as the answer. An abandoned action whose cancel failed
+ * is only looked up again.
  */
 export async function settleOpenAuthorize(ctx: PayContext, attempt: AttemptRow): Promise<void> {
   if (attempt.errorCode === 'action_expired') return recheckAbandonedAuthorize(ctx, attempt);
-  const result = await ctx.deps.payments.retrieve(retrieveRequestFor(attempt));
-  if (result && isFinal(result)) return settleAuthorize(ctx, attempt.bookingId, attempt, result);
-  const action = result?.outcome === 'action_required' ? result : null;
+  const found = await ctx.deps.payments.retrieve(retrieveRequestFor(attempt));
+  if (isSettledRecord(found)) return settleAuthorize(ctx, attempt.bookingId, attempt, found);
+  const action = found?.outcome === 'action_required' ? found : null;
   if (attempt.status !== 'requires_action' && !action) {
-    return resendAuthorize(ctx, attempt, result === null);
+    return resendAuthorize(ctx, attempt, found === null);
   }
-  if (result && !action) return;
   const now = ctx.deps.clock.now();
   if (await holdHasExpired(ctx, attempt.bookingId, now)) {
     return abandonAction(ctx, attempt, action?.providerReference ?? attempt.providerReference);
@@ -336,14 +339,13 @@ export async function settleOpenAuthorize(ctx: PayContext, attempt: AttemptRow):
 }
 
 /**
- * A declined last authorize: attempt n+1 with a new key (and maybe another method), after the
- * payment grace. When the hold has lost its rooms the booking is cancelled (hold_expired) and
- * HOLD_EXPIRED is thrown.
+ * A declined last authorize: attempt n+1 with a new key, the payment's method and token, after the
+ * payment grace. When the hold has lost its rooms the booking is cancelled (hold_expired) instead.
  */
 export async function startNewAttempt(
   ctx: PayContext,
   bookingId: string,
-  payment: PaymentInput | undefined,
+  payment: PaymentInput,
 ): Promise<void> {
   const now = ctx.deps.clock.now();
   const grace = ctx.deps.settings.paymentGraceSeconds;
@@ -361,7 +363,7 @@ export async function startNewAttempt(
       });
       return { expired: true as const };
     }
-    const method = payment?.method ?? last.method;
+    const { method } = payment;
     if (method !== booking.paymentMethod) {
       await tx.orm.public.Booking.where({ id: bookingId }).updateAndCount({
         paymentMethod: method,
@@ -373,6 +375,7 @@ export async function startNewAttempt(
       method,
       amountYen: booking.totalYen,
       providerReference: null,
+      paymentToken: payment.token ?? null,
       now,
     });
     return { booking: { ...booking, paymentMethod: method }, attempt };
@@ -380,9 +383,7 @@ export async function startNewAttempt(
   if (!started) return;
   if ('expired' in started) {
     ctx.tally.cancelled += 1;
-    throw new HotelError('HOLD_EXPIRED', 'The hold expired before the payment finished', {
-      bookingId,
-    });
+    return;
   }
   await sendAuthorize(ctx, started.booking, started.attempt);
 }
@@ -444,25 +445,35 @@ export async function settleFollowUp(
   result: PaymentResult,
 ): Promise<void> {
   const now = ctx.deps.clock.now();
-  const settled = await withBookingLocked(ctx.deps.db, attempt.bookingId, async (tx) => {
-    if (!(await casAttempt(tx, attempt, patchFor(result, now)))) return null;
-    if (result.outcome !== 'success') {
-      if (!isFinal(result)) return { end: 'open' as const, abandoned: null };
-      const abandoned =
-        attempt.operation === 'cancel_authorization'
-          ? await reopenAbandonedAuthorize(tx, attempt.bookingId)
-          : null;
-      return { end: 'failed' as const, abandoned };
-    }
-    if (attempt.operation === 'capture') {
-      await addPaid(tx, attempt.bookingId, attempt.amountYen);
-    } else if (attempt.operation === 'refund') {
-      await tx.orm.public.Booking.where({ id: attempt.bookingId }).updateAndCount((b, { fns }) => ({
-        refundedYen: fns.raw`${b.refundedYen} + ${attempt.amountYen}`.returns('pg/int4@1'),
-      }));
-    }
-    return { end: 'succeeded' as const, abandoned: null };
-  });
+  const settled = await withBookingLocked(
+    ctx.deps.db,
+    attempt.bookingId,
+    async (tx, _h, booking) => {
+      const patch = patchFor(result, now);
+      // An erased guest's booking keeps no provider text.
+      if (booking.anonymizedAt)
+        Object.assign(patch, { providerResponse: null, errorMessage: null });
+      if (!(await casAttempt(tx, attempt, patch))) return null;
+      if (result.outcome !== 'success') {
+        if (!isFinal(result)) return { end: 'open' as const, abandoned: null };
+        const abandoned =
+          attempt.operation === 'cancel_authorization'
+            ? await reopenAbandonedAuthorize(tx, attempt.bookingId)
+            : null;
+        return { end: 'failed' as const, abandoned };
+      }
+      if (attempt.operation === 'capture') {
+        await addPaid(tx, attempt.bookingId, attempt.amountYen);
+      } else if (attempt.operation === 'refund') {
+        await tx.orm.public.Booking.where({ id: attempt.bookingId }).updateAndCount(
+          (b, { fns }) => ({
+            refundedYen: fns.raw`${b.refundedYen} + ${attempt.amountYen}`.returns('pg/int4@1'),
+          }),
+        );
+      }
+      return { end: 'succeeded' as const, abandoned: null };
+    },
+  );
   if (!settled) return;
   if (settled.end !== 'open') ctx.tally.settled += 1;
   if (settled.end === 'succeeded' && attempt.operation === 'capture') ctx.tally.captured += 1;
@@ -472,25 +483,30 @@ export async function settleFollowUp(
 
 /**
  * An abandoned authorize whose cancel failed: a success (the guest finished just in time) is a late
- * success on a cancelled booking and is undone; a final answer, or none, ends it; an open or
- * inconclusive one leaves it unsettled for the next resolver run.
+ * success on a cancelled booking and is undone; a decline, or no record, ends it. Anything else (an
+ * open action, a failed lookup) leaves it unsettled and moves its requestedAt, so the resolver
+ * takes the attempts that waited longest first.
  */
 async function recheckAbandonedAuthorize(ctx: PayContext, authorize: AttemptRow): Promise<void> {
-  const result = await ctx.deps.payments.retrieve(retrieveRequestFor(authorize));
-  if (result?.outcome === 'success') {
-    return onAuthorized(ctx, authorize.bookingId, authorize, result);
+  const found = await ctx.deps.payments.retrieve(retrieveRequestFor(authorize));
+  if (found?.outcome === 'success') {
+    return onAuthorized(ctx, authorize.bookingId, authorize, found);
   }
-  if (result && !isFinal(result)) return;
-  const ended = await withBookingLocked(ctx.deps.db, authorize.bookingId, (tx) =>
-    casAttempt(tx, authorize, { retryable: false }),
+  const ends = found === null || found.outcome === 'declined';
+  const now = ctx.deps.clock.now();
+  const changed = await withBookingLocked(ctx.deps.db, authorize.bookingId, (tx) =>
+    casAttempt(tx, authorize, ends ? { retryable: false } : { requestedAt: now }),
   );
-  if (ended) ctx.tally.settled += 1;
+  if (changed && ends) ctx.tally.settled += 1;
 }
 
-/** An unsettled or stale capture, refund or cancel_authorization: retrieve, else resend its key. */
+/**
+ * An unsettled or stale capture, refund or cancel_authorization: a success or decline from retrieve
+ * settles it; otherwise (no record, or a failed lookup) its key is sent again.
+ */
 export async function settleOpenFollowUp(ctx: PayContext, attempt: AttemptRow): Promise<void> {
-  const result = await ctx.deps.payments.retrieve(retrieveRequestFor(attempt));
-  if (result && isFinal(result)) return settleFollowUp(ctx, attempt, result);
+  const found = await ctx.deps.payments.retrieve(retrieveRequestFor(attempt));
+  if (isSettledRecord(found)) return settleFollowUp(ctx, attempt, found);
   const now = ctx.deps.clock.now();
   const resent = await withBookingLocked(ctx.deps.db, attempt.bookingId, async (tx) => {
     const marked = await casAttempt(tx, attempt, {

@@ -50,16 +50,16 @@ export async function convertHold(
     missingDays.push(day);
   }
   await releaseExpiredOnDays(tx, missingDays, now);
-  for (const day of missingDays) {
-    if (!hasRoom(day, hold.rooms)) throw new InventoryLost(day.date);
-    const reclaimed = await tx.orm.public.NightAllocation.where({
-      holdId: hold.id,
-      inventoryDayId: day.id,
-    })
+  const full = missingDays.find((day) => !hasRoom(day, hold.rooms));
+  if (full) throw new InventoryLost(full.date);
+  if (missingDays.length > 0) {
+    const reclaimed = await tx.orm.public.NightAllocation.where({ holdId: hold.id })
+      .where((a) => a.inventoryDayId.in(missingDays.map((day) => day.id)))
       .where((a) => a.releasedAt.isNotNull())
       .updateAndCount({ releasedAt: null, bookingId: booking.id, expiresAt: null });
-    if (reclaimed !== 1) throw new InventoryLost(day.date);
-    await addRooms(tx, day, hold.rooms);
+    const [first] = missingDays;
+    if (reclaimed !== missingDays.length && first) throw new InventoryLost(first.date);
+    await addRooms(tx, missingDays, hold.rooms);
   }
   await markHoldConverted(tx, hold.id);
   await setBookingStatus(tx, booking, 'confirmed', { confirmedAt: now });

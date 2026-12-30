@@ -190,7 +190,38 @@ ignored, because the write has already committed: handle your own errors there.
 
 `POST /bookings` (same `holdId`) and `POST /bookings/:id/payment` are idempotent: once the payment is
 settled they answer `confirmed` or `failed` from the booking, so "Check again" after a lost
-response, or a return from a wallet after another tab finished, shows the real result.
+response, or a return from a wallet after another tab finished, shows the real result. After a
+decline, a new attempt comes only from `POST /bookings/:id/payment` with a `payment` whose token is
+new; the same body again, an empty body, or `POST /bookings` again answers the decline. A
+tokenless method (a wallet) cannot be told apart, so a resent wallet retry starts a new session.
+
+The public routes take a hold or booking id and nothing else. The id travels in wallet return URLs
+(browser history, provider logs), and with it anyone could read the booking's names and dates,
+release a pending booking's hold or use up its declines. Bind them to the browser that booked, in
+front of the handler:
+
+```ts
+// GET and DELETE /holds/:id, POST /bookings (its body names the hold), POST /bookings/:id/payment
+const owned = /^\/api\/hotel\/(holds\/[^/]+|bookings(\/[^/]+\/payment)?)$/;
+async function guarded(request: Request): Promise<Response> {
+  if (owned.test(new URL(request.url).pathname) && !(await ownedByBrowser(request.clone()))) {
+    return Response.json(
+      { error: { code: 'NOT_FOUND', message: 'Not found', details: {} } },
+      {
+        status: 404,
+      },
+    );
+  }
+  return api.handle(request);
+}
+export const GET = guarded;
+export const POST = guarded;
+export const DELETE = guarded;
+```
+
+where `ownedByBrowser` reads the hold or booking id from the path (or the body of `POST /bookings`)
+and compares it with the ids in an HttpOnly cookie the site sets from `onChange` (`hold_created`,
+`booking_changed`).
 
 ## Browser code
 
@@ -220,7 +251,7 @@ same checks as the server. `"sideEffects": false` lets the bundler drop the rest
   checkout limits.
 - `paymentGraceSeconds` and `paymentAttemptStaleSeconds`: your payment adapters must give up and
   answer `timeout` well within `paymentAttemptStaleSeconds`, which must not exceed
-  `paymentGraceSeconds`.
+  `paymentGraceSeconds` (`createHotelDeps` throws otherwise).
 
 ## Payment adapters
 
@@ -228,6 +259,22 @@ The site implements `PaymentPort` (`/payments`). Every request carries an idempo
 key must never move money twice. An authorize may answer `success` with status `authorized`, or
 `captured` for a wallet that charges at once; `action_required` with a redirect URL or QR data for
 flows the guest finishes at the provider; `declined`; `timeout`; or `error`.
+
+TheHotel resends a key whenever an answer is unknown, so each answer has to say what happened:
+
+- A resend carries the same fields as the first send (amount, method, `paymentToken`, reference,
+  description, customer name, email and phone, metadata). Only `customer.ip` may differ (the IP of
+  the request that resends it, null from the background resolver), so keep it out of whatever the
+  provider compares for idempotency.
+- `error` with `retryable: false` means the provider certainly did not do the operation and never
+  will for that key (for example it refused the request as invalid): TheHotel ends the attempt,
+  and for an authorize cancels the booking. When you cannot tell (an outage, your own API key
+  refused, an answer you cannot read), answer `timeout` or `retryable: true`.
+- `retrieve` answers the provider's record (`success`, `declined`, `action_required`) or null when
+  the provider never saw the key. A lookup that fails answers `timeout` or `error`; TheHotel never
+  takes either as the record and sends the same key again instead.
+- Reject only on a programming error. The resolver counts such a rejection in `failed`, passes it
+  to `onError`, and settles the other attempts.
 
 `retrieve` reports the provider's record for a key, including an open action. It gets the
 attempt's `providerReference`, `method` and `amountYen`, and for an authorize the `providerReturn`
@@ -241,6 +288,11 @@ action the guest never finishes ends when the hold expires: the resolver calls
 
 Adapters may run on many instances. Keep no outcome only in process memory: derive it from the
 request or the provider reference, or read the attempt TheHotel stored.
+
+A guest at a wallet's redirect or QR code cannot switch method or give the room back until the
+session ends: the provider may still take the money, so TheHotel starts no second payment and
+releases no rooms while it is open. It ends when the guest finishes or cancels at the provider, or
+when the hold expires (then the resolver cancels the session).
 
 ## Admin pages and the guard
 
@@ -257,6 +309,11 @@ const page = await listBookingsForAdmin(hotel, admin, { limit: 50 });
 `requireAdmin` refuses cross-site requests (`Sec-Fetch-Site`) before the guard runs and returns the
 `VerifiedAdmin` every admin service needs. The guard should allow only the hosts it serves (compare
 `headers.get('host')` with a list), which also defeats DNS rebinding against a local admin.
+
+Guest names, emails and special requests in admin rows, booking views and email payloads are what
+the guest typed. Names cannot hold `<` or `>`, but escape every such value in HTML (React does) and
+in the `html` part of an email, and neutralize a leading `=`, `+`, `-` or `@` in any spreadsheet
+export.
 
 ## Running on serverless hosts and Neon
 
@@ -281,7 +338,20 @@ const page = await listBookingsForAdmin(hotel, admin, { limit: 50 });
 
   and also run all three, without `bookingId`, from a scheduled job as a fallback. How often a
   scheduled job may run depends on your host and plan, which TheHotel does not assume: with a daily
-  job alone, an email whose `after()` work was lost waits up to a day.
+  job alone, an email whose `after()` work was lost waits up to a day. Each call handles at most
+  `limit` items (100 holds for the sweep, 50 attempts for the resolver, by default), so a job that
+  runs rarely calls again while a call used its whole limit, within the time the job may run:
+
+  ```ts
+  let swept = 100;
+  while (swept === 100) swept = (await sweepExpiredHolds(hotel)).released;
+  await resolvePendingPayments(paymentDeps, {
+    onError: (error, attempt) => console.error('payment not settled', attempt, error),
+  });
+  ```
+
+  `onError` is the place to log an attempt the resolver could not settle (its adapter threw); the
+  next run tries it again.
 
 ## What was proven
 

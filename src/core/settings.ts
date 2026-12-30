@@ -9,7 +9,7 @@ export interface HotelSettings {
   maxPaymentDeclines: number;
   /**
    * Each authorize call keeps the hold's rooms until at least now + this, so a payment in flight
-   * never loses its rooms to expiry. Keep it at or above paymentAttemptStaleSeconds.
+   * never loses its rooms to expiry. At least paymentAttemptStaleSeconds (resolveSettings checks).
    */
   paymentGraceSeconds: number;
   /**
@@ -51,9 +51,16 @@ export const DEFAULT_SETTINGS: HotelSettings = {
 
 export const MIN_CLIENT_KEY_SECRET_LENGTH = 32;
 
-/** Throws when clientIpHeader is set without a clientKeySecret of at least 32 characters. */
+/**
+ * Throws when clientIpHeader is set without a clientKeySecret of at least 32 characters, and when
+ * paymentAttemptStaleSeconds exceeds paymentGraceSeconds (a crashed authorize would lose its rooms
+ * before it may be sent again).
+ */
 export function resolveSettings(overrides: Partial<HotelSettings> = {}): HotelSettings {
   const settings = { ...DEFAULT_SETTINGS, ...overrides };
+  if (settings.paymentAttemptStaleSeconds > settings.paymentGraceSeconds) {
+    throw new Error('paymentAttemptStaleSeconds must not exceed paymentGraceSeconds');
+  }
   if (
     settings.clientIpHeader &&
     (settings.clientKeySecret ?? '').length < MIN_CLIENT_KEY_SECRET_LENGTH

@@ -1,6 +1,12 @@
 import { buildPolicySnapshot } from '../cancellation/policy.ts';
-import { HotelError } from '../core/errors.ts';
-import type { IsoDate, PolicySnapshot, TierKind } from '../core/types.ts';
+import { HotelError, isHotelError } from '../core/errors.ts';
+import type {
+  CancellationRule,
+  IsoDate,
+  LocalTime,
+  PolicySnapshot,
+  TierKind,
+} from '../core/types.ts';
 import type { HotelQueryable } from '../db/client.ts';
 import { quoteRatePlan } from '../pricing/load.ts';
 import type { PriceQuote } from '../pricing/types.ts';
@@ -24,14 +30,45 @@ export function isBookable(offer: Offer): boolean {
   return offer.active && offer.roomType.active && offer.roomType.property.active;
 }
 
+export interface PlanWithPolicy {
+  refundable: boolean;
+  cancellationPolicy: { code: string; rules: readonly CancellationRule[] } | null;
+}
+
+/** A rate plan's policy for a check-in, or null when its stored rules break the policy rules. */
+export function planPolicy(
+  plan: PlanWithPolicy,
+  checkIn: IsoDate,
+  checkInTime: LocalTime,
+): PolicySnapshot | null {
+  try {
+    return buildPolicySnapshot({
+      refundable: plan.refundable,
+      policyCode: plan.cancellationPolicy?.code ?? null,
+      rules: plan.cancellationPolicy?.rules ?? [],
+      checkIn,
+      checkInTime,
+    });
+  } catch (error) {
+    if (isHotelError(error) && error.code === 'CANCELLATION_RULES_INVALID') return null;
+    throw error;
+  }
+}
+
+/** The offer's policy. Stored rules that break the policy rules are a server fault (500). */
 export function policyFor(offer: Offer, checkIn: IsoDate): PolicySnapshot {
-  return buildPolicySnapshot({
-    refundable: offer.refundable,
-    policyCode: offer.cancellationPolicy?.code ?? null,
-    rules: offer.cancellationPolicy?.rules ?? [],
-    checkIn,
-    checkInTime: offer.roomType.property.checkInTime,
-  });
+  const policy = planPolicy(offer, checkIn, offer.roomType.property.checkInTime);
+  if (!policy) throw new Error(`rate plan ${offer.id} has invalid cancellation rules`);
+  return policy;
+}
+
+/** The policy the guest reviews and the booking stores: the hold's own snapshot. */
+export function holdPolicy(
+  hold: Pick<HoldRow, 'policySnapshot' | 'checkIn'>,
+  offer: Offer,
+): PolicySnapshot {
+  const kept = hold.policySnapshot as unknown as PolicySnapshot | null;
+  return kept ?? policyFor(offer, hold.checkIn as IsoDate);
 }
 
 export function toHoldView(
@@ -78,7 +115,8 @@ export function toHoldView(
 
 /**
  * The hold as the guest-details and review step shows it. A hold with a booking shows the booking's
- * stored quote and policy; otherwise both are worked out again from the rate plan.
+ * stored quote and policy; otherwise the quote is worked out again from the rate plan and the
+ * policy is the one the hold stored, which the booking will store.
  */
 export async function loadHoldView(db: HotelQueryable, holdId: string): Promise<HoldView> {
   const hold = await db.orm.public.Hold.where({ id: holdId }).first();
@@ -99,5 +137,5 @@ export async function loadHoldView(db: HotelQueryable, holdId: string): Promise<
   const stay = { checkIn: hold.checkIn as IsoDate, checkOut: hold.checkOut as IsoDate };
   const occupancy = { adults: hold.adults, children: hold.children, rooms: hold.rooms };
   const quote = await quoteRatePlan(db, { ratePlanId: hold.ratePlanId, stay, occupancy });
-  return toHoldView(hold, offer, quote, policyFor(offer, stay.checkIn));
+  return toHoldView(hold, offer, quote, holdPolicy(hold, offer));
 }

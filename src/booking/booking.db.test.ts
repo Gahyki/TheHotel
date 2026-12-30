@@ -9,10 +9,13 @@ import { createHold, getHold, releaseHold, sweepExpiredHolds } from '../inventor
 import { enqueueBookingMessage } from '../outbox/enqueue.ts';
 import type { BookingMessagePayload } from '../outbox/types.ts';
 import {
+  type AuthorizeRequest,
   type PaymentOperation,
   type PaymentResult,
   paymentIdempotencyKey,
 } from '../payments/port.ts';
+import { deferred, waitForLockWaiters } from '../profiles/db-test-helpers.ts';
+import { eraseProfile } from '../profiles/store.ts';
 import type { GuestInput } from '../profiles/types.ts';
 import { createTestAdmin, findInventoryDrift } from '../testing/bookings.ts';
 import { createTestClock, type TestClock } from '../testing/clock.ts';
@@ -192,6 +195,25 @@ const key = (bookingId: string, operation: PaymentOperation, attemptNo = 1) =>
 /** A lookup that got no answer in time: the provider may or may not have the payment. */
 const TIMED_OUT: PaymentResult = { outcome: 'timeout', operation: 'authorize', elapsedMs: 30_000 };
 
+/** A lookup that failed for its own reason (the adapter's key was refused): not a record. */
+const LOOKUP_FAILED: PaymentResult = {
+  outcome: 'error',
+  operation: 'authorize',
+  errorCode: 'unauthorized',
+  message: 'Invalid API key.',
+  retryable: false,
+  providerResponse: {},
+};
+
+const DECLINED: PaymentResult = {
+  outcome: 'declined',
+  operation: 'authorize',
+  declineCode: 'card_declined',
+  message: 'Declined.',
+  providerReference: null,
+  providerResponse: {},
+};
+
 async function payloads(db: HotelDb, bookingId: string) {
   const rows = await db.orm.public.OutboundMessage.where({ bookingId })
     .orderBy((m) => m.kind.asc())
@@ -234,7 +256,7 @@ describeDb('placeBooking and retryPayment', (database) => {
     });
     expect(booking.reference).toMatch(/^[0-9A-HJKMNP-TV-Z]{10}$/);
     expect(booking.policy.text).toBe(renderPolicyText(booking.policy.snapshot, 'ko'));
-    expect(booking.policy.text).toContain('2028년 2월 26일 (토) 15:00 JST');
+    expect(booking.policy.text).toContain('2028년 2월 26일(토) 15:00 JST');
     expect(await s.attempts(booking.id)).toEqual([
       ['authorize', 1, 'succeeded'],
       ['capture', 1, 'succeeded'],
@@ -322,7 +344,10 @@ describeDb('placeBooking and retryPayment', (database) => {
     });
     expect(first.booking.status).toBe('pending');
     expect(await s.free()).toBe(0);
-    const second = await retryPayment(s.deps, { bookingId: first.booking.id });
+    const second = await retryPayment(s.deps, {
+      bookingId: first.booking.id,
+      payment: { method: 'card', token: 'tok_second' },
+    });
     expect(second).toMatchObject({ outcome: 'declined', attemptsLeft: 1 });
     const third = await retryPayment(s.deps, {
       bookingId: first.booking.id,
@@ -517,6 +542,7 @@ describeDb('placeBooking and retryPayment', (database) => {
       cancelled: 0,
       captured: 1,
       refunded: 0,
+      failed: 0,
     });
     expect((await getBooking(s.deps, bookingId)).status).toBe('confirmed');
   });
@@ -539,6 +565,7 @@ describeDb('placeBooking and retryPayment', (database) => {
       cancelled: 1,
       captured: 0,
       refunded: 0,
+      failed: 0,
     });
     const view = await getBooking(s.deps, bookingId);
     expect(view).toMatchObject({
@@ -1017,16 +1044,17 @@ describeDb('placeBooking and retryPayment', (database) => {
     expect((await getBooking(s.deps, third)).status).toBe('pending');
   });
 
-  it('ends an unsettled payment whose hold lost its rooms, with HOLD_EXPIRED', async () => {
+  it('ends an unsettled payment whose hold lost its rooms, answering failed each time', async () => {
     const s = await setup();
     s.port.queue('authorize', 'timeout');
     const holdId = await s.hold();
     const placed = await s.place(holdId);
     s.clock.advance({ minutes: 16 });
     await s.hold();
-    expect(await failure(retryPayment(s.deps, { bookingId: placed.booking.id }))).toBe(
-      'HOLD_EXPIRED',
-    );
+    expect(await retryPayment(s.deps, { bookingId: placed.booking.id })).toMatchObject({
+      outcome: 'failed',
+      reason: 'hold_expired',
+    });
     const view = await getBooking(s.deps, placed.booking.id);
     expect(view).toMatchObject({ status: 'cancelled', cancellation: { code: 'hold_expired' } });
     expect(view.payment.attempts).toMatchObject([
@@ -1047,7 +1075,10 @@ describeDb('placeBooking and retryPayment', (database) => {
     s.clock.advance({ minutes: 16 });
     expect(await sweepExpiredHolds(s.deps)).toEqual({ released: 1 });
     vi.spyOn(s.port, 'retrieve').mockResolvedValueOnce(TIMED_OUT);
-    expect(await failure(retryPayment(s.deps, { bookingId }))).toBe('HOLD_EXPIRED');
+    expect(await retryPayment(s.deps, { bookingId })).toMatchObject({
+      outcome: 'failed',
+      reason: 'hold_expired',
+    });
     expect(await getBooking(s.deps, bookingId)).toMatchObject({
       status: 'cancelled',
       cancellation: { by: 'system', code: 'hold_expired' },
@@ -1077,7 +1108,7 @@ describeDb('placeBooking and retryPayment', (database) => {
     s.clock.advance({ minutes: 16 });
     await sweepExpiredHolds(s.deps);
     vi.spyOn(s.port, 'retrieve').mockResolvedValueOnce(TIMED_OUT);
-    expect(await failure(retryPayment(s.deps, { bookingId }))).toBe('HOLD_EXPIRED');
+    expect((await retryPayment(s.deps, { bookingId })).outcome).toBe('failed');
     expect(await resolvePendingPayments(s.deps)).toMatchObject({ settled: 1, cancelled: 0 });
     expect((await getBooking(s.deps, bookingId)).payment.attempts).toMatchObject([
       { status: 'failed', errorCode: 'hold_expired', retryable: false },
@@ -1092,9 +1123,10 @@ describeDb('placeBooking and retryPayment', (database) => {
     s.port.queue('authorize', 'declined');
     const revived = await s.place(await s.hold());
     s.clock.advance({ minutes: 16 });
-    expect((await retryPayment(s.deps, { bookingId: revived.booking.id })).outcome).toBe(
-      'confirmed',
-    );
+    const again = { method: 'card' as const, token: 'tok_again' };
+    expect(
+      (await retryPayment(s.deps, { bookingId: revived.booking.id, payment: again })).outcome,
+    ).toBe('confirmed');
 
     s.port.queue('authorize', 'declined');
     const lostHold = await s.hold({ stay: stayOf('2028-03-02', '2028-03-03') });
@@ -1102,10 +1134,14 @@ describeDb('placeBooking and retryPayment', (database) => {
     s.clock.advance({ minutes: 16 });
     await s.hold({ stay: stayOf('2028-03-02', '2028-03-03') });
     await s.hold({ stay: stayOf('2028-03-02', '2028-03-03') });
-    expect(await failure(retryPayment(s.deps, { bookingId: lost.booking.id }))).toBe(
-      'HOLD_EXPIRED',
-    );
-    expect((await getBooking(s.deps, lost.booking.id)).cancellation?.code).toBe('hold_expired');
+    expect(
+      await retryPayment(s.deps, { bookingId: lost.booking.id, payment: again }),
+    ).toMatchObject({
+      outcome: 'failed',
+      reason: 'hold_expired',
+      booking: { status: 'cancelled' },
+    });
+    expect(s.calls('authorize')).toHaveLength(3);
   });
 
   it('cancels with hold_expired a decline that arrives after the sweep released the hold', async () => {
@@ -1140,7 +1176,7 @@ describeDb('placeBooking and retryPayment', (database) => {
 
   it('refuses a moved price, an expired or released hold, unaccepted terms and an unknown method', async () => {
     const s = await setup({ total: 3 });
-    const holdId = await s.hold();
+    const holdId = await s.hold({ clientKey: 'c'.repeat(64) });
     expect(await failure(s.place(holdId, { acceptTerms: false }))).toBe('VALIDATION_FAILED');
     expect(await failure(s.place(holdId, { payment: { method: 'paypal' as 'card' } }))).toBe(
       'VALIDATION_FAILED',
@@ -1151,18 +1187,26 @@ describeDb('placeBooking and retryPayment', (database) => {
     await s.db.orm.public.RatePlan.where({ id: s.ratePlanId }).updateAndCount({
       nightlyRateYen: 31_000,
     });
+    expect(await s.free()).toBe(2);
     await expect(s.place(holdId)).rejects.toMatchObject({
       code: 'PRICE_CHANGED',
       details: { quotedTotalYen: TOTAL, totalYen: TOTAL + 2_200 },
     });
+    expect(await s.db.orm.public.Hold.where({ id: holdId }).first()).toMatchObject({
+      status: 'released',
+      releaseReason: 'expired',
+      clientKey: null,
+    });
+    expect(await s.free()).toBe(3);
     await s.db.orm.public.RatePlan.where({ id: s.ratePlanId }).updateAndCount({
       nightlyRateYen: 30_000,
     });
     const released = await s.hold();
     await releaseHold(s.deps, released, 'guest_abandoned');
     expect(await failure(s.place(released))).toBe('HOLD_NOT_ACTIVE');
+    const expiring = await s.hold();
     s.clock.advance({ minutes: 15 });
-    expect(await failure(s.place(holdId))).toBe('HOLD_EXPIRED');
+    expect(await failure(s.place(expiring))).toBe('HOLD_EXPIRED');
     expect(await failure(s.place('00000000-0000-4000-8000-000000000000'))).toBe('HOLD_NOT_FOUND');
     expect(
       await s.db.orm.public.Booking.where({ propertyId: s.fixture.property.id }).all(),
@@ -1194,6 +1238,229 @@ describeDb('placeBooking and retryPayment', (database) => {
     expect(generate).toHaveBeenCalledTimes(2);
     expect(second.booking.reference).not.toBe(first.booking.reference);
   });
+
+  it('refuses a new attempt on an expired hold whose night a rival is taking at that moment', async () => {
+    const s = await setup();
+    const { url } = database();
+    s.port.queue('authorize', 'declined');
+    const bookingId = (await s.place(await s.hold())).booking.id;
+    s.clock.advance({ minutes: 16 });
+    // The rival's hold insert waits on this lock (its foreign key) after it took the night.
+    const locked = deferred();
+    const release = deferred();
+    const blocker = s.db.transaction(async (tx) => {
+      await tx.orm.public.RatePlan.where({ id: s.nonRefundablePlanId }).forUpdate().first();
+      locked.resolve();
+      await release.promise;
+    });
+    await locked.promise;
+    const rival = s.hold({ ratePlanId: s.nonRefundablePlanId });
+    await waitForLockWaiters(url, 1);
+    const payment = { method: 'card' as const, token: 'tok_again' };
+    const retry = retryPayment(s.deps, { bookingId, payment });
+    await waitForLockWaiters(url, 2);
+    release.resolve();
+    await blocker;
+    await rival;
+    expect(await retry).toMatchObject({ outcome: 'failed', reason: 'hold_expired' });
+    expect(s.calls('authorize')).toHaveLength(1);
+  });
+
+  it('books the policy the guest reviewed on the hold, whatever the plan says later', async () => {
+    const s = await setup();
+    const holdId = await s.hold();
+    const reviewed = (await getHold(s.deps, holdId)).policy;
+    const orm = s.db.orm.public;
+    const later = [{ hoursBeforeCheckIn: 168, chargeBasisPoints: 0 }];
+    await orm.CancellationPolicy.where({ id: s.fixture.policy.id }).updateAndCount({
+      rules: later,
+    });
+    await orm.Property.where({ id: s.fixture.property.id }).updateAndCount({
+      checkInTime: '22:00',
+    });
+    expect((await getHold(s.deps, holdId)).policy).toEqual(reviewed);
+    const placed = await s.place(holdId);
+    expect(placed.booking.policy).toEqual({
+      text: renderPolicyText(reviewed, 'ko'),
+      locale: 'ko',
+      snapshot: reviewed,
+    });
+    expect(placed.booking.checkInAt).toEqual(new Date(reviewed.checkInAt));
+    const older = await s.hold({ stay: stayOf('2028-03-02', '2028-03-03') });
+    await orm.Hold.where({ id: older }).updateAndCount({ policySnapshot: null });
+    expect((await getHold(s.deps, older)).policy).toMatchObject({
+      rules: later,
+      checkInTime: '22:00',
+    });
+  });
+
+  it('never takes a failed lookup as the answer, so a charge that went through confirms', async () => {
+    const s = await setup({ timeoutsApplied: true, authorizeCaptures: true });
+    s.port.queue('authorize', 'timeout');
+    const bookingId = (await s.place(await s.hold())).booking.id;
+    vi.spyOn(s.port, 'retrieve').mockResolvedValueOnce(LOOKUP_FAILED);
+    expect(await retryPayment(s.deps, { bookingId })).toMatchObject({
+      outcome: 'confirmed',
+      booking: { payment: { paidYen: TOTAL, refundedYen: 0 } },
+    });
+    expect(s.calls('authorize')).toEqual([
+      key(bookingId, 'authorize'),
+      key(bookingId, 'authorize'),
+    ]);
+    expect(s.port.applied('authorize')).toEqual([key(bookingId, 'authorize')]);
+    expect(s.port.applied('refund')).toEqual([]);
+  });
+
+  it('resends a capture whose lookup failed instead of ending it', async () => {
+    const s = await setup({ timeoutsApplied: true });
+    s.port.queue('capture', 'timeout');
+    const bookingId = (await s.place(await s.hold())).booking.id;
+    vi.spyOn(s.port, 'retrieve').mockResolvedValueOnce({ ...LOOKUP_FAILED, operation: 'capture' });
+    expect(await resolvePendingPayments(s.deps)).toMatchObject({ captured: 1, failed: 0 });
+    expect(await s.attempts(bookingId)).toEqual([
+      ['authorize', 1, 'succeeded'],
+      ['capture', 1, 'succeeded'],
+    ]);
+    expect((await getBooking(s.deps, bookingId)).payment.paidYen).toBe(TOTAL);
+    expect(s.port.applied('capture')).toEqual([key(bookingId, 'capture')]);
+  });
+
+  it('resends an attempt with the method and token it was first sent with', async () => {
+    const s = await setup();
+    s.port.queue('authorize', 'timeout', 'timeout');
+    const sent: Array<Pick<AuthorizeRequest, 'method' | 'paymentToken'> & { ip: string | null }> =
+      [];
+    const authorize = s.port.authorize;
+    vi.spyOn(s.port, 'authorize').mockImplementation((request) => {
+      sent.push({
+        method: request.method,
+        paymentToken: request.paymentToken,
+        ip: request.customer.ip,
+      });
+      return authorize(request);
+    });
+    const bookingId = (await s.place(await s.hold())).booking.id;
+    const other = { method: 'alipay' as const, token: 'tok_other' };
+    await retryPayment(s.deps, { bookingId, payment: other, clientIp: '198.51.100.7' });
+    expect((await resolvePendingPayments(s.deps)).confirmed).toBe(1);
+    const first = { method: 'card', paymentToken: 'tok_test' };
+    expect(sent).toEqual([
+      { ...first, ip: '203.0.113.9' },
+      { ...first, ip: '198.51.100.7' },
+      { ...first, ip: null },
+    ]);
+    expect(s.calls('authorize')).toEqual([1, 1, 1].map((n) => key(bookingId, 'authorize', n)));
+  });
+
+  it('answers a resent request or an empty retry after a decline from the booking', async () => {
+    const s = await setup();
+    s.port.queue('authorize', 'declined', 'declined');
+    const holdId = await s.hold();
+    const first = await s.place(holdId);
+    expect(first).toMatchObject({ outcome: 'declined', attemptsLeft: 2 });
+    const bookingId = first.booking.id;
+    const declinedOnce = { outcome: 'declined', attemptsLeft: 2 };
+    expect(await s.place(holdId)).toMatchObject(declinedOnce);
+    const other = { method: 'card' as const, token: 'tok_other' };
+    expect(await s.place(holdId, { payment: other })).toMatchObject(declinedOnce);
+    expect(await retryPayment(s.deps, { bookingId })).toMatchObject(declinedOnce);
+    const resent = { method: 'card' as const, token: 'tok_test' };
+    expect(await retryPayment(s.deps, { bookingId, payment: resent })).toMatchObject(declinedOnce);
+    expect(s.calls('authorize')).toEqual([key(bookingId, 'authorize')]);
+    const fresh = { bookingId, payment: { method: 'card' as const, token: 'tok_fresh' } };
+    const declinedTwice = { outcome: 'declined', attemptsLeft: 1 };
+    expect(await retryPayment(s.deps, fresh)).toMatchObject(declinedTwice);
+    expect(await retryPayment(s.deps, fresh)).toMatchObject(declinedTwice);
+    expect(s.calls('authorize')).toEqual([1, 2].map((n) => key(bookingId, 'authorize', n)));
+  });
+
+  it('settles the other attempts when one adapter call rejects, and reports it', async () => {
+    const s = await setup({ total: 2 });
+    s.port.queue('authorize', 'timeout', 'timeout');
+    const first = (await s.place(await s.hold())).booking.id;
+    s.clock.advance({ seconds: 1 });
+    const second = (await s.place(await s.hold())).booking.id;
+    const retrieve = s.port.retrieve;
+    vi.spyOn(s.port, 'retrieve').mockImplementation((request) =>
+      request.idempotencyKey === key(first, 'authorize')
+        ? Promise.reject(new Error('adapter bug'))
+        : retrieve(request),
+    );
+    const errors: unknown[] = [];
+    const onError = (error: unknown, attempt: unknown) => errors.push([String(error), attempt]);
+    expect(await resolvePendingPayments(s.deps, { onError })).toMatchObject({
+      confirmed: 1,
+      failed: 1,
+    });
+    expect(errors).toEqual([
+      ['Error: adapter bug', { bookingId: first, operation: 'authorize', attemptNo: 1 }],
+    ]);
+    expect((await getBooking(s.deps, second)).status).toBe('confirmed');
+    expect(await s.attempts(first)).toEqual([['authorize', 1, 'timed_out']]);
+  });
+
+  it('shows an action whose answer was lost while the hold lasts', async () => {
+    const s = await setup();
+    s.port.queue('authorize', 'action_required');
+    const authorize = s.port.authorize;
+    vi.spyOn(s.port, 'authorize').mockImplementationOnce(async (request) => {
+      await authorize(request);
+      return TIMED_OUT;
+    });
+    const placed = await s.place(await s.hold(), { payment: { method: 'wechat_pay' } });
+    expect(placed).toMatchObject({ outcome: 'pending', reason: 'timeout' });
+    expect(await retryPayment(s.deps, { bookingId: placed.booking.id })).toMatchObject({
+      outcome: 'action_required',
+      action: { type: 'redirect' },
+    });
+    expect(await s.attempts(placed.booking.id)).toEqual([['authorize', 1, 'requires_action']]);
+  });
+
+  it('cancels an expired session whose lookup failed, and lets the cancel decide', async () => {
+    const s = await setup();
+    s.port.queue('authorize', 'action_required');
+    const bookingId = (await s.place(await s.hold())).booking.id;
+    s.clock.advance({ minutes: 15 });
+    vi.spyOn(s.port, 'retrieve').mockResolvedValueOnce(TIMED_OUT);
+    expect(await resolvePendingPayments(s.deps)).toMatchObject({ settled: 2, cancelled: 1 });
+    expect(await s.attempts(bookingId)).toEqual([
+      ['authorize', 1, 'failed'],
+      ['cancel_authorization', 1, 'succeeded'],
+    ]);
+    expect((await getBooking(s.deps, bookingId)).cancellation?.code).toBe('hold_expired');
+  });
+
+  it('ends with its decline a payment found declined after its booking was cancelled', async () => {
+    const s = await setup();
+    s.port.queue('authorize', 'timeout');
+    const bookingId = (await s.place(await s.hold())).booking.id;
+    s.clock.advance({ minutes: 16 });
+    await sweepExpiredHolds(s.deps);
+    vi.spyOn(s.port, 'retrieve').mockResolvedValueOnce(TIMED_OUT).mockResolvedValueOnce(DECLINED);
+    expect((await retryPayment(s.deps, { bookingId })).outcome).toBe('failed');
+    expect(await resolvePendingPayments(s.deps)).toMatchObject({ settled: 1, failed: 0 });
+    expect(await s.attempts(bookingId)).toEqual([['authorize', 1, 'declined']]);
+    expect(await resolvePendingPayments(s.deps)).toMatchObject({ settled: 0 });
+    expect((await getBooking(s.deps, bookingId)).cancellation?.code).toBe('hold_expired');
+  });
+
+  it('takes the attempts that waited longest first, so abandoned sessions do not block a refund', async () => {
+    const s = await setup({ total: 4 });
+    s.port.queue('authorize', 'action_required', 'action_required', 'action_required');
+    s.port.queue('cancel_authorization', 'declined', 'declined', 'declined');
+    for (let i = 0; i < 3; i++) await s.place(await s.hold());
+    s.clock.advance({ minutes: 15 });
+    expect(await resolvePendingPayments(s.deps)).toMatchObject({ cancelled: 3 });
+    const bookingId = (await s.place(await s.hold())).booking.id;
+    s.clock.advance({ seconds: 1 });
+    s.port.queue('refund', 'timeout');
+    await cancelBooking(s.deps, { bookingId, admin: await createTestAdmin() });
+    s.clock.advance({ seconds: 1 });
+    expect(await resolvePendingPayments(s.deps, { limit: 3 })).toMatchObject({ refunded: 0 });
+    s.clock.advance({ seconds: 1 });
+    expect(await resolvePendingPayments(s.deps, { limit: 3 })).toMatchObject({ refunded: 1 });
+    expect((await getBooking(s.deps, bookingId)).payment.refundedYen).toBe(TOTAL);
+  });
 });
 
 describeDb('cancelBooking, stay transitions and the outbox', (database) => {
@@ -1210,6 +1477,24 @@ describeDb('cancelBooking, stay transitions and the outbox', (database) => {
   /** 1 March 2028, one night: 30,000 + cleaning 3,000 + 10% tax. Check-in 15:00 JST = 06:00Z. */
   const marchFirst = stayOf('2028-03-01', '2028-03-02');
   const MARCH_TOTAL = 36_300;
+
+  it('keeps no staff note or provider text on a booking cancelled after its guest was erased', async () => {
+    const s = await setup();
+    const placed = await s.place(await s.hold({ stay: marchFirst }));
+    const bookingId = placed.booking.id;
+    expect(await eraseProfile(s.deps, placed.booking.guestProfileId)).toBe('anonymized');
+    const cancelled = await cancelBooking(s.deps, {
+      bookingId,
+      admin: await createTestAdmin(),
+      reason: 'Ms Kim called from +821012345678',
+    });
+    expect(cancelled.booking.cancellation).toMatchObject({ code: 'staff_cancelled', reason: null });
+    expect(cancelled.booking.payment.refundedYen).toBe(MARCH_TOTAL);
+    const refund = await s.db.orm.public.PaymentAttempt.where({ bookingId, operation: 'refund' })
+      .select('status', 'providerResponse', 'errorMessage')
+      .first();
+    expect(refund).toEqual({ status: 'succeeded', providerResponse: null, errorMessage: null });
+  });
 
   it('refunds by the stored policy, measured in Asia/Tokyo', async () => {
     const s = await setup();
@@ -1307,6 +1592,7 @@ describeDb('cancelBooking, stay transitions and the outbox', (database) => {
       cancelled: 0,
       captured: 0,
       refunded: 1,
+      failed: 0,
     });
     expect(s.calls('refund')).toEqual([
       key(placed.booking.id, 'refund'),
@@ -1487,6 +1773,10 @@ describeDb('cancelBooking, stay transitions and the outbox', (database) => {
     await s.db.transaction((tx) =>
       enqueueBookingMessage(tx, { kind: 'booking_confirmation', bookingId, now: s.clock.now() }),
     );
+    // A later change of the property's time leaves the booking's own check-in time in its emails.
+    await s.db.orm.public.Property.where({ id: s.fixture.property.id }).updateAndCount({
+      checkInTime: '14:00',
+    });
     await cancelBooking(s.deps, { bookingId, admin: await createTestAdmin() });
     await s.db.transaction((tx) =>
       enqueueBookingMessage(tx, { kind: 'booking_cancellation', bookingId, now: s.clock.now() }),

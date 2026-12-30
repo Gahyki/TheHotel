@@ -12,9 +12,11 @@ deployment, payment adapters, mail delivery and authentication, and passes them 
   the nights that exist (2028-02-28, 2028-02-29; 2029-02-28, 2029-03-01). Search, quotes, holds and
   the calendar parse their dates first (`parseStay`, `parseIsoDate`), so 2027-02-29 is refused with
   `DATE_INVALID` before any query. Code: `src/dates/calendar.ts`.
-- **Cancellation windows in JST.** At booking, the property's check-in time on the check-in date in
-  Asia/Tokyo (from the IANA zone, `hotelLocalToInstant`) becomes one instant, `checkInAt`, stored in
-  the booking's `PolicySnapshot` with the windows and the text the guest saw.
+- **Cancellation windows in JST.** When a hold is made, the property's check-in time on the
+  check-in date in Asia/Tokyo (from the IANA zone, `hotelLocalToInstant`) becomes one instant,
+  `checkInAt`, in a `PolicySnapshot` with the windows. The hold keeps it, the review step shows it,
+  and the booking stores that same snapshot (`Booking.policySnapshot`) with its text in the guest's
+  language (`Booking.policyText`).
   `evaluateCancellation` measures the hours from `clock.now()` to that instant, so neither the
   guest's zone nor the server's enters, and the text names each deadline on the JST calendar. Code:
   `src/cancellation/policy.ts`, `src/i18n/policy-text.ts`.
@@ -86,14 +88,16 @@ Rules the database itself enforces:
   `cancellationCode` (`attempts_exhausted`, `hold_expired`, `hold_released`, `inventory_lost`,
   `provider_error`, `staff_cancelled`); `cancellationReason` is staff's free-text note.
 - A payment attempt waiting for the guest (`requires_action`) stores its action. Only a `failed`
-  attempt may be `retryable`. Only an authorize stores `providerReturn` (a JSON object).
+  attempt may be `retryable`. Only an authorize stores `providerReturn` (a JSON object) and
+  `paymentToken`.
 - A guest profile's email is stored normalized (lower case). An erased profile has no email, phone,
   phone country, names in any script or marketing consent; an anonymized booking has no guest
-  fields, special requests or marketing consent; a redacted message has no recipient and an empty payload, and a
-  pending or sending message always has a recipient.
+  fields, special requests, marketing consent or staff's cancellation note; a redacted message has
+  no recipient and an empty payload, and a pending or sending message always has a recipient.
 
-`Booking.priceBreakdown` is a `PriceQuote` and `policySnapshot` a `PolicySnapshot`; both carry
-`version: 1`, and a new shape gets a new version. Write them with `toJsonColumn` (`src/db/json.ts`).
+`Booking.priceBreakdown` is a `PriceQuote`, and `Booking.policySnapshot` and `Hold.policySnapshot`
+are `PolicySnapshot`s; all carry `version: 1`, and a new shape gets a new version. Write them with
+`toJsonColumn` (`src/db/json.ts`).
 A quote's fee lines carry the fee's localized `name`, so a review page or an email can name each
 fee without another lookup.
 
@@ -130,12 +134,14 @@ rounded down. `totalYen` is tax-inclusive and is the only price shown to guests.
 
 A policy is a list of windows `{ hoursBeforeCheckIn, chargeBasisPoints }`. Cancelling with `h` hours
 left applies the window with the largest `hoursBeforeCheckIn <= h`; no window means 100%, and a
-non-refundable rate is always 100%. The structured snapshot (`PolicySnapshot`) and the exact text the
-guest saw, in the guest's language, are stored on the booking; cancellation is evaluated against the
-snapshot, never the property's current policy. Charges never fall as check-in gets closer
-(`validateCancellationRules`), so "free until" is one instant. The fee is
-`min(floor(total × bp / 10000), paid)` and the refund is `paid - fee`: rounding favours the guest,
-and a booking that was never charged costs nothing to cancel.
+non-refundable rate is always 100%. The structured snapshot (`PolicySnapshot`) is taken when the
+hold is made, so a rule or check-in time changed while the guest reviews does not reach their
+booking; the booking stores that snapshot and its exact text in the guest's language, and
+cancellation is evaluated against it, never the property's current policy. Stored rules that break
+these rules are a server fault: search leaves that plan out, and a hold on it fails with a 500.
+Charges never fall as check-in gets closer (`validateCancellationRules`), so "free until" is one
+instant. The fee is `min(floor(total × bp / 10000), paid)` and the refund is `paid - fee`: rounding
+favours the guest, and a booking that was never charged costs nothing to cancel.
 
 ## Inventory and holds
 
@@ -147,11 +153,13 @@ allocations (`findInventoryDrift` in `/testing` checks it).
 **Limits.** A hold takes at most `maxRoomsPerHold` rooms. With `clientIpHeader` set, each hold
 carries `clientKey` and one client may have at most `maxActiveHoldsPerClient` (default 3) active,
 unexpired holds, else `HOLD_LIMIT_REACHED` (429). So one client cannot take every last room, and its
-card attempts are bounded by holds × `maxPaymentDeclines`. `clientKeyFor` is an HMAC-SHA256 of the
-client IP keyed by `clientKeySecret` (required, 32 characters or more, whenever `clientIpHeader` is
-set: `resolveSettings` refuses otherwise), so a stored key cannot be turned back into the IP by
-hashing every address. Requests without the header share one key. The key is cleared when the hold
-stops being active; changing the secret only resets the cap for holds already open.
+card attempts are bounded by holds × `maxPaymentDeclines`. The client is its IPv4 address (also when
+written IPv4-mapped, `::ffff:a.b.c.d`) or its IPv6 /64, since one client usually has a whole /64 to
+rotate through. `clientKeyFor` is an HMAC-SHA256 of that network keyed by `clientKeySecret`
+(required, 32 characters or more, whenever `clientIpHeader` is set: `resolveSettings` refuses
+otherwise), so a stored key cannot be turned back into the IP by hashing every address. Requests
+without the header share one key. The key is cleared when the hold stops being active; changing the
+secret only resets the cap for holds already open.
 
 **Lock order.** Every transaction that writes inventory takes locks in this order and no other:
 
@@ -159,6 +167,11 @@ stops being active; changing the secret only resets the cap for holds already op
 2. `Hold` rows, `FOR NO KEY UPDATE`, one hold per transaction (by id if ever more than one);
 3. `InventoryDay` rows of one room type, `FOR NO KEY UPDATE`, in date order (`lockInventoryDays`);
 4. `NightAllocation` rows, only through the statements below.
+
+`GuestProfile` rows sit outside this order on purpose: booking takes the profile `FOR KEY SHARE`
+before the days, the conversion takes it `FOR NO KEY UPDATE` after them, and these two never
+conflict; erasure takes it `FOR UPDATE` after the bookings' `Hold` rows and never locks days. A
+change to a stronger lock on either booking path has to fit this order first.
 
 `NO KEY UPDATE` does not block the foreign-key checks of inserts that reference the row. Writers run
 in `runTransaction` (`src/db/tx.ts`), which retries a deadlock (40P01) twice, as a safety net.
@@ -170,7 +183,8 @@ in `runTransaction` (`src/db/tx.ts`), which retries a deadlock (40P01) twice, as
    `UPDATE "NightAllocation" SET "releasedAt" = $now WHERE "inventoryDayId" = ANY($days) AND
    "releasedAt" IS NULL AND "bookingId" IS NULL AND "expiresAt" <= $now RETURNING ...`, and subtract
    the returned rooms from `allocated` (`releaseExpiredOnDays`; it never touches `Hold` rows and
-   never selects ids first);
+   never selects ids first). `allocated` changes in one statement per distinct amount, not one per
+   night, so the locks are held for the same few round trips whatever the stay's length;
 3. refuse with `INVENTORY_UNAVAILABLE` if a night is missing, stopped or has fewer than the requested
    rooms free; otherwise add the rooms to `allocated` and insert or claim the allocations.
 
@@ -187,8 +201,10 @@ cart frees its rooms the moment its hold expires, before any sweep.
 handles one hold per transaction (`FOR NO KEY UPDATE SKIP LOCKED`), releases its rows, marks it
 released and clears `clientKey`. It cancels the hold's pending booking (`hold_expired`) only when no
 payment attempt of that booking is open or unsettled; otherwise the booking stays pending for the
-resolver, which ends an abandoned action (below). `releaseHold` gives a hold back at once and
-cancels its pending booking (`hold_released`).
+resolver, which ends an abandoned action (below). Each call tidies at most `limit` holds
+(default 100), oldest expiry first; a job that runs rarely calls it again while a call used its
+whole limit. `releaseHold` gives a hold back at once and cancels its pending booking
+(`hold_released`).
 
 ## Bookings and payments
 
@@ -205,22 +221,27 @@ so when a live request and the resolver race, one settles and the other sees it 
 **Payment grace.** Each authorize call (a new attempt or a resend) runs, in the transaction that
 marks the attempt `pending` and holds the `Hold` row lock, `expiresAt = max(expiresAt, now +
 paymentGraceSeconds)` on the hold and its unreleased hold rows. If fewer rows than nights are still
-unreleased, the hold already lost rooms and the call is refused with `HOLD_EXPIRED`; nothing can then
-pay for the booking, so it is cancelled first (`hold_expired`, and a resent attempt the provider never
-saw ends `failed` with `hold_expired`). Readers, writers and the sweep all go by `expiresAt`, so they
-agree that a payment in flight keeps its rooms.
+unreleased, the hold already lost rooms and the call is not made; nothing can then pay for the
+booking, so it is cancelled (`hold_expired`) and the answer is `failed` with that reason, the same
+answer every later retry gets (a resent attempt the provider never saw ends `failed` with
+`hold_expired`). Readers, writers and the sweep all go by `expiresAt`, so they agree that a payment
+in flight keeps its rooms. `resolveSettings` refuses a `paymentAttemptStaleSeconds` above
+`paymentGraceSeconds`, so an authorize from a crashed request keeps its rooms until it may be sent
+again.
 
 `placeBooking` (hold -> payment -> confirm):
 
 1. Validate the guest and `acceptTerms`.
 2. One transaction, `Hold` row locked: if the hold already has a booking, continue as
-   `retryPayment`, before any other check (a double submit never creates a second booking, and a
-   resent request for a settled booking gets its result). Otherwise the hold must be active and
-   unexpired; re-quote, and refuse with `PRICE_CHANGED` if the total moved since the hold. Then a
-   `pending` booking (reference from `generateBookingReference`, drawn again on a unique violation),
-   the guest profile created if missing (`ensureProfileForBooking`, never overwriting one), the
-   policy snapshot and text, attempt 1 `pending` with key `thehotel:<bookingId>:authorize:1`, and
-   the payment grace.
+   `retryPayment` without a payment, before any other check (a double submit never creates a second
+   booking, a resent request gets the booking's answer, and neither starts another attempt).
+   Otherwise the hold must be active and unexpired; re-quote, and if the total moved since the hold,
+   release the hold (reason `expired`: it can never be booked at the price it showed, so its rooms
+   and the client's hold slot come back) and refuse with `PRICE_CHANGED`. Then a `pending` booking
+   (reference from `generateBookingReference`, drawn again on a unique violation), the guest profile
+   created if missing (`ensureProfileForBooking`, never overwriting one), the hold's policy snapshot
+   and its text, attempt 1 `pending` with key `thehotel:<bookingId>:authorize:1` and the payment
+   token, and the payment grace.
 3. `PaymentPort.authorize`, outside any transaction.
 4. By outcome:
    - success: the **conversion** below, then `capture` unless the authorize reported `captured`
@@ -228,19 +249,24 @@ agree that a payment in flight keeps its rooms.
    - action_required: the attempt becomes `requires_action` with its action; the booking stays
      pending. The guest's return (`retryPayment`, which asks `retrieve`) or the resolver settles it.
    - declined: the booking stays `pending` and the hold is kept until it expires; the guest may try
-     again, with any method, as a new attempt with a new key. After `maxPaymentDeclines` declines the
-     booking is cancelled (`attempts_exhausted`) and the hold released.
+     again, with any method, as a new attempt with a new key: `retryPayment` with a `payment` whose
+     token is not the declined attempt's (that token again is a resent request and gets the decline
+     back, as does a retry without `payment`). After `maxPaymentDeclines` declines the booking is
+     cancelled (`attempts_exhausted`) and the hold released.
    - timeout or retryable error: the booking stays `pending` and the hold is kept. A retry first asks
-     the provider (`retrieve`) and otherwise resends the same request with the same key, so a payment
-     that did go through is never charged twice.
-   - non-retryable error: the booking is cancelled (`provider_error`) and the hold released.
+     the provider (`retrieve`) and otherwise resends the same request (key, method, amount and the
+     token stored with the attempt), so a payment that did go through is never charged twice.
+   - non-retryable error: the booking is cancelled (`provider_error`) and the hold released. An
+     adapter answers this only when the provider certainly did not and will not do it; an unknown
+     outcome is a `timeout` or a retryable error (`PaymentFailed.retryable`).
 
 **Retries are idempotent.** `retryPayment`, and `placeBooking` on a hold that already has a booking,
 answer from the booking's state once its payment is settled: `confirmed` (also for `checked_in`,
 `checked_out`, `no_show`) returns `{ outcome: 'confirmed', booking }`, and `cancelled` returns
 `{ outcome: 'failed', reason }` with the booking's `cancellationCode`, with no port call. So a guest
 whose success response was lost, or who comes back from a wallet after the resolver or another tab
-settled the payment, gets the same answer as the first time.
+settled the payment, gets the same answer as the first time. A declined booking answers its
+decline the same way to a resent request, so a lost "declined" response never costs an attempt.
 
 **Provider returns.** `retrieve` gets the attempt's `providerReference` (for an authorize, what the
 provider last answered; for capture, cancel_authorization and refund, the payment they act on until
@@ -249,17 +275,23 @@ the provider answers with its own), `method`, `amountYen`, and for an authorize 
 `POST /bookings/:id/payment`) stores it on the open attempt first, so the resolver passes it too. A
 redirect flow that needs an approval call (Kakao Pay's approve with `tid` and `pg_token`) makes it
 in `retrieve`, idempotently; a flow that looks payments up by its own id (a Stripe PaymentIntent)
-uses `providerReference`.
+uses `providerReference`. Only a `success`, a `declined` or an `action_required` from `retrieve` is
+the provider's record (null: it never saw the key). A lookup that fails (`timeout` or `error`, even
+a non-retryable one such as a refused API key) is never taken as the answer: the attempt is sent
+again with its key, whose own answer decides, and an open action waits for its hold to end.
 
 **Abandoned actions.** A `requires_action` authorize whose hold has expired, and that `retrieve`
 still reports as `action_required`, is ended by the resolver (or by `retryPayment`, which then
 answers `failed`): one transaction (Hold, then days) marks the attempt `failed` (`action_expired`,
 not retryable), cancels the booking (actor `system`, `hold_expired`), releases the hold and its
 nights, and writes a `pending` `cancel_authorization` for the attempt's reference; then
-`cancelAuthorization` expires the provider session. If that cancel does not succeed because the
+`cancelAuthorization` expires the provider session. The same happens when the lookup itself failed
+once the hold has expired: the cancel then decides. If that cancel does not succeed because the
 guest finished just in time, `retrieve` on the authorize key decides: a success is a late success
 on a cancelled booking and is undone like an `inventory_lost` one (a refund when captured, a new
-`cancel_authorization` otherwise). So no pending booking waits forever for a guest who left.
+`cancel_authorization` otherwise), and a decline or no record ends it. Each look-up that decides
+nothing moves the authorize's `requestedAt`, so these attempts wait behind the others in the
+resolver's queue. So no pending booking waits forever for a guest who left.
 
 **Conversion** (one transaction, global lock order): lock the `Hold` row, then the stay's days with
 `lockInventoryDays`; `UPDATE "NightAllocation" SET "bookingId" = $booking, "expiresAt" = NULL WHERE
@@ -268,24 +300,30 @@ released by another writer after the hold expired: on those locked days release 
 the night still has room, claim the hold's released row again (`releasedAt` null, `bookingId` set,
 `expiresAt` null, `allocated` + rooms). Then mark the hold converted (clearing `clientKey`), confirm
 the booking, refresh the guest profile from it (`refreshProfileFromBooking`) and queue the
-confirmation email. If any night has no room, the transaction rolls back, and a second one cancels
-the booking with reason `inventory_lost`, releases what the hold still has and writes a `pending`
-undo attempt (`cancel_authorization`, or `refund` when captured), sent after commit.
+confirmation email. If any night has no room, the conversion's savepoint rolls back, and the same
+transaction cancels the booking with reason `inventory_lost`, releases what the hold still has and
+writes a `pending` undo attempt (`cancel_authorization`, or `refund` when captured), sent after
+commit.
 
 `resolvePendingPayments` settles every unsettled attempt and every open one past
 `paymentAttemptStaleSeconds`, for pending, confirmed and cancelled bookings: authorizations (a late
-success goes through the conversion), captures, refunds and cancel_authorizations, each by `retrieve`
-then a resend with the same key. `bookingId` limits it to one booking, so the consumer can run it
-right after a response.
+success goes through the conversion), captures, refunds and cancel_authorizations, each by
+`retrieve` then a resend with the same key. It takes the attempts that waited longest
+(`requestedAt`) first, at most `limit` (default 50) per run. `bookingId` limits it to one booking,
+so the consumer can run it right after a response. An attempt whose settling throws (an adapter that
+rejects, a bug) is counted in `failed` and passed to `onError`, and the run goes on with the others.
 
 `cancelBooking` is staff-only for now (`CancelBookingInput.admin` is a `VerifiedAdmin`). It refuses
 with `PAYMENT_IN_PROGRESS` while an attempt is open or unsettled. One transaction cancels the
-booking (`staff_cancelled`, with staff's note as `cancellationReason`), evaluates the stored policy at `clock.now()`, releases the nights, writes a `pending` refund
-attempt for `refundYen` (or a `pending` cancel_authorization when an authorization was never
+booking (`staff_cancelled`, with staff's note as `cancellationReason`, dropped once the guest was
+erased), evaluates the stored policy at `clock.now()`, releases the nights, writes a `pending`
+refund attempt for `refundYen` (or a `pending` cancel_authorization when an authorization was never
 captured) and queues the cancellation email; then the port call settles that attempt. `refundedYen`
 moves only on success; a timeout or retryable error is left to the resolver, and a non-retryable
-error stays visible on the booking's attempts for staff. The guest self-service UI waits for
-authentication.
+error stays visible on the booking's attempts for staff. The admin booking list flags it
+(`paymentAttention`): no payment is open or unsettled, yet a kept booking is paid less than its
+total (its capture failed) or a cancelled one got back less than it is owed. The guest self-service
+UI waits for authentication.
 
 ## Guest profiles
 
@@ -298,26 +336,32 @@ first, the booking gets a new profile. The booking also stores the marketing cho
 checkout. Only the confirm transaction (payment succeeded) copies the booking's details, locale,
 terms acceptance and marketing consent onto the profile and records the booking in
 `detailsBookingId`, also when the payment settles in a later request; it never writes to an erased
-profile. Stay history is derived from the bookings
+profile. That consent is as unverified as the email: someone who books with another person's
+address sets or clears that person's consent. Before marketing email goes out, the site confirms
+the address (for example a link the recipient clicks), since Japan's anti-spam law asks for the
+recipient's own opt-in. Stay history is derived from the bookings
 that were ever confirmed (`confirmedAt` set), latest check-in first, so until login exists it can
 include bookings someone else made with the same email; a loyalty program must not award points on
 it without a verified owner.
 
 Names are kept as typed in any script, trimmed, at most 100 characters, with a letter and no control
-or invisible formatting character, with a detected script and a Latin-script name (required for each
-name part that is not Latin, as on a passport). Emails and phone digits typed full-width are folded.
-Phones are stored in E.164 (`libphonenumber-js`), with +81, +82, +86, +886 and every other country
-code; a number with an extension or of no country (+800 ...) is refused. `validateGuestInput`
-reports each issue at `guest.<field>`, as in the body of `POST /bookings`. Marketing consent has its
-timestamp, which moves only when the value changes. `eraseProfile` deletes a profile without
-bookings; otherwise, in one transaction, it clears the profile's personal fields and consent,
-anonymizes its bookings (guest fields, special requests, marketing consent and staff's
-cancellation note, keeping amounts and dates), redacts their emails in the outbox (recipient, payload and last error; pending
-ones are cancelled) and drops `providerResponse`, `providerReturn`, `errorMessage` and `action` from
-their payment attempts; the database checks above hold it to that. It locks the bookings' `Hold`
-rows first (as booking writers do), then the profile `FOR UPDATE`, then the messages and attempts,
-and refuses with `CONFLICT` (`details.reason`) while a booking is pending, an email is sending or an
-attempt is open or unsettled. A future loyalty program can key on `GuestProfile.id`.
+or invisible formatting character and no `<` or `>`, with a detected script and a Latin-script name
+(required for each name part that is not Latin, as on a passport). Emails and phone digits typed
+full-width are folded. Phones are stored in E.164 (`libphonenumber-js`), with +81, +82, +86, +886
+and every other country code; a number with an extension or of no country (+800 ...) is refused.
+`validateGuestInput` reports each issue at `guest.<field>`, as in the body of `POST /bookings`.
+Marketing consent has its timestamp, which moves only when the value changes. `eraseProfile` deletes
+a profile without bookings; otherwise, in one transaction, it clears the profile's personal fields
+and consent, anonymizes its bookings (guest fields, special requests, marketing consent and staff's
+cancellation note, keeping amounts and dates), redacts their emails in the outbox (recipient,
+payload and last error; pending ones are cancelled) and drops `providerResponse`, `providerReturn`,
+`errorMessage`, `action` and `paymentToken` from their payment attempts. The database checks above
+hold the profile and the bookings to that, also against later writes (a staff note given afterwards
+is dropped). Payment attempts have no such check; a refund or cancel settled later stores no
+provider text for an anonymized booking. It locks the bookings' `Hold` rows first (as booking
+writers do), then the profile `FOR UPDATE`, then the messages and attempts, and refuses with
+`CONFLICT` (`details.reason`) while a booking is pending, an email is sending or an attempt is open
+or unsettled. A future loyalty program can key on `GuestProfile.id`.
 
 ## Search and property content
 
@@ -336,30 +380,34 @@ reviews; `includesSamples` says when sample reviews are among them.
 Confirmation and cancellation emails are rows in `OutboundMessage`, written in the same transaction
 as the booking change (one per kind per booking). The confirmation is queued by the conversion and
 the cancellation by `cancelBooking`; a pending booking the system cancels (declines, expiry, a lost
-night) sends none, since the guest never had a confirmation. The payload is already in the guest's language,
-including each price line (fee names too). The consumer runs `deliverPendingMessages` with its
-own `render` (copy and branding) and `MailTransport`; delivery claims rows with `SKIP LOCKED`,
-retries with backoff, and takes `bookingId` to deliver one booking's messages right away.
+night) sends none, since the guest never had a confirmation. The payload is already in the guest's
+language, including each price line (fee names too), and its check-in time is the booking's own
+(from its policy snapshot). The greeting name is family name first only for Han, kana and Hangul
+names. The consumer runs `deliverPendingMessages` with its own `render` (copy and branding) and
+`MailTransport`; delivery claims rows with `SKIP LOCKED`, retries with backoff, and takes
+`bookingId` to deliver one booking's messages right away.
 
 ## HTTP
 
 `createBookingApi({ deps, payments, adminGuard, basePath, onChange }).handle` takes a standard
 `Request` and returns a standard `Response`, so a Next.js catch-all route handler can export it as
-`GET`/`POST`/...
-The routes and request rules are listed on `BookingApi` in `src/http/types.ts`. Success bodies are
-`{ "data": ... }`; errors are `{ "error": { "code", "message", "details" } }` with the code's HTTP
-status. Codes are stable; the consumer shows `errorMessage(code, locale)` from `/i18n` (or its own
-copy), and the API's own `message` is that text in the request's locale. Unknown errors become
-`INTERNAL` without their message. An unknown path answers 404 `NOT_FOUND` and a wrong method 405
-`METHOD_NOT_ALLOWED` with `Allow`; they concern the route, not the domain, so they are not
-`ErrorCode`s. `POST /holds` answers 201; a JSON body is at most 64 KiB of UTF-8.
+`GET`/`POST`/... The routes and request rules are listed on `BookingApi` in `src/http/types.ts`.
+Success bodies are `{ "data": ... }`; errors are `{ "error": { "code", "message", "details" } }`
+with the code's HTTP status. Codes are stable; the consumer shows `errorMessage(code, locale)` from
+`/i18n` (or its own copy), and the API's own `message` is that text in the request's locale. Unknown
+errors become `INTERNAL`, with that code's text in the request's locale and no details. An unknown
+path answers 404 `NOT_FOUND` and a wrong method 405 `METHOD_NOT_ALLOWED` with `Allow`; they concern
+the route, not the domain, so they are not `ErrorCode`s. `POST /holds` answers 201; a JSON body is
+at most 64 KiB of UTF-8.
 
 - `POST` and `PUT` need `Content-Type: application/json`, else 415. A cross-site page can send only
   form or text bodies without a CORS preflight, and the API grants none, so it cannot place holds
   or bookings through visitors' browsers.
 - `POST /holds` passes `clientKeyFor(request.headers, settings)`; bookings get `readClientIp`.
-- Public routes return `toPublicBookingView` (no email, phone, special requests or attempts);
-  the full `BookingView` is for staff and server code.
+- Public routes return `toPublicBookingView` (no email, phone, special requests, attempts or
+  staff's cancellation note); the full `BookingView` is for staff and server code. Anyone with a
+  booking or hold id can call them, so the site binds them to the booking browser in front of the
+  handler (`docs/consuming.md`).
 - `POST /bookings` and `POST /bookings/:id/payment` are idempotent (above); the latter takes
   `{ payment?, providerReturn? }`, where `providerReturn` is the provider's return query as string
   pairs (at most 20; names up to 64, values up to 2,048 characters).

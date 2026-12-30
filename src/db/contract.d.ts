@@ -19,7 +19,7 @@ import type {
 } from '@prisma/orm-postgres/contract-types';
 
 export type StorageHash =
-  StorageHashBase<'b4b1b0595973a07183e2fdcbf161e0d667b3e56c4bcdbe051561dd0c0138823a'>;
+  StorageHashBase<'79659bcbb05001951aa26c42a61862636dfd06ce82800a0804aec8ede95f4a88'>;
 export type ExecutionHash =
   ExecutionHashBase<'6932778e3d21e3d8cc87df496c59d661a2d477932038354c299a85c4e98ce916'>;
 export type ProfileHash =
@@ -722,6 +722,7 @@ export namespace Models {
     createdAt: FieldOutputTypes['public']['Hold']['createdAt'];
     expiresAt: FieldOutputTypes['public']['Hold']['expiresAt'];
     id: FieldOutputTypes['public']['Hold']['id'];
+    policySnapshot: FieldOutputTypes['public']['Hold']['policySnapshot'];
     propertyId: FieldOutputTypes['public']['Hold']['propertyId'];
     quotedTotalYen: FieldOutputTypes['public']['Hold']['quotedTotalYen'];
     ratePlanId: FieldOutputTypes['public']['Hold']['ratePlanId'];
@@ -811,6 +812,7 @@ export namespace Models {
     idempotencyKey: FieldOutputTypes['public']['PaymentAttempt']['idempotencyKey'];
     method: FieldOutputTypes['public']['PaymentAttempt']['method'];
     operation: FieldOutputTypes['public']['PaymentAttempt']['operation'];
+    paymentToken: FieldOutputTypes['public']['PaymentAttempt']['paymentToken'];
     providerReference: FieldOutputTypes['public']['PaymentAttempt']['providerReference'];
     providerResponse: FieldOutputTypes['public']['PaymentAttempt']['providerResponse'];
     providerReturn: FieldOutputTypes['public']['PaymentAttempt']['providerReturn'];
@@ -1807,6 +1809,12 @@ type ContractBase = Omit<
                   readonly nullable: false;
                   readonly many: false;
                 };
+                readonly policySnapshot: {
+                  readonly dataType: 'pg/jsonb';
+                  readonly codecId: 'pg/jsonb@1';
+                  readonly nullable: true;
+                  readonly many: false;
+                };
                 readonly propertyId: {
                   readonly dataType: 'pg/uuid';
                   readonly codecId: 'pg/uuid@1';
@@ -2449,6 +2457,12 @@ type ContractBase = Omit<
                   readonly nullable: false;
                   readonly many: false;
                 };
+                readonly paymentToken: {
+                  readonly dataType: 'pg/text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: true;
+                  readonly many: false;
+                };
                 readonly providerReference: {
                   readonly dataType: 'pg/text';
                   readonly codecId: 'pg/text@1';
@@ -2501,6 +2515,12 @@ type ContractBase = Omit<
                   readonly name: 'PaymentAttempt_bookingId_idx_17848f4a';
                   readonly prefix: 'PaymentAttempt_bookingId_idx';
                   readonly columns: readonly ['bookingId'];
+                  readonly unique: false;
+                },
+                {
+                  readonly name: 'PaymentAttempt_status_requestedAt_idx_27ce3e29';
+                  readonly prefix: 'PaymentAttempt_status_requestedAt_idx';
+                  readonly columns: readonly ['status', 'requestedAt'];
                   readonly unique: false;
                 },
               ];
@@ -4511,6 +4531,10 @@ type ContractBase = Omit<
                 readonly nullable: false;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/uuid@1' };
               };
+              readonly policySnapshot: {
+                readonly nullable: true;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/jsonb@1' };
+              };
               readonly propertyId: {
                 readonly nullable: false;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/uuid@1' };
@@ -4629,6 +4653,7 @@ type ContractBase = Omit<
                 readonly createdAt: { readonly column: 'createdAt' };
                 readonly expiresAt: { readonly column: 'expiresAt' };
                 readonly id: { readonly column: 'id' };
+                readonly policySnapshot: { readonly column: 'policySnapshot' };
                 readonly propertyId: { readonly column: 'propertyId' };
                 readonly quotedTotalYen: { readonly column: 'quotedTotalYen' };
                 readonly ratePlanId: { readonly column: 'ratePlanId' };
@@ -5065,6 +5090,10 @@ type ContractBase = Omit<
                 readonly nullable: false;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
               };
+              readonly paymentToken: {
+                readonly nullable: true;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
               readonly providerReference: {
                 readonly nullable: true;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
@@ -5125,6 +5154,7 @@ type ContractBase = Omit<
                 readonly idempotencyKey: { readonly column: 'idempotencyKey' };
                 readonly method: { readonly column: 'method' };
                 readonly operation: { readonly column: 'operation' };
+                readonly paymentToken: { readonly column: 'paymentToken' };
                 readonly providerReference: { readonly column: 'providerReference' };
                 readonly providerResponse: { readonly column: 'providerResponse' };
                 readonly providerReturn: { readonly column: 'providerReturn' };

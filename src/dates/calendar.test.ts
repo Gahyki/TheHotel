@@ -160,4 +160,21 @@ describe('Asia/Tokyo time', () => {
       ),
     ).toBe('STAY_TOO_FAR_AHEAD');
   });
+
+  it('allows exactly maxStayNights and a check-in on the last day of the horizon, not one more', () => {
+    const now = new Date('2026-12-29T03:00:00Z');
+    const today = d('2026-12-29');
+    const settings = DEFAULT_SETTINGS;
+    const stay = (from: number, nights: number) => ({
+      checkIn: addDays(today, from),
+      checkOut: addDays(today, from + nights),
+    });
+    const check = (from: number, nights: number) =>
+      codeOf(() => assertBookableStay(stay(from, nights), { now, settings }));
+    expect(check(0, settings.maxStayNights)).toBeUndefined();
+    expect(check(0, settings.maxStayNights + 1)).toBe('STAY_TOO_LONG');
+    expect(check(settings.bookingHorizonDays, 1)).toBeUndefined();
+    expect(stay(settings.bookingHorizonDays, 1).checkIn).toBe('2028-06-21');
+    expect(check(settings.bookingHorizonDays + 1, 1)).toBe('STAY_TOO_FAR_AHEAD');
+  });
 });

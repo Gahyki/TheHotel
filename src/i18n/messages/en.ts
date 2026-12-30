@@ -37,7 +37,8 @@ export const errors: Record<ErrorCode, string> = {
     'Your payment is still being processed. Please wait a moment and check again.',
   PAYMENT_ATTEMPTS_EXHAUSTED:
     'Too many payment attempts did not go through, so the room was released. Please start a new booking.',
-  PRICE_CHANGED: 'The price of your stay has changed. Please review the new total before you book.',
+  PRICE_CHANGED:
+    'The price of your stay changed after you chose your room. Please check availability again to see the new price.',
   CONFLICT: 'This was changed at the same moment by someone else. Please refresh and try again.',
   PAYMENT_DECLINED: 'Your payment was declined. Please try another card or payment method.',
   PAYMENT_TIMEOUT:

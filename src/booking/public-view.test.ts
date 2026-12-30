@@ -5,6 +5,30 @@ import type { BookingView } from './types.ts';
 
 const d = (value: string) => value as IsoDate;
 
+it("drops staff's cancellation note and keeps the rest of the cancellation", () => {
+  const at = new Date('2028-02-26T01:00:00.000Z');
+  const view = {
+    guest: {
+      givenName: '美玲',
+      familyName: '陳',
+      givenNameLatin: 'Meiling',
+      familyNameLatin: 'Chen',
+    },
+    payment: { method: 'card', paidYen: 36_300, refundedYen: 0, declines: 0, attempts: [] },
+    cancellation: {
+      by: 'admin',
+      code: 'staff_cancelled',
+      reason: 'Flagged by staff',
+      feeYen: 0,
+      at,
+    },
+  } as unknown as BookingView;
+  const shown = toPublicBookingView(view);
+  expect(JSON.stringify(shown)).not.toContain('Flagged by staff');
+  expect(shown.cancellation).toEqual({ by: 'admin', code: 'staff_cancelled', feeYen: 0, at });
+  expect(toPublicBookingView({ ...view, cancellation: null }).cancellation).toBeNull();
+});
+
 it('drops contact details, special requests, the profile id and payment attempts', () => {
   const view = {
     id: 'b1',

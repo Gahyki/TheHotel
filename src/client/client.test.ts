@@ -5,7 +5,7 @@ import { expect, it } from 'vitest';
 
 const srcDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 // Browser-safe dependencies the client entry may reach, including their subpaths.
-const ALLOWED_PACKAGE = /^(libphonenumber-js|zod)(\/|$)/;
+const ALLOWED_PACKAGE = /^libphonenumber-js(\/|$)/;
 // Statements at the start of a line: import/export ... from '...', bare import '...', import('...').
 const STATIC =
   /^(?:import|export)(\s+type)?\s*(?:\{[^}]*\}|\*(?:\s+as\s+\w+)?|\w+(?:\s*,\s*(?:\{[^}]*\}|\*\s+as\s+\w+))?)\s*from\s*['"]([^'"]+)['"]|^import\s*['"]([^'"]+)['"]/gm;

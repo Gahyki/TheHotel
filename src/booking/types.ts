@@ -15,6 +15,7 @@ import type {
   DeclineCode,
   PaymentAction,
   PaymentMethod,
+  PaymentOperation,
   PaymentPort,
   PaymentResult,
   ProviderReturn,
@@ -28,6 +29,7 @@ export interface PaymentDeps extends HotelDeps {
 
 export interface PaymentInput {
   method: PaymentMethod;
+  /** Kept on the attempt: each resend of its key carries it; the same token again is a replay. */
   token?: string | null;
 }
 
@@ -42,7 +44,11 @@ export interface PlaceBookingInput {
 
 export interface RetryPaymentInput {
   bookingId: string;
-  /** Ignored when the last attempt is unsettled: that attempt is resent unchanged with its key. */
+  /**
+   * Starts a new attempt after a decline, unless its token is the one the declined attempt was sent
+   * with (a resent request). Ignored otherwise: an open or unsettled attempt is resent with its own
+   * key, method, amount and token. Without it a declined booking answers its decline.
+   */
   payment?: PaymentInput;
   /**
    * The provider's return query when the guest comes back from a redirect flow. Stored on the open
@@ -127,20 +133,22 @@ export interface BookingView {
 }
 
 /**
- * What a public route may return: no email, phone, special requests, profile id or payment attempt
- * details. Build it with toPublicBookingView.
+ * What a public route may return: no email, phone, special requests, profile id, payment attempt
+ * details or staff's cancellation note. Build it with toPublicBookingView.
  */
 export type PublicBookingView = Omit<
   BookingView,
-  'guest' | 'guestProfileId' | 'specialRequests' | 'payment'
+  'guest' | 'guestProfileId' | 'specialRequests' | 'payment' | 'cancellation'
 > & {
   guest: Pick<BookingGuest, 'givenName' | 'familyName' | 'givenNameLatin' | 'familyNameLatin'>;
   payment: Pick<BookingPaymentSummary, 'method' | 'paidYen' | 'refundedYen' | 'declines'>;
+  cancellation: Omit<NonNullable<BookingView['cancellation']>, 'reason'> | null;
 };
 
 /**
  * Public routes return PlaceBookingResult<PublicBookingView>. Idempotent: asking again about a
- * booking whose payment is settled answers from its state, so a lost response is safe to retry.
+ * booking whose payment is settled, or declined, answers from its state, so a lost response is
+ * safe to retry.
  */
 export type PlaceBookingResult<TBooking = BookingView> =
   /** Also for bookings already past confirmation (checked_in, checked_out, no_show). */
@@ -152,7 +160,10 @@ export type PlaceBookingResult<TBooking = BookingView> =
       action: PaymentAction;
       holdExpiresAt: Date;
     }
-  /** Hold kept until it expires (never extended past the payment grace); another attempt, any method, may follow. */
+  /**
+   * Hold kept until it expires (never extended past the payment grace); another attempt, any
+   * method, may follow: retryPayment with a payment whose token is new.
+   */
   | {
       outcome: 'declined';
       booking: TBooking;
@@ -195,6 +206,11 @@ export interface ResolveOptions {
   limit?: number;
   /** Settle only this booking (e.g. from the consumer's after-response hook). */
   bookingId?: string;
+  /** Called for each attempt whose settling threw (an adapter that rejected); the run goes on. */
+  onError?: (
+    error: unknown,
+    attempt: { bookingId: string; operation: PaymentOperation; attemptNo: number },
+  ) => void;
 }
 
 export interface ResolveResult {
@@ -203,4 +219,6 @@ export interface ResolveResult {
   cancelled: number;
   captured: number;
   refunded: number;
+  /** Attempts whose settling threw; they are tried again on the next run. */
+  failed: number;
 }

@@ -31,7 +31,7 @@ export const errors: Record<ErrorCode, string> = {
   CANCELLATION_NOT_ALLOWED: '此筆訂房已無法取消。',
   PAYMENT_IN_PROGRESS: '您的付款仍在處理中，請稍候再查看。',
   PAYMENT_ATTEMPTS_EXHAUSTED: '付款未成功的次數過多，房間已釋出，請重新訂房。',
-  PRICE_CHANGED: '您的住宿價格已變動，請確認新的總金額後再訂房。',
+  PRICE_CHANGED: '您選擇房間後住宿價格已變動，請重新查詢空房以查看新價格。',
   CONFLICT: '此內容剛剛被他人同時修改，請重新整理頁面後再試一次。',
   PAYMENT_DECLINED: '付款遭拒，請改用其他信用卡或付款方式。',
   PAYMENT_TIMEOUT: '金流服務未能及時回應，請稍後再查看結果。您不會被重複扣款。',

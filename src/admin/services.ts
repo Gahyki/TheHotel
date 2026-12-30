@@ -1,13 +1,21 @@
-import { or } from '@prisma/orm-postgres/orm-client';
+import { and, or } from '@prisma/orm-postgres/orm-client';
+import { normalizeBookingReference } from '../booking/reference.ts';
 import type { HotelDeps } from '../core/deps.ts';
 import { type FieldIssue, HotelError, validationError } from '../core/errors.ts';
-import { BOOKING_STATUSES, type IsoDate, type Page, type Stay } from '../core/types.ts';
+import {
+  BOOKING_STATUSES,
+  type BookingStatus,
+  type IsoDate,
+  type Page,
+  type Stay,
+} from '../core/types.ts';
 import { eachNight, isIsoDate, nightsBetween } from '../dates/calendar.ts';
 import { violatesConstraint } from '../db/errors.ts';
 import { runTransaction } from '../db/tx.ts';
 import { lockInventoryDays, releaseExpiredOnDays } from '../inventory/locking.ts';
+import { normalizeEmail } from '../profiles/validation.ts';
 import { compareText, isStorableText, isUuid } from '../search/views.ts';
-import { decodeBookingCursor, encodeBookingCursor, guestDisplayName } from './rows.ts';
+import { decodeBookingCursor, encodeBookingCursor, staffGuestName } from './rows.ts';
 import type {
   AdminBookingFilter,
   AdminBookingRow,
@@ -23,7 +31,25 @@ const MAX_CALENDAR_NIGHTS = 366;
 const MAX_SET_NIGHTS = 731;
 const MAX_ROOMS_PER_NIGHT = 10_000;
 
-/** Newest first. `search` matches a reference exactly or a guest email (trimmed, lower case). */
+/** Paid less than a kept booking's total, or refunded less than a cancelled one owes back. */
+function moneyOutOfStep(row: {
+  status: BookingStatus;
+  totalYen: number;
+  paidYen: number;
+  refundedYen: number;
+  cancellationFeeYen: number | null;
+}): boolean {
+  if (row.status === 'pending') return false;
+  if (row.status === 'cancelled') {
+    return row.refundedYen < row.paidYen - (row.cancellationFeeYen ?? 0);
+  }
+  return row.paidYen < row.totalYen;
+}
+
+/**
+ * Newest first. `search` matches a reference as a guest may type it (normalizeBookingReference) or
+ * a guest email (normalizeEmail: full-width folded, lower case).
+ */
 export async function listBookingsForAdmin(
   deps: HotelDeps,
   _admin: VerifiedAdmin,
@@ -68,12 +94,25 @@ export async function listBookingsForAdmin(
       (q) =>
         search &&
         q.where((b) =>
-          or(b.reference.eq(search.toUpperCase()), b.guestEmail.eq(search.toLowerCase())),
+          or(
+            b.reference.eq(normalizeBookingReference(search) ?? search.toUpperCase()),
+            b.guestEmail.eq(normalizeEmail(search)),
+          ),
         ),
     )
     .with((q) => cursor !== null && q.cursor(cursor))
     .include('property', (property) => property.select('slug'))
     .include('roomType', (roomType) => roomType.select('code'))
+    .include('payments', (payments) =>
+      payments
+        .where((a) =>
+          or(
+            a.status.in(['pending', 'requires_action', 'timed_out']),
+            and(a.status.eq('failed'), a.retryable.eq(true)),
+          ),
+        )
+        .select('id'),
+    )
     .limit(limit + 1)
     .all();
   const items = rows.slice(0, limit).map(
@@ -88,10 +127,12 @@ export async function listBookingsForAdmin(
       checkOut: row.checkOut as IsoDate,
       nights: row.nights,
       rooms: row.rooms,
-      guestName: guestDisplayName(row),
+      guestName: staffGuestName(row),
       guestEmail: row.guestEmail,
       totalYen: row.totalYen,
       paidYen: row.paidYen,
+      refundedYen: row.refundedYen,
+      paymentAttention: row.payments.length === 0 && moneyOutOfStep(row),
       createdAt: row.createdAt,
     }),
   );

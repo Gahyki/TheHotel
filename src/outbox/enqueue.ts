@@ -1,8 +1,17 @@
-import type { BookingStatus, IsoDate, Locale, LocalizedText, LocalTime } from '../core/types.ts';
+import type {
+  BookingStatus,
+  IsoDate,
+  Locale,
+  LocalizedText,
+  LocalTime,
+  NameScript,
+  PolicySnapshot,
+} from '../core/types.ts';
 import type { HotelTx } from '../db/client.ts';
 import { toJsonColumn } from '../db/json.ts';
 import { localize } from '../i18n/locale.ts';
 import type { PriceQuote } from '../pricing/types.ts';
+import { detectNameScript } from '../profiles/validation.ts';
 import type { BookingMessageLine, BookingMessagePayload, MessageKind } from './types.ts';
 
 export interface MessageSource {
@@ -40,13 +49,18 @@ export interface MessageSource {
   roomTypeName: LocalizedText;
 }
 
-const LATIN_NAME = /^[\p{Script=Latin}\p{Mark}\s'.-]+$/u;
+const FAMILY_FIRST: ReadonlySet<NameScript> = new Set(['han', 'kana', 'hangul']);
 
-/** Latin names given name first; names in other scripts family name first, as written there. */
-export function guestDisplayName(booking: MessageSource['booking']): string {
+/**
+ * The name an email greets the guest by: Han, kana and Hangul names family name first with no
+ * space, as written there; every other script (Latin, Cyrillic, Thai, Greek, ...) given name first.
+ */
+export function greetingName(booking: MessageSource['booking']): string {
   const given = booking.guestGivenName ?? booking.guestGivenNameLatin ?? '';
   const family = booking.guestFamilyName ?? booking.guestFamilyNameLatin ?? '';
-  return LATIN_NAME.test(`${given}${family}`) ? `${given} ${family}`.trim() : `${family}${given}`;
+  return FAMILY_FIRST.has(detectNameScript(`${family}${given}`))
+    ? `${family}${given}`
+    : `${given} ${family}`.trim();
 }
 
 /** Readers of Japanese and Chinese get the address in Japanese; everyone else the romanized one. */
@@ -78,7 +92,7 @@ export function buildBookingMessagePayload(
     reference: booking.reference,
     status: booking.status,
     locale,
-    guestName: guestDisplayName(booking),
+    guestName: greetingName(booking),
     propertyName: localize(property.name, locale),
     propertyAddress: address(property, locale),
     roomTypeName: localize(source.roomTypeName, locale),
@@ -105,8 +119,8 @@ export function buildBookingMessagePayload(
 
 /**
  * Inside the booking transaction. Builds the BookingMessagePayload in the booking's locale (names,
- * address, price lines with fee names, policy text). Idempotent: dedupeKey `${kind}:${bookingId}`.
- * Skips bookings with no guest email.
+ * address, price lines with fee names, policy text, and the check-in time of the booking's policy
+ * snapshot). Idempotent: dedupeKey `${kind}:${bookingId}`. Skips bookings with no guest email.
  */
 export async function enqueueBookingMessage(
   tx: HotelTx,
@@ -120,6 +134,7 @@ export async function enqueueBookingMessage(
   const roomType = await orm.RoomType.where({ id: booking.roomTypeId }).select('name').first();
   if (!property || !roomType) throw new Error(`booking ${booking.id} lost its property`);
   const locale = booking.locale as Locale;
+  const policy = booking.policySnapshot as unknown as PolicySnapshot;
   const payload = buildBookingMessagePayload(input.kind, {
     booking: {
       ...booking,
@@ -128,7 +143,8 @@ export async function enqueueBookingMessage(
       checkOut: booking.checkOut as IsoDate,
       quote: booking.priceBreakdown as unknown as PriceQuote,
     },
-    property,
+    // The check-in time the booking was made for, as its policy text names it.
+    property: { ...property, checkInTime: policy.checkInTime },
     roomTypeName: roomType.name,
   });
   await orm.OutboundMessage.createAndCount(

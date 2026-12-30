@@ -1,0 +1,347 @@
+[
+  {
+    "id": "dropCheckConstraint.Booking.booking_anonymized_807c2b23",
+    "label": "Drop check constraint \"booking_anonymized_807c2b23\" on \"Booking\"",
+    "operationClass": "widening",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "checkConstraint",
+        "name": "booking_anonymized_807c2b23",
+        "table": "Booking"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure constraint \"booking_anonymized_807c2b23\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "booking_anonymized_807c2b23",
+          "public",
+          "\"public\".\"Booking\""
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "constraint \"booking_anonymized_807c2b23\" on \"Booking\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "drop check constraint \"booking_anonymized_807c2b23\"",
+        "sql": "ALTER TABLE \"public\".\"Booking\" DROP CONSTRAINT \"booking_anonymized_807c2b23\""
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify constraint \"booking_anonymized_807c2b23\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "booking_anonymized_807c2b23",
+          "public",
+          "\"public\".\"Booking\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "constraint \"booking_anonymized_807c2b23\" on \"Booking\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "column.public.Hold.policySnapshot",
+    "label": "Add column \"policySnapshot\" to \"Hold\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "policySnapshot",
+        "table": "Hold"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"policySnapshot\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "Hold",
+          "policySnapshot"
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"policySnapshot\" on \"Hold\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"policySnapshot\"",
+        "sql": "ALTER TABLE \"public\".\"Hold\" ADD COLUMN \"policySnapshot\" jsonb"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"policySnapshot\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "Hold",
+          "policySnapshot"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"policySnapshot\" on \"Hold\""
+        }
+      },
+      {
+        "description": "verify column \"policySnapshot\" has type \"jsonb\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
+        "params": [
+          "public",
+          "Hold",
+          "policySnapshot",
+          "jsonb"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "column.public.PaymentAttempt.paymentToken",
+    "label": "Add column \"paymentToken\" to \"PaymentAttempt\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "paymentToken",
+        "table": "PaymentAttempt"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"paymentToken\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "PaymentAttempt",
+          "paymentToken"
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"paymentToken\" on \"PaymentAttempt\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"paymentToken\"",
+        "sql": "ALTER TABLE \"public\".\"PaymentAttempt\" ADD COLUMN \"paymentToken\" text"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"paymentToken\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "PaymentAttempt",
+          "paymentToken"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"paymentToken\" on \"PaymentAttempt\""
+        }
+      },
+      {
+        "description": "verify column \"paymentToken\" has type \"text\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
+        "params": [
+          "public",
+          "PaymentAttempt",
+          "paymentToken",
+          "text"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "data_migration.clear-erased-cancellation-reason",
+    "label": "Data transform: clear-erased-cancellation-reason",
+    "operationClass": "data",
+    "target": {
+      "id": "postgres"
+    },
+    "precheck": [
+      {
+        "description": "Check clear-erased-cancellation-reason has work to do",
+        "sql": "SELECT EXISTS (SELECT \"id\" AS \"id\" FROM \"public\".\"Booking\" WHERE (\"Booking\".\"anonymizedAt\" IS NOT NULL AND \"Booking\".\"cancellationReason\" IS NOT NULL) LIMIT 1) AS ok",
+        "params": []
+      }
+    ],
+    "execute": [
+      {
+        "description": "Run clear-erased-cancellation-reason",
+        "sql": "UPDATE \"public\".\"Booking\" SET \"cancellationReason\" = $1, \"updatedAt\" = $2 WHERE (\"Booking\".\"anonymizedAt\" IS NOT NULL AND \"Booking\".\"cancellationReason\" IS NOT NULL)",
+        "params": [
+          null,
+          "2026-12-30T06:10:59.518Z"
+        ]
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "Verify clear-erased-cancellation-reason resolved all violations",
+        "sql": "SELECT NOT EXISTS (SELECT \"id\" AS \"id\" FROM \"public\".\"Booking\" WHERE (\"Booking\".\"anonymizedAt\" IS NOT NULL AND \"Booking\".\"cancellationReason\" IS NOT NULL) LIMIT 1) AS ok",
+        "params": []
+      }
+    ]
+  },
+  {
+    "id": "checkConstraint.Booking.booking_anonymized_f2c32bcf",
+    "label": "Add check constraint \"booking_anonymized_f2c32bcf\" on \"Booking\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "checkConstraint",
+        "name": "booking_anonymized_f2c32bcf",
+        "table": "Booking"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure constraint \"booking_anonymized_f2c32bcf\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "booking_anonymized_f2c32bcf",
+          "public",
+          "\"public\".\"Booking\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "constraint \"booking_anonymized_f2c32bcf\" on \"Booking\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add check constraint \"booking_anonymized_f2c32bcf\"",
+        "sql": "ALTER TABLE \"public\".\"Booking\" ADD CONSTRAINT \"booking_anonymized_f2c32bcf\" CHECK (\"anonymizedAt\" IS NULL OR (\"guestGivenName\" IS NULL AND \"guestFamilyName\" IS NULL AND \"guestGivenNameLatin\" IS NULL AND \"guestFamilyNameLatin\" IS NULL AND \"guestEmail\" IS NULL AND \"guestPhoneE164\" IS NULL AND \"specialRequests\" IS NULL AND \"cancellationReason\" IS NULL AND NOT \"marketingEmailConsent\"))"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify check constraint \"booking_anonymized_f2c32bcf\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4)) AS \"result\"",
+        "params": [
+          "booking_anonymized_f2c32bcf",
+          "public",
+          "\"public\".\"Booking\"",
+          "c"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "checkConstraint.PaymentAttempt.payment_attempt_token_25efc7ac",
+    "label": "Add check constraint \"payment_attempt_token_25efc7ac\" on \"PaymentAttempt\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "checkConstraint",
+        "name": "payment_attempt_token_25efc7ac",
+        "table": "PaymentAttempt"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure constraint \"payment_attempt_token_25efc7ac\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "payment_attempt_token_25efc7ac",
+          "public",
+          "\"public\".\"PaymentAttempt\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "constraint \"payment_attempt_token_25efc7ac\" on \"PaymentAttempt\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add check constraint \"payment_attempt_token_25efc7ac\"",
+        "sql": "ALTER TABLE \"public\".\"PaymentAttempt\" ADD CONSTRAINT \"payment_attempt_token_25efc7ac\" CHECK (\"paymentToken\" IS NULL OR \"operation\" = 'authorize')"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify check constraint \"payment_attempt_token_25efc7ac\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4)) AS \"result\"",
+        "params": [
+          "payment_attempt_token_25efc7ac",
+          "public",
+          "\"public\".\"PaymentAttempt\"",
+          "c"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.PaymentAttempt.PaymentAttempt_status_requestedAt_idx_27ce3e29",
+    "label": "Create index \"PaymentAttempt_status_requestedAt_idx_27ce3e29\" on \"PaymentAttempt\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "PaymentAttempt_status_requestedAt_idx_27ce3e29",
+        "table": "PaymentAttempt"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"PaymentAttempt_status_requestedAt_idx_27ce3e29\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"PaymentAttempt_status_requestedAt_idx_27ce3e29\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"PaymentAttempt_status_requestedAt_idx_27ce3e29\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"PaymentAttempt_status_requestedAt_idx_27ce3e29\"",
+        "sql": "CREATE INDEX \"PaymentAttempt_status_requestedAt_idx_27ce3e29\" ON \"public\".\"PaymentAttempt\" (\"status\", \"requestedAt\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"PaymentAttempt_status_requestedAt_idx_27ce3e29\" exists on \"PaymentAttempt\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND ((\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND (SELECT coalesce(jsonb_agg(key_option.option ORDER BY key_option.position), '[]'::jsonb) FROM unnest(\"i\".\"indoption\"::int2[]) WITH ORDINALITY AS key_option(option, position)) = ($7)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"PaymentAttempt_status_requestedAt_idx_27ce3e29\"",
+          "i",
+          "I",
+          "\"public\".\"PaymentAttempt\"",
+          "btree",
+          "[\"status\",\"requestedAt\"]",
+          "[0,0]"
+        ]
+      }
+    ]
+  }
+]

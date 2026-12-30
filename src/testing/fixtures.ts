@@ -1,3 +1,4 @@
+import { validateCancellationRules } from '../cancellation/policy.ts';
 import { assertTierLadder } from '../core/tiers.ts';
 import type {
   CancellationRule,
@@ -260,13 +261,15 @@ export function buildPropertyFixture(options: PropertyFixtureOptions = {}): Prop
 
 /**
  * Inserts a fixture with one statement per table. Its region and area are created when missing
- * (an existing one keeps its names). Pass a transaction to compose it with other writes.
+ * (an existing one keeps its names). Pass a transaction to compose it with other writes. Throws
+ * TIER_LADDER_INVALID and CANCELLATION_RULES_INVALID before any write.
  */
 export async function insertPropertyFixture(
   db: HotelQueryable,
   fixture: PropertyFixture,
 ): Promise<void> {
   assertTierLadder(fixture.tiers);
+  validateCancellationRules(fixture.policy.rules);
   const orm = db.orm.public;
   const propertyId = fixture.property.id;
   await orm.Region.createAndCount([fixture.region], { onConflict: 'skip' });

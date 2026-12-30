@@ -10,8 +10,9 @@ import {
   todayInHotelZone,
 } from '../dates/calendar.ts';
 import { getAvailability } from '../inventory/availability.ts';
+import { fitsOccupancy } from '../inventory/occupancy.ts';
 import { consumptionTax } from '../pricing/quote.ts';
-import { fitsOccupancy, validateOccupancy } from './occupancy.ts';
+import { validateOccupancy } from './occupancy.ts';
 import type { PropertyCalendarNight, PropertyCalendarQuery } from './types.ts';
 import { compareText, findActiveProperty } from './views.ts';
 

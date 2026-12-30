@@ -623,6 +623,11 @@ describeDb('admin lists', (database) => {
     ]);
     expect(await refs({ search: ' ref0006012 ' })).toEqual(['REF0006012']);
     expect(await refs({ search: 'Lin.Meiling@Example.com' })).toEqual(['REF0006011']);
+    expect(await refs({ search: 'ref-000 6012' })).toEqual(['REF0006012']);
+    expect(await refs({ search: 'ＲＥＦ０００６０１２' })).toEqual(['REF0006012']);
+    expect(await refs({ search: 'Ｌｉｎ．Ｍｅｉｌｉｎｇ＠ｅｘａｍｐｌｅ．ｃｏｍ' })).toEqual([
+      'REF0006011',
+    ]);
     expect(await refs({ search: 'nobody@example.com' })).toEqual([]);
     expect(await refs({ search: '   ' })).toHaveLength(5);
   });
@@ -647,6 +652,45 @@ describeDb('admin lists', (database) => {
     expect(rows.get('REF0006015')).toMatchObject({ guestName: null, guestEmail: null });
     const row = rows.get('REF0006012');
     expect(row?.totalYen).toBe(row?.paidYen);
+  });
+
+  it('flags a booking whose money is out of step with nothing left to settle it', async () => {
+    const { db } = database();
+    const deps = depsFor(db);
+    const flags = async () =>
+      new Map(
+        (await listBookingsForAdmin(deps, admin, {})).items.map((item) => [
+          item.reference,
+          [item.paidYen - item.refundedYen, item.paymentAttention],
+        ]),
+      );
+    const before = await flags();
+    // 6014 was cancelled with no fee and nothing refunded; the others are paid in full.
+    expect([...before].filter(([, [, flagged]]) => flagged).map(([ref]) => ref)).toEqual([
+      'REF0006014',
+    ]);
+    const unpaid = ids[6012] as string;
+    const total = (await db.orm.public.Booking.where({ id: unpaid }).first())?.paidYen ?? 0;
+    await db.orm.public.Booking.where({ id: unpaid }).updateFirst({ paidYen: 0 });
+    expect((await flags()).get('REF0006012')).toEqual([0, true]);
+    const capture = await db.orm.public.PaymentAttempt.create({
+      bookingId: unpaid,
+      operation: 'capture',
+      attemptNo: 2,
+      method: 'card',
+      status: 'timed_out',
+      amountYen: total,
+      idempotencyKey: `test:${unpaid}:capture:2`,
+      requestedAt: new Date(FIXED_NOW),
+    });
+    expect((await flags()).get('REF0006012')).toEqual([0, false]);
+    const cancelled = ids[6014] as string;
+    const paid = (await db.orm.public.Booking.where({ id: cancelled }).first())?.paidYen ?? 0;
+    await db.orm.public.Booking.where({ id: cancelled }).updateFirst({ cancellationFeeYen: paid });
+    expect((await flags()).get('REF0006014')).toEqual([paid, false]);
+    await db.orm.public.PaymentAttempt.where({ id: capture.id }).deleteFirst();
+    await db.orm.public.Booking.where({ id: unpaid }).updateFirst({ paidYen: total });
+    await db.orm.public.Booking.where({ id: cancelled }).updateFirst({ cancellationFeeYen: null });
   });
 
   it('refuses a bad filter', async () => {

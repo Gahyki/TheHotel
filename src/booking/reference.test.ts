@@ -31,6 +31,7 @@ describe('normalizeBookingReference', () => {
     expect(normalizeBookingReference('O19AHJMZOZ')).toBe('019AHJMZ0Z');
     expect(normalizeBookingReference('i19AHJMZ0Z')).toBe('119AHJMZ0Z');
     expect(normalizeBookingReference('L19AHJMZ0Z')).toBe('119AHJMZ0Z');
+    expect(normalizeBookingReference('０１９ＡＨ－ＪＭＺ０Ｚ')).toBe('019AHJMZ0Z');
   });
 
   it('refuses anything that cannot be a reference', () => {

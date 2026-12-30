@@ -1712,6 +1712,13 @@
                   "kind": "scalar"
                 }
               },
+              "policySnapshot": {
+                "nullable": true,
+                "type": {
+                  "codecId": "pg/jsonb@1",
+                  "kind": "scalar"
+                }
+              },
               "propertyId": {
                 "nullable": false,
                 "type": {
@@ -1900,6 +1907,9 @@
                 },
                 "id": {
                   "column": "id"
+                },
+                "policySnapshot": {
+                  "column": "policySnapshot"
                 },
                 "propertyId": {
                   "column": "propertyId"
@@ -2651,6 +2661,13 @@
                   "plane": "domain"
                 }
               },
+              "paymentToken": {
+                "nullable": true,
+                "type": {
+                  "codecId": "pg/text@1",
+                  "kind": "scalar"
+                }
+              },
               "providerReference": {
                 "nullable": true,
                 "type": {
@@ -2761,6 +2778,9 @@
                 },
                 "operation": {
                   "column": "operation"
+                },
+                "paymentToken": {
+                  "column": "paymentToken"
                 },
                 "providerReference": {
                   "column": "providerReference"
@@ -4696,8 +4716,8 @@
                   "prefix": "Booking_status_check"
                 },
                 {
-                  "expression": "\"anonymizedAt\" IS NULL OR (\"guestGivenName\" IS NULL AND \"guestFamilyName\" IS NULL AND \"guestGivenNameLatin\" IS NULL AND \"guestFamilyNameLatin\" IS NULL AND \"guestEmail\" IS NULL AND \"guestPhoneE164\" IS NULL AND \"specialRequests\" IS NULL AND NOT \"marketingEmailConsent\")",
-                  "name": "booking_anonymized_807c2b23",
+                  "expression": "\"anonymizedAt\" IS NULL OR (\"guestGivenName\" IS NULL AND \"guestFamilyName\" IS NULL AND \"guestGivenNameLatin\" IS NULL AND \"guestFamilyNameLatin\" IS NULL AND \"guestEmail\" IS NULL AND \"guestPhoneE164\" IS NULL AND \"specialRequests\" IS NULL AND \"cancellationReason\" IS NULL AND NOT \"marketingEmailConsent\")",
+                  "name": "booking_anonymized_f2c32bcf",
                   "prefix": "booking_anonymized"
                 },
                 {
@@ -5596,6 +5616,11 @@
                   "dataType": "pg/uuid",
                   "nullable": false
                 },
+                "policySnapshot": {
+                  "codecId": "pg/jsonb@1",
+                  "dataType": "pg/jsonb",
+                  "nullable": true
+                },
                 "propertyId": {
                   "codecId": "pg/uuid@1",
                   "dataType": "pg/uuid",
@@ -6419,6 +6444,11 @@
                   "expression": "NOT \"retryable\" OR \"status\" = 'failed'",
                   "name": "payment_attempt_retryable_9dd2768b",
                   "prefix": "payment_attempt_retryable"
+                },
+                {
+                  "expression": "\"paymentToken\" IS NULL OR \"operation\" = 'authorize'",
+                  "name": "payment_attempt_token_25efc7ac",
+                  "prefix": "payment_attempt_token"
                 }
               ],
               "columns": {
@@ -6506,6 +6536,11 @@
                     "plane": "storage"
                   }
                 },
+                "paymentToken": {
+                  "codecId": "pg/text@1",
+                  "dataType": "pg/text",
+                  "nullable": true
+                },
                 "providerReference": {
                   "codecId": "pg/text@1",
                   "dataType": "pg/text",
@@ -6578,6 +6613,15 @@
                   ],
                   "name": "PaymentAttempt_bookingId_idx_17848f4a",
                   "prefix": "PaymentAttempt_bookingId_idx",
+                  "unique": false
+                },
+                {
+                  "columns": [
+                    "status",
+                    "requestedAt"
+                  ],
+                  "name": "PaymentAttempt_status_requestedAt_idx_27ce3e29",
+                  "prefix": "PaymentAttempt_status_requestedAt_idx",
                   "unique": false
                 }
               ],
@@ -8256,7 +8300,7 @@
         "kind": "postgres-schema"
       }
     },
-    "storageHash": "b4b1b0595973a07183e2fdcbf161e0d667b3e56c4bcdbe051561dd0c0138823a"
+    "storageHash": "79659bcbb05001951aa26c42a61862636dfd06ce82800a0804aec8ede95f4a88"
   },
   "execution": {
     "executionHash": "6932778e3d21e3d8cc87df496c59d661a2d477932038354c299a85c4e98ce916",

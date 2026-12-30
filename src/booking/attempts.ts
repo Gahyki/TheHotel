@@ -45,6 +45,11 @@ export function isUnsettled(attempt: Pick<AttemptRow, 'status' | 'retryable'>): 
   return attempt.status === 'timed_out' || (attempt.status === 'failed' && attempt.retryable);
 }
 
+/** Open or unsettled: money may still move. hasActivePayment asks the same in SQL. */
+export function isActivePayment(attempt: Pick<AttemptRow, 'status' | 'retryable'>): boolean {
+  return isOpen(attempt) || isUnsettled(attempt);
+}
+
 /** True while any attempt of the booking is open or unsettled. */
 export async function hasActivePayment(db: HotelQueryable, bookingId: string): Promise<boolean> {
   const active = await db.orm.public.PaymentAttempt.where({ bookingId })
@@ -78,6 +83,8 @@ export async function insertAttempt(
     method: PaymentMethod;
     amountYen: number;
     providerReference: string | null;
+    /** Authorize only: sent again with every resend of its key. */
+    paymentToken?: string | null;
     now: Date;
   },
 ): Promise<AttemptRow> {
@@ -92,6 +99,7 @@ export async function insertAttempt(
     amountYen: input.amountYen,
     idempotencyKey: paymentIdempotencyKey(input.bookingId, input.operation, attemptNo),
     providerReference: input.providerReference,
+    paymentToken: input.paymentToken ?? null,
     requestedAt: input.now,
   });
 }

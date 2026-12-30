@@ -30,7 +30,26 @@ export async function lockInventoryDays(
   return rows.map((row) => ({ ...row, date: row.date as IsoDate }));
 }
 
-/** Subtracts released rooms from their locked days, in the database and on the passed objects. */
+/**
+ * Adds `rooms` to locked days (each must hasRoom; negative gives rooms back) in one statement, and
+ * on the passed objects.
+ */
+export async function addRooms(
+  tx: HotelTx,
+  days: readonly LockedDay[],
+  rooms: number,
+): Promise<void> {
+  if (days.length === 0) return;
+  await tx.orm.public.InventoryDay.where((d) => d.id.in(days.map((day) => day.id))).updateAndCount(
+    (d, { fns }) => ({ allocated: fns.raw`${d.allocated} + ${rooms}`.returns('pg/int4@1') }),
+  );
+  for (const day of days) day.allocated += rooms;
+}
+
+/**
+ * Subtracts released rooms from their locked days: one statement per distinct amount (usually
+ * one), so lock time does not grow with the stay's length.
+ */
 async function subtractReleased(
   tx: HotelTx,
   days: readonly LockedDay[],
@@ -40,14 +59,12 @@ async function subtractReleased(
   for (const row of released) {
     byDay.set(row.inventoryDayId, (byDay.get(row.inventoryDayId) ?? 0) + row.rooms);
   }
+  const byAmount = new Map<number, LockedDay[]>();
   for (const day of days) {
     const rooms = byDay.get(day.id);
-    if (!rooms) continue;
-    await tx.orm.public.InventoryDay.where({ id: day.id }).updateFirst((d, { fns }) => ({
-      allocated: fns.raw`${d.allocated} - ${rooms}`.returns('pg/int4@1'),
-    }));
-    day.allocated -= rooms;
+    if (rooms) byAmount.set(rooms, [...(byAmount.get(rooms) ?? []), day]);
   }
+  for (const [rooms, group] of byAmount) await addRooms(tx, group, -rooms);
   return released.reduce((sum, row) => sum + row.rooms, 0);
 }
 
@@ -94,14 +111,6 @@ export function hasRoom(day: LockedDay, rooms: number): boolean {
   return !day.stopSell && day.total - day.allocated >= rooms;
 }
 
-/** Adds `rooms` to a locked day that hasRoom. */
-export async function addRooms(tx: HotelTx, day: LockedDay, rooms: number): Promise<void> {
-  await tx.orm.public.InventoryDay.where({ id: day.id }).updateFirst((d, { fns }) => ({
-    allocated: fns.raw`${d.allocated} + ${rooms}`.returns('pg/int4@1'),
-  }));
-  day.allocated += rooms;
-}
-
 /**
  * Inside tx, on locked days already tidied with releaseExpiredOnDays: throws INVENTORY_UNAVAILABLE
  * unless every night has a row, is on sale and has `rooms` free, then adds `rooms` to each.
@@ -123,6 +132,6 @@ export async function allocateRooms(
     });
   }
   const taken = nights.map((date) => byDate.get(date) as LockedDay);
-  for (const day of taken) await addRooms(tx, day, rooms);
+  await addRooms(tx, taken, rooms);
   return taken;
 }

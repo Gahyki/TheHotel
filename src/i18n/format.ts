@@ -61,7 +61,7 @@ const COPY: Record<Locale, DateCopy> = {
   },
   ko: {
     weekdays: ['일', '월', '화', '수', '목', '금', '토'],
-    date: (y, m, d, w) => `${y}년 ${m}월 ${d}일 (${w})`,
+    date: (y, m, d, w) => `${y}년 ${m}월 ${d}일(${w})`,
     separator: ' ',
     yen: (digits) => `${digits}엔`,
   },

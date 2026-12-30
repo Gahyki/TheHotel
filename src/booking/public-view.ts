@@ -1,8 +1,15 @@
 import type { BookingView, PublicBookingView } from './types.ts';
 
-/** Drops contact details and payment attempts, for anything a public route returns. */
+/** Drops contact details, payment attempts and staff's note: what any public route returns. */
 export function toPublicBookingView(view: BookingView): PublicBookingView {
-  const { guest, guestProfileId: _profile, specialRequests: _requests, payment, ...rest } = view;
+  const {
+    guest,
+    guestProfileId: _profile,
+    specialRequests: _requests,
+    payment,
+    cancellation,
+    ...rest
+  } = view;
   return {
     ...rest,
     guest: {
@@ -16,6 +23,12 @@ export function toPublicBookingView(view: BookingView): PublicBookingView {
       paidYen: payment.paidYen,
       refundedYen: payment.refundedYen,
       declines: payment.declines,
+    },
+    cancellation: cancellation && {
+      by: cancellation.by,
+      code: cancellation.code,
+      feeYen: cancellation.feeYen,
+      at: cancellation.at,
     },
   };
 }

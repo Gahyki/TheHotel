@@ -14,6 +14,8 @@ const CONTROL = /[\p{Cc}\p{Cs}\p{Co}\p{Zl}\p{Zp}]|(?![\u200c\u200d])\p{Cf}/u;
 const CONTROL_EXCEPT_LINE_BREAKS =
   /(?![\t\n\r])[\p{Cc}\p{Cs}\p{Co}\p{Zl}\p{Zp}]|(?![\u200c\u200d])\p{Cf}/u;
 const LETTER = /\p{L}/u;
+// No name needs angle brackets: refusing them keeps markup out of pages that forget to escape.
+const MARKUP = /[<>]/;
 const NEUTRAL = /[\p{Script=Common}\p{Script=Inherited}]/u;
 const SCRIPTS: ReadonlyArray<readonly [RegExp, NameScript]> = [
   [/\p{Script=Latin}/u, 'latin'],
@@ -45,10 +47,10 @@ type ProfileChanges = Partial<
 /**
  * The guest's details, checked and normalized. Throws VALIDATION_FAILED with one issue per bad
  * field, at `guest.<field>` as in the body of POST /bookings: NAME_INVALID (empty, over 100
- * characters, a control character or no letter), NAME_ROMANIZATION_REQUIRED (a name part not in
- * Latin script without a Latin-script form), EMAIL_INVALID, PHONE_INVALID (also for phoneCountry),
- * VALIDATION_FAILED (locale, specialRequests). Names are kept as typed, trimmed; Latin-script forms
- * are also NFKC-folded, so full-width letters become ASCII.
+ * characters, a control character, < or >, or no letter), NAME_ROMANIZATION_REQUIRED (a name part
+ * not in Latin script without a Latin-script form), EMAIL_INVALID, PHONE_INVALID (also for
+ * phoneCountry), VALIDATION_FAILED (locale, specialRequests). Names are kept as typed, trimmed;
+ * Latin-script forms are also NFKC-folded, so full-width letters become ASCII.
  */
 export function validateGuestInput(input: GuestInput): ValidGuest {
   const source: Partial<Record<keyof GuestInput, unknown>> = input ?? {};
@@ -187,7 +189,11 @@ function checkNames(
 function nativeName(value: unknown): string | null {
   const name = typeof value === 'string' ? value.trim() : '';
   const valid =
-    name !== '' && [...name].length <= NAME_MAX_LENGTH && !CONTROL.test(name) && LETTER.test(name);
+    name !== '' &&
+    [...name].length <= NAME_MAX_LENGTH &&
+    !CONTROL.test(name) &&
+    !MARKUP.test(name) &&
+    LETTER.test(name);
   return valid ? name : null;
 }
 

@@ -4,7 +4,7 @@ import { HotelError } from '../core/errors.ts';
 import type { IsoDate, PolicySnapshot, Stay } from '../core/types.ts';
 import { addDays, eachNight, hotelLocalToInstant } from '../dates/calendar.ts';
 import type { HotelDb } from '../db/client.ts';
-import { quoteRatePlan } from '../pricing/load.ts';
+import { quoteInputFrom } from '../pricing/load.ts';
 import type { PriceQuote } from '../pricing/types.ts';
 import { insertBookingFixture } from '../testing/bookings.ts';
 import { createTestClock, FIXED_NOW } from '../testing/clock.ts';
@@ -24,10 +24,10 @@ import { listProperties } from './list.ts';
 import { getPropertyDetail, getRatingSummary, listReviews } from './property.ts';
 import { searchProperties } from './search.ts';
 
-// A spy over the real quote, so one test can make a plan unpriced (the schema always has a rate).
+// A spy over the real quote input, so one test can make a plan unpriced (the schema always has a rate).
 vi.mock('../pricing/load.ts', async (importOriginal) => {
   const real = await importOriginal<typeof import('../pricing/load.ts')>();
-  return { ...real, quoteRatePlan: vi.fn(real.quoteRatePlan) };
+  return { ...real, quoteInputFrom: vi.fn(real.quoteInputFrom) };
 });
 
 const d = (value: string) => value as IsoDate;
@@ -583,12 +583,15 @@ describeDb('searchProperties', (database) => {
     const suiteIds = chatanStay.ratePlans
       .filter((plan) => plan.roomTypeId === roomOf(chatanStay, 'suite').id)
       .map((plan) => plan.id);
-    const { quoteRatePlan: defaultQuote } =
+    const { quoteInputFrom: defaultInput } =
       await vi.importActual<typeof import('../pricing/load.ts')>('../pricing/load.ts');
-    vi.mocked(quoteRatePlan).mockImplementation(async (db, request) => {
-      if (request.ratePlanId === flexSuite?.id) throw new HotelError('RATE_NOT_AVAILABLE');
-      return defaultQuote(db, request);
-    });
+    const unpriced = (planIds: readonly (string | undefined)[]) =>
+      vi.mocked(quoteInputFrom).mockImplementation((request, plan, property) => {
+        if (planIds.includes((plan as { id?: string }).id))
+          throw new HotelError('RATE_NOT_AVAILABLE');
+        return defaultInput(request, plan, property);
+      });
+    unpriced([flexSuite?.id]);
     try {
       const chatanHit = (
         await searchProperties(deps, { stay: stayOf('2028-03-10', '2028-03-11'), occupancy: two })
@@ -598,10 +601,7 @@ describeDb('searchProperties', (database) => {
           .find((offer) => offer.tier.code === 'suite')
           ?.ratePlans.map((plan) => plan.code),
       ).toEqual(['nonref']);
-      vi.mocked(quoteRatePlan).mockImplementation(async (db, request) => {
-        if (suiteIds.includes(request.ratePlanId)) throw new HotelError('RATE_NOT_AVAILABLE');
-        return defaultQuote(db, request);
-      });
+      unpriced(suiteIds);
       const without = (
         await searchProperties(deps, { stay: stayOf('2028-03-10', '2028-03-11'), occupancy: two })
       ).hits.find((hit) => hit.slug === 'chatan-stay');
@@ -610,7 +610,7 @@ describeDb('searchProperties', (database) => {
         'deluxe',
         'standard',
       ]);
-      vi.mocked(quoteRatePlan).mockImplementation(async () => {
+      vi.mocked(quoteInputFrom).mockImplementation(() => {
         throw new HotelError('RATE_PLAN_NOT_FOUND');
       });
       expect(
@@ -619,7 +619,7 @@ describeDb('searchProperties', (database) => {
         ),
       ).toBe('RATE_PLAN_NOT_FOUND');
     } finally {
-      vi.mocked(quoteRatePlan).mockImplementation(defaultQuote);
+      vi.mocked(quoteInputFrom).mockImplementation(defaultInput);
     }
   });
 

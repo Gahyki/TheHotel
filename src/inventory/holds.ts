@@ -4,6 +4,7 @@ import type { HotelDeps } from '../core/deps.ts';
 import { HotelError } from '../core/errors.ts';
 import { assertBookableStay, eachNight, parseStay } from '../dates/calendar.ts';
 import type { HotelTx } from '../db/client.ts';
+import { toJsonColumn } from '../db/json.ts';
 import { runTransaction } from '../db/tx.ts';
 import { quoteRatePlan } from '../pricing/load.ts';
 import { lockHold, releaseHoldRooms } from './hold-rows.ts';
@@ -77,6 +78,7 @@ export async function createHold(deps: HotelDeps, input: CreateHoldInput): Promi
       adults: occupancy.adults,
       children: occupancy.children,
       quotedTotalYen: quote.totalYen,
+      policySnapshot: toJsonColumn(policy),
       clientKey,
       status: 'active',
       expiresAt,

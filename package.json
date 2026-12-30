@@ -101,8 +101,7 @@
     "leaks:test": "scripts/check-no-leaks.test.sh"
   },
   "dependencies": {
-    "libphonenumber-js": "^1.13.19",
-    "zod": "^4.6.7"
+    "libphonenumber-js": "^1.13.19"
   },
   "peerDependencies": {
     "@prisma/orm-family-sql": "^8.0.1",
@@ -132,6 +131,7 @@
     "@prisma/orm-toolchain": "~8.0.1",
     "@types/node": "^24.19.5",
     "@types/pg": "^8.23.1",
+    "opencc-js": "1.4.2",
     "pg": "^8.23.1",
     "prisma": "~8.0.1",
     "temporal-polyfill": "^1.0.9",

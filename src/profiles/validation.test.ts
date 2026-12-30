@@ -206,6 +206,18 @@ describe('validateGuestInput: names in any script', () => {
     ]);
   });
 
+  it('rejects angle brackets, so a name carries no markup', () => {
+    expect(guestIssues({ givenName: '<a href="https://evil.example/">Claim refund</a>' })).toEqual([
+      { path: 'guest.givenName', code: 'NAME_INVALID' },
+    ]);
+    expect(guestIssues({ familyName: '陳', familyNameLatin: '＜b＞Chen' })).toEqual([
+      { path: 'guest.familyNameLatin', code: 'NAME_INVALID' },
+    ]);
+    expect(validateGuestInput({ ...base, familyName: "O'Brien-Smith" }).familyName).toBe(
+      "O'Brien-Smith",
+    );
+  });
+
   it('rejects control and invisible formatting characters but keeps joiners', () => {
     for (const bad of [
       'Ta\u0000ro',

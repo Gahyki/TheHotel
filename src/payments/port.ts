@@ -9,14 +9,20 @@ export interface PaymentCustomer {
   email: string;
   name: string;
   phoneE164: string | null;
-  /** Read from the consumer's configured client IP header, when it set one. */
+  /**
+   * The IP of the request that made this call (the consumer's client IP header), null when it set
+   * none or the background resolver sends it. It may differ between sends of one key: keep it out of
+   * what the provider compares for idempotency.
+   */
   ip: string | null;
 }
 
 interface BaseRequest {
   /**
    * The same key always means the same operation: a provider that sees a key again must
-   * return the original result and never move money twice.
+   * return the original result and never move money twice. Every send of a key carries the same
+   * fields as the first (amount, method, token, reference, description, customer name, email and
+   * phone, metadata), except customer.ip.
    */
   idempotencyKey: string;
   amountYen: Yen;
@@ -25,7 +31,10 @@ interface BaseRequest {
 
 export interface AuthorizeRequest extends BaseRequest {
   method: PaymentMethod;
-  /** Opaque token from the provider's client SDK (card) or wallet session; mocks may ignore it. */
+  /**
+   * Opaque token from the provider's client SDK (card) or wallet session, stored with the attempt
+   * so a resend of its key carries it too; mocks may ignore it.
+   */
   paymentToken: string | null;
   bookingReference: string;
   description: string;
@@ -136,7 +145,13 @@ export interface PaymentFailed {
   operation: PaymentOperation;
   errorCode: string;
   message: string;
-  /** True when sending the same request again (same key) may succeed. */
+  /**
+   * False only when the provider has certainly not done the operation and never will for this key
+   * (for example it refused the request as invalid): the library then ends the attempt, and for an
+   * authorize cancels the booking. When the outcome is unknown (an outage, the adapter's own
+   * credentials refused, an answer it cannot read), answer true or 'timeout', so the attempt stays
+   * unsettled and is asked about again, never ended while money may have moved.
+   */
   retryable: boolean;
   providerResponse: Readonly<Record<string, unknown>>;
 }
@@ -146,7 +161,8 @@ export type PaymentResult =
 
 /**
  * Implemented by the consumer (card, Alipay, WeChat Pay, Kakao Pay adapters).
- * Methods resolve with a result; they reject only on programming errors.
+ * Methods resolve with a result; they reject only on programming errors (the resolver counts and
+ * reports those, and goes on with the other attempts).
  */
 export interface PaymentPort {
   /**
@@ -159,9 +175,12 @@ export interface PaymentPort {
   cancelAuthorization(request: CancelAuthorizationRequest): Promise<PaymentResult>;
   refund(request: RefundRequest): Promise<PaymentResult>;
   /**
-   * The provider's record for a key, or null when it never saw it. Used to settle timeouts and
-   * open actions ('action_required' while the guest has not finished). With providerReturn it also
-   * finishes an action the guest completed (the approval call), never moving money twice.
+   * The provider's record for a key: 'success', 'declined', 'action_required' while the guest has
+   * not finished, or null when it never saw the key. Used to settle timeouts and open actions. With
+   * providerReturn it also finishes an action the guest completed (the approval call), never moving
+   * money twice. When the lookup itself fails, answer 'timeout' or 'error'. The library never takes
+   * either as the record: it sends the same key again instead, and an open action waits for its
+   * hold to end, then is cancelled.
    */
   retrieve(request: RetrieveRequest): Promise<PaymentResult | null>;
 }

@@ -5,6 +5,7 @@ import type { BookingView, PlaceBookingResult } from '../booking/types.ts';
 import { createHotelDeps } from '../core/deps.ts';
 import { HotelError } from '../core/errors.ts';
 import type { HotelDb } from '../db/client.ts';
+import { errorMessage } from '../i18n/messages.ts';
 import type { PaymentPort } from '../payments/port.ts';
 import { createTestClock } from '../testing/clock.ts';
 import { createBookingApi } from './api.ts';
@@ -281,7 +282,13 @@ describe('routing and envelopes', () => {
     expect(response.status).toBe(500);
     expect((await json(response)).error).toEqual({
       code: 'INTERNAL',
-      message: 'Internal error',
+      message: errorMessage('INTERNAL', 'en'),
+      details: {},
+    });
+    const korean = await api().handle(get(`/holds/${HOLD_ID}?locale=ko`));
+    expect((await json(korean)).error).toEqual({
+      code: 'INTERNAL',
+      message: errorMessage('INTERNAL', 'ko'),
       details: {},
     });
   });

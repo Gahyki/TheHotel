@@ -17,7 +17,7 @@ export function decodeBookingCursor(cursor: string): { createdAt: Date; id: stri
  * The guest's name for staff: "Given Family" for a Latin-script name; otherwise the native name,
  * family first, with the Latin-script name after it. Null once the booking was anonymized.
  */
-export function guestDisplayName(guest: {
+export function staffGuestName(guest: {
   guestGivenName: string | null;
   guestFamilyName: string | null;
   guestGivenNameLatin: string | null;

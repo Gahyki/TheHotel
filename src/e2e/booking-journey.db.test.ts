@@ -247,7 +247,7 @@ describeDb('booking journey through the public entry points', (database) => {
     const bookingId = declined.booking.id;
     const timedOut = await retryPayment(paying, {
       bookingId,
-      payment: { method: 'card', token: 'tok_journey' },
+      payment: { method: 'card', token: 'tok_journey_2' },
     });
     expect(timedOut).toMatchObject({ outcome: 'pending', reason: 'timeout' });
     expect(await free()).toBe(2);

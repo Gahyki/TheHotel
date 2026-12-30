@@ -20,8 +20,16 @@ export function generateBookingReference(
   return Array.from(bytes.subarray(0, LENGTH), (byte) => ALPHABET[byte & 31]).join('');
 }
 
-/** A reference as a guest may type it: case, spaces and hyphens ignored, O read as 0, I and L as 1. */
+/**
+ * A reference as a guest may type it: full-width forms folded (NFKC), case, spaces and hyphens
+ * ignored, O read as 0, I and L as 1.
+ */
 export function normalizeBookingReference(input: string): string | null {
-  const value = input.toUpperCase().replace(/[\s-]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1');
+  const value = input
+    .normalize('NFKC')
+    .toUpperCase()
+    .replace(/[\s-]/g, '')
+    .replace(/O/g, '0')
+    .replace(/[IL]/g, '1');
   return /^[0-9A-HJKMNP-TV-Z]{10}$/.test(value) ? value : null;
 }

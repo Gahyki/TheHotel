@@ -1,8 +1,9 @@
 import { HotelError } from '../core/errors.ts';
+import type { Occupancy, Stay } from '../core/types.ts';
 import { eachNight, parseStay } from '../dates/calendar.ts';
 import type { HotelQueryable } from '../db/client.ts';
 import { assertOccupancy, quoteStay } from './quote.ts';
-import type { PriceQuote, QuoteInput, RatePlanQuoteRequest } from './types.ts';
+import type { FeeRule, PriceQuote, QuoteInput, RatePlanQuoteRequest } from './types.ts';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -46,13 +47,28 @@ export async function loadQuoteInput(
     .first();
   const property = plan?.roomType?.property;
   if (!plan || !property) throw notFound();
+  return quoteInputFrom({ stay, occupancy: request.occupancy }, plan, property);
+}
+
+/**
+ * A QuoteInput from loaded rows: the plan's nightly rate with its rate days (any dates; only the
+ * stay's are read) and the property's fees and tax rate.
+ */
+export function quoteInputFrom(
+  request: { stay: Stay; occupancy: Occupancy },
+  plan: {
+    nightlyRateYen: number;
+    rateDays: ReadonlyArray<{ date: string; nightlyRateYen: number }>;
+  },
+  property: { consumptionTaxBasisPoints: number; fees: readonly FeeRule[] },
+): QuoteInput {
   const overrides = new Map<string, number>(
     plan.rateDays.map((day) => [day.date, day.nightlyRateYen]),
   );
   return {
-    stay,
+    stay: request.stay,
     occupancy: request.occupancy,
-    nightlyRates: eachNight(stay).map((date) => ({
+    nightlyRates: eachNight(request.stay).map((date) => ({
       date,
       rateYen: overrides.get(date) ?? plan.nightlyRateYen,
     })),

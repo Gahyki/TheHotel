@@ -31,7 +31,7 @@ export const errors: Record<ErrorCode, string> = {
   CANCELLATION_NOT_ALLOWED: '该预订已无法取消。',
   PAYMENT_IN_PROGRESS: '您的付款仍在处理中，请稍候再查看。',
   PAYMENT_ATTEMPTS_EXHAUSTED: '付款未成功的次数过多，房间已被释放，请重新预订。',
-  PRICE_CHANGED: '您的住宿价格已变更，请确认新的总价后再预订。',
+  PRICE_CHANGED: '您选择房间后住宿价格已变更，请重新查询空房以查看新价格。',
   CONFLICT: '此内容刚刚被他人同时修改，请刷新页面后重试。',
   PAYMENT_DECLINED: '付款被拒绝，请尝试其他银行卡或支付方式。',
   PAYMENT_TIMEOUT: '支付服务未能及时响应，请稍后再查看结果。您不会被重复扣款。',

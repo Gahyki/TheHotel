@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { IsoDate, LocalizedText } from '../core/types.ts';
 import type { PriceQuote } from '../pricing/types.ts';
-import { buildBookingMessagePayload, guestDisplayName, type MessageSource } from './enqueue.ts';
+import { buildBookingMessagePayload, greetingName, type MessageSource } from './enqueue.ts';
 
 const text = (en: string, ja: string, zhCN: string, zhTW: string, ko: string): LocalizedText => ({
   en,
@@ -177,14 +177,16 @@ describe('buildBookingMessagePayload', () => {
   });
 });
 
-describe('guestDisplayName', () => {
-  it('puts the given name first only for Latin-script names', () => {
-    expect(guestDisplayName(source().booking)).toBe('김민준');
-    expect(
-      guestDisplayName(source({ guestGivenName: 'Anna', guestFamilyName: 'Müller' }).booking),
-    ).toBe('Anna Müller');
-    expect(
-      guestDisplayName(source({ guestGivenName: '太郎', guestFamilyName: '山田' }).booking),
-    ).toBe('山田太郎');
+describe('greetingName', () => {
+  it('puts the family name first only for Han, kana and Hangul names', () => {
+    const name = (guestGivenName: string, guestFamilyName: string) =>
+      greetingName(source({ guestGivenName, guestFamilyName }).booking);
+    expect(greetingName(source().booking)).toBe('김민준');
+    expect(name('太郎', '山田')).toBe('山田太郎');
+    expect(name('はなこ', 'さとう')).toBe('さとうはなこ');
+    expect(name('Anna', 'Müller')).toBe('Anna Müller');
+    expect(name('Иван', 'Иванов')).toBe('Иван Иванов');
+    expect(name('สมชาย', 'ใจดี')).toBe('สมชาย ใจดี');
+    expect(name('Νίκος', 'Παπαδόπουλος')).toBe('Νίκος Παπαδόπουλος');
   });
 });

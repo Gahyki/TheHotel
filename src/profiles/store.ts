@@ -1,3 +1,4 @@
+import { isActivePayment } from '../booking/attempts.ts';
 import type { HotelDeps } from '../core/deps.ts';
 import { HotelError } from '../core/errors.ts';
 import type { IsoDate } from '../core/types.ts';
@@ -169,12 +170,13 @@ export async function getStayHistory(
 /**
  * Privacy erasure, one transaction. Deletes a profile with no bookings. Otherwise: the profile's
  * personal fields and consent are cleared (guest_profile_anonymized); its bookings get anonymizedAt
- * with guest fields, specialRequests, marketing consent and staff's cancellation note cleared (booking_anonymized),
- * keeping amounts and dates; their OutboundMessages are redacted (toEmail null, payload {},
- * lastError null, redactedAt; pending ones cancelled); their PaymentAttempts lose providerResponse,
- * providerReturn, errorMessage and action. Throws CONFLICT (details.reason) while one of those
- * messages is 'sending', a payment attempt is open or unsettled, or a booking is pending or was
- * made during the erasure; the caller retries later. Throws PROFILE_NOT_FOUND.
+ * with guest fields, specialRequests, marketing consent and staff's cancellation note cleared
+ * (booking_anonymized), keeping amounts and dates; their OutboundMessages are redacted (toEmail
+ * null, payload {}, lastError null, redactedAt; pending ones cancelled); their PaymentAttempts lose
+ * providerResponse, providerReturn, errorMessage, action and paymentToken. Throws CONFLICT
+ * (details.reason) while one of those messages is 'sending', a payment attempt is open or
+ * unsettled, or a booking is pending or was made during the erasure; the caller retries later.
+ * Throws PROFILE_NOT_FOUND.
  *
  * Locks: the bookings' Hold rows by id (as booking writers lock a Hold first), then the profile FOR
  * UPDATE (a first booking holding it FOR KEY SHARE finishes first, and none starts until commit),
@@ -215,7 +217,7 @@ export async function eraseProfile(deps: HotelDeps, profileId: string): Promise<
       .forUpdate()
       .select('status', 'retryable')
       .all();
-    if (attempts.some(isOpenOrUnsettled)) throw busy('payment_in_progress');
+    if (attempts.some(isActivePayment)) throw busy('payment_in_progress');
 
     const now = deps.clock.now();
     await orm.GuestProfile.where({ id: profileId }).updateFirst({
@@ -257,6 +259,7 @@ export async function eraseProfile(deps: HotelDeps, profileId: string): Promise<
       providerReturn: null,
       errorMessage: null,
       action: null,
+      paymentToken: null,
     });
     return 'anonymized';
   });
@@ -310,13 +313,4 @@ function busy(reason: string): HotelError {
   return new HotelError('CONFLICT', 'The guest has a booking, payment or email in progress', {
     reason,
   });
-}
-
-function isOpenOrUnsettled(attempt: { status: string; retryable: boolean }): boolean {
-  return (
-    attempt.status === 'pending' ||
-    attempt.status === 'requires_action' ||
-    attempt.status === 'timed_out' ||
-    (attempt.status === 'failed' && attempt.retryable)
-  );
 }

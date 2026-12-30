@@ -57,7 +57,7 @@ export function createBookingApi(options: BookingApiOptions): BookingApi {
       }
       return jsonResponse(outcome.data, { status: outcome.status ?? 200 });
     } catch (error) {
-      return errorResponse(localized(error, locale));
+      return errorResponse(localized(error, locale), locale);
     }
   };
 

@@ -66,7 +66,7 @@ describe('formatHotelDate', () => {
       ja: '2028年2月29日(火)',
       'zh-CN': '2028年2月29日（周二）',
       'zh-TW': '2028年2月29日（週二）',
-      ko: '2028년 2월 29일 (화)',
+      ko: '2028년 2월 29일(화)',
     };
     for (const locale of LOCALES) {
       expect(formatHotelDate(d('2028-02-29'), locale)).toBe(expected[locale]);
@@ -77,7 +77,7 @@ describe('formatHotelDate', () => {
     expect(formatHotelDate(d('2027-12-31'), 'en')).toBe('Fri, Dec 31, 2027');
     expect(formatHotelDate(d('2028-01-01'), 'ja')).toBe('2028年1月1日(土)');
     expect(formatHotelDate(d('2027-03-01'), 'en')).toBe('Mon, Mar 1, 2027');
-    expect(formatHotelDate(d('2028-03-05'), 'ko')).toBe('2028년 3월 5일 (일)');
+    expect(formatHotelDate(d('2028-03-05'), 'ko')).toBe('2028년 3월 5일(일)');
   });
 
   it('refuses dates that do not exist', () => {
@@ -108,7 +108,7 @@ describe('formatHotelTime and formatHotelDateTime', () => {
       ja: '2028年2月29日(火) 00:30 JST',
       'zh-CN': '2028年2月29日（周二）00:30 JST',
       'zh-TW': '2028年2月29日（週二）00:30 JST',
-      ko: '2028년 2월 29일 (화) 00:30 JST',
+      ko: '2028년 2월 29일(화) 00:30 JST',
     };
     for (const zone of ['America/Los_Angeles', 'UTC', 'Asia/Seoul']) {
       process.env.TZ = zone;

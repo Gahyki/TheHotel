@@ -372,6 +372,9 @@ model Hold {
   adults        Int
   children      Int
   quotedTotalYen Yen
+  // The PolicySnapshot (version 1) the guest reviews; the booking stores exactly this. Holds made
+  // before it was kept have none and fall back to the rate plan's policy.
+  policySnapshot Json(storage: jsonb)?
   clientKey     String?
   status        HoldStatus
   expiresAt     DateTime
@@ -513,11 +516,13 @@ model Booking {
   @@check(expression: sql`"status" <> 'checked_in' OR "checkedInAt" IS NOT NULL`, name: "booking_checked_in")
   @@check(expression: sql`"status" <> 'checked_out' OR ("checkedInAt" IS NOT NULL AND "checkedOutAt" IS NOT NULL)`, name: "booking_checked_out")
   @@check(expression: sql`"status" <> 'no_show' OR "noShowAt" IS NOT NULL`, name: "booking_no_show")
-  @@check(expression: sql`"anonymizedAt" IS NULL OR ("guestGivenName" IS NULL AND "guestFamilyName" IS NULL AND "guestGivenNameLatin" IS NULL AND "guestFamilyNameLatin" IS NULL AND "guestEmail" IS NULL AND "guestPhoneE164" IS NULL AND "specialRequests" IS NULL AND NOT "marketingEmailConsent")`, name: "booking_anonymized")
+  @@check(expression: sql`"anonymizedAt" IS NULL OR ("guestGivenName" IS NULL AND "guestFamilyName" IS NULL AND "guestGivenNameLatin" IS NULL AND "guestFamilyNameLatin" IS NULL AND "guestEmail" IS NULL AND "guestPhoneE164" IS NULL AND "specialRequests" IS NULL AND "cancellationReason" IS NULL AND NOT "marketingEmailConsent")`, name: "booking_anonymized")
 }
 
-// requestedAt is when the request was last sent (a resend with the same key moves it). An attempt is
-// open while pending or requires_action, unsettled while timed_out or failed with retryable set.
+// requestedAt is when the request was last sent (a resend with the same key moves it), or for an
+// abandoned authorize when it was last looked up, so the resolver takes the longest-waiting first.
+// An attempt is open while pending or requires_action, unsettled while timed_out or failed with
+// retryable set.
 // providerReference: for an authorize, the provider's latest reference for it; for capture,
 // cancel_authorization and refund, the payment they act on until the provider answers with its own.
 model PaymentAttempt {
@@ -543,15 +548,19 @@ model PaymentAttempt {
   providerReturn    Json(storage: jsonb)?
   // A PaymentAction while the guest must finish the payment at the provider (redirect or QR code).
   action            Json(storage: jsonb)?
+  // Authorize only: the token it was first sent with, so a resend with the same key carries it too.
+  paymentToken      String?
   requestedAt       DateTime
   completedAt       DateTime?
 
   @@unique([bookingId, operation, attemptNo])
+  @@index([status, requestedAt])
   @@check(expression: sql`"currency" = 'JPY'`, name: "payment_attempt_jpy")
   @@check(expression: sql`"amountYen" >= 0 AND "attemptNo" >= 1`, name: "payment_attempt_amount")
   @@check(expression: sql`"status" <> 'requires_action' OR "action" IS NOT NULL`, name: "payment_attempt_action")
   @@check(expression: sql`NOT "retryable" OR "status" = 'failed'`, name: "payment_attempt_retryable")
   @@check(expression: sql`"providerReturn" IS NULL OR ("operation" = 'authorize' AND jsonb_typeof("providerReturn") = 'object')`, name: "payment_attempt_provider_return")
+  @@check(expression: sql`"paymentToken" IS NULL OR "operation" = 'authorize'`, name: "payment_attempt_token")
 }
 
 model Amenity {

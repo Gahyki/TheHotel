@@ -61,7 +61,7 @@ const COPY: Record<Locale, PolicyCopy> = {
       `${from}之后至${until}（${before}）取消，将收取总价的${pct}。`,
     after: (from) => `${from}之后取消或未入住，将收取总价的100%。`,
     always: '无论何时取消或未入住，均收取总价的100%。',
-    nonRefundable: '此价格不可退款：无论何时取消或未入住，均收取总价的100%。',
+    nonRefundable: '此价格方案不可退款：无论何时取消或未入住，均收取总价的100%。',
     footer: (checkIn) => `以上时间均为日本标准时间（JST，Asia/Tokyo）。入住时间为${checkIn}。`,
   },
   'zh-TW': {
@@ -72,7 +72,7 @@ const COPY: Record<Locale, PolicyCopy> = {
       `${from}之後至${until}（${before}）取消，將收取總價的${pct}。`,
     after: (from) => `${from}之後取消或未入住，將收取總價的100%。`,
     always: '無論何時取消或未入住，均收取總價的100%。',
-    nonRefundable: '此價格不可退款：無論何時取消或未入住，均收取總價的100%。',
+    nonRefundable: '此價格方案不可退款：無論何時取消或未入住，均收取總價的100%。',
     footer: (checkIn) => `以上時間均為日本標準時間（JST，Asia/Tokyo）。入住時間為${checkIn}。`,
   },
   ko: {

@@ -1,4 +1,9 @@
-/** Stable error codes. The consumer maps each to a translated message (see `@gahyki/thehotel/i18n`). */
+/**
+ * Stable error codes. The consumer maps each to a translated message (see `@gahyki/thehotel/i18n`).
+ * Codes marked reserved are never thrown (payment outcomes are PlaceBookingResult answers, and a
+ * cancellation the states refuse is BOOKING_STATE_INVALID); they stay so consumers that map every
+ * code keep compiling.
+ */
 export const ERROR_HTTP_STATUS = {
   VALIDATION_FAILED: 400,
   DATE_INVALID: 400,
@@ -26,14 +31,14 @@ export const ERROR_HTTP_STATUS = {
   HOLD_EXPIRED: 409,
   HOLD_NOT_ACTIVE: 409,
   BOOKING_STATE_INVALID: 409,
-  CANCELLATION_NOT_ALLOWED: 409,
+  CANCELLATION_NOT_ALLOWED: 409, // reserved
   PAYMENT_IN_PROGRESS: 409,
-  PAYMENT_ATTEMPTS_EXHAUSTED: 409,
+  PAYMENT_ATTEMPTS_EXHAUSTED: 409, // reserved
   PRICE_CHANGED: 409,
   CONFLICT: 409,
-  PAYMENT_DECLINED: 402,
-  PAYMENT_TIMEOUT: 504,
-  PAYMENT_ERROR: 502,
+  PAYMENT_DECLINED: 402, // reserved
+  PAYMENT_TIMEOUT: 504, // reserved
+  PAYMENT_ERROR: 502, // reserved
   HOLD_LIMIT_REACHED: 429,
   UNSUPPORTED_MEDIA_TYPE: 415,
   ADMIN_ACCESS_DENIED: 403,
