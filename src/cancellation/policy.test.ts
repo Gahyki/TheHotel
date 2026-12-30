@@ -19,13 +19,19 @@ const FLEX48: CancellationRule[] = [
 
 function snapshot(
   rules: readonly CancellationRule[] = FLEX48,
-  overrides: Partial<{ refundable: boolean; checkIn: IsoDate; checkInTime: string }> = {},
+  overrides: Partial<{
+    refundable: boolean;
+    checkIn: IsoDate;
+    checkInTime: string;
+    timezone: string;
+  }> = {},
 ): PolicySnapshot {
   const refundable = overrides.refundable ?? true;
   return buildPolicySnapshot({
     refundable,
     policyCode: refundable ? 'flex48' : null,
     rules: refundable ? rules : [],
+    timezone: overrides.timezone ?? 'Asia/Tokyo',
     checkIn: overrides.checkIn ?? d('2028-03-01'),
     checkInTime: overrides.checkInTime ?? '15:00',
   });
@@ -41,7 +47,7 @@ function thrown(fn: () => unknown): HotelError {
   throw new Error('expected a HotelError');
 }
 
-const money = { totalYen: 100_000, paidYen: 100_000 };
+const money = { total: 100_000, paid: 100_000 };
 
 describe('validateCancellationRules', () => {
   it('returns the rules sorted largest hours first', () => {
@@ -137,12 +143,13 @@ describe('validateCancellationRules', () => {
 });
 
 describe('buildPolicySnapshot', () => {
-  it('stores version 1, the sorted rules and check-in as an Asia/Tokyo instant', () => {
+  it('stores version 1, the sorted rules, the zone and check-in as an instant in that zone', () => {
     expect(
       buildPolicySnapshot({
         refundable: true,
         policyCode: 'flex48',
         rules: [...FLEX48].reverse(),
+        timezone: 'asia/tokyo',
         checkIn: d('2028-02-29'),
         checkInTime: '15:00',
       }),
@@ -166,6 +173,7 @@ describe('buildPolicySnapshot', () => {
           refundable: false,
           policyCode: null,
           rules: FLEX48,
+          timezone: 'Asia/Tokyo',
           checkIn: d('2028-03-01'),
           checkInTime: '15:00',
         }),
@@ -179,6 +187,9 @@ describe('buildPolicySnapshot', () => {
     );
     expect(thrown(() => snapshot(FLEX48, { checkIn: d('2027-02-29') })).code).toBe('DATE_INVALID');
     expect(thrown(() => snapshot(FLEX48, { checkInTime: '25:00' })).code).toBe('TIME_INVALID');
+    expect(thrown(() => snapshot(FLEX48, { timezone: 'Mars/Olympus' })).code).toBe(
+      'VALIDATION_FAILED',
+    );
   });
 });
 
@@ -186,7 +197,7 @@ describe('evaluateCancellation', () => {
   const policy = snapshot();
   const checkInAt = Date.parse('2028-03-01T15:00:00+09:00');
 
-  it('is free at exactly 48 hours before 15:00 JST check-in and 50% one minute later', () => {
+  it('is free at exactly 48 hours before 15:00 Tokyo check-in and 50% one minute later', () => {
     const exactly48 = evaluateCancellation(policy, {
       at: new Date('2028-02-28T15:00:00+09:00'),
       ...money,
@@ -195,8 +206,8 @@ describe('evaluateCancellation', () => {
       hoursBeforeCheckIn: 48,
       ruleIndex: 0,
       chargeBasisPoints: 0,
-      feeYen: 0,
-      refundYen: 100_000,
+      fee: 0,
+      refund: 100_000,
       freeCancellation: true,
     });
     const minuteLater = evaluateCancellation(policy, {
@@ -206,15 +217,15 @@ describe('evaluateCancellation', () => {
     expect(minuteLater).toMatchObject({
       ruleIndex: 1,
       chargeBasisPoints: 5_000,
-      feeYen: 50_000,
-      refundYen: 50_000,
+      fee: 50_000,
+      refund: 50_000,
       freeCancellation: false,
     });
     expect(minuteLater.hoursBeforeCheckIn).toBeCloseTo(47 + 59 / 60, 10);
   });
 
   it('counts 48 hours across 29 February in a leap year', () => {
-    // 48 hours before 2028-03-01 15:00 JST is 2028-02-28 15:00 JST, because 2028-02-29 exists.
+    // 48 hours before 2028-03-01 15:00 in Tokyo is 2028-02-28 15:00, because 2028-02-29 exists.
     expect(
       evaluateCancellation(policy, { at: new Date('2028-02-28T15:00:00+09:00'), ...money })
         .chargeBasisPoints,
@@ -236,7 +247,7 @@ describe('evaluateCancellation', () => {
     ).toMatchObject({ ruleIndex: 1, chargeBasisPoints: 5_000 });
     expect(
       evaluateCancellation(policy, { at: new Date(checkInAt - 24 * HOUR + 1), ...money }),
-    ).toMatchObject({ ruleIndex: null, chargeBasisPoints: 10_000, feeYen: 100_000, refundYen: 0 });
+    ).toMatchObject({ ruleIndex: null, chargeBasisPoints: 10_000, fee: 100_000, refund: 0 });
   });
 
   it('picks the largest window that fits, long before check-in', () => {
@@ -263,8 +274,8 @@ describe('evaluateCancellation', () => {
       chargeBasisPoints: 10_000,
     });
     const zeroWindow = snapshot([{ hoursBeforeCheckIn: 0, chargeBasisPoints: 0 }]);
-    expect(evaluateCancellation(zeroWindow, { at: new Date(checkInAt), ...money }).feeYen).toBe(0);
-    expect(evaluateCancellation(zeroWindow, { at: new Date(checkInAt + 1), ...money }).feeYen).toBe(
+    expect(evaluateCancellation(zeroWindow, { at: new Date(checkInAt), ...money }).fee).toBe(0);
+    expect(evaluateCancellation(zeroWindow, { at: new Date(checkInAt + 1), ...money }).fee).toBe(
       100_000,
     );
   });
@@ -325,8 +336,8 @@ describe('evaluateCancellation', () => {
       ).toMatchObject({
         ruleIndex: null,
         chargeBasisPoints: 10_000,
-        feeYen: 100_000,
-        refundYen: 0,
+        fee: 100_000,
+        refund: 0,
         freeCancellation: false,
       });
     }
@@ -338,33 +349,33 @@ describe('evaluateCancellation', () => {
   });
 
   it('rounds the fee down, so rounding favours the guest', () => {
-    const half = { at: new Date(checkInAt - 30 * HOUR), totalYen: 33_333, paidYen: 33_333 };
-    expect(evaluateCancellation(policy, half)).toMatchObject({ feeYen: 16_666, refundYen: 16_667 });
+    const half = { at: new Date(checkInAt - 30 * HOUR), total: 33_333, paid: 33_333 };
+    expect(evaluateCancellation(policy, half)).toMatchObject({ fee: 16_666, refund: 16_667 });
     const odd = snapshot([{ hoursBeforeCheckIn: 48, chargeBasisPoints: 3_333 }]);
     expect(
       evaluateCancellation(odd, {
         at: new Date(checkInAt - 72 * HOUR),
-        totalYen: 10_001,
-        paidYen: 10_001,
+        total: 10_001,
+        paid: 10_001,
       }),
-    ).toMatchObject({ feeYen: 3_333, refundYen: 6_668 });
+    ).toMatchObject({ fee: 3_333, refund: 6_668 });
   });
 
   it('never keeps more than was paid: paid = 0 and paid below the policy fee', () => {
     const at = new Date(checkInAt - 30 * HOUR);
-    expect(evaluateCancellation(policy, { at, totalYen: 100_000, paidYen: 0 })).toMatchObject({
+    expect(evaluateCancellation(policy, { at, total: 100_000, paid: 0 })).toMatchObject({
       chargeBasisPoints: 5_000,
-      feeYen: 0,
-      refundYen: 0,
+      fee: 0,
+      refund: 0,
       freeCancellation: false,
     });
-    expect(evaluateCancellation(policy, { at, totalYen: 100_000, paidYen: 30_000 })).toMatchObject({
-      feeYen: 30_000,
-      refundYen: 0,
+    expect(evaluateCancellation(policy, { at, total: 100_000, paid: 30_000 })).toMatchObject({
+      fee: 30_000,
+      refund: 0,
     });
-    expect(evaluateCancellation(policy, { at, totalYen: 100_000, paidYen: 70_000 })).toMatchObject({
-      feeYen: 50_000,
-      refundYen: 20_000,
+    expect(evaluateCancellation(policy, { at, total: 100_000, paid: 70_000 })).toMatchObject({
+      fee: 50_000,
+      refund: 20_000,
     });
   });
 
@@ -372,17 +383,17 @@ describe('evaluateCancellation', () => {
     const policies = [policy, snapshot([], { refundable: false }), snapshot([])];
     for (const p of policies) {
       for (const hours of [100, 48, 47.99, 30, 24, 23, 0, -1]) {
-        for (const totalYen of [0, 1, 9_999, 100_001]) {
-          for (const paidYen of [0, 1, Math.floor(totalYen / 3), totalYen, totalYen + 7]) {
+        for (const total of [0, 1, 9_999, 100_001]) {
+          for (const paid of [0, 1, Math.floor(total / 3), total, total + 7]) {
             const result = evaluateCancellation(p, {
               at: new Date(checkInAt - hours * HOUR),
-              totalYen,
-              paidYen,
+              total,
+              paid,
             });
-            expect(result.feeYen + result.refundYen).toBe(paidYen);
-            expect(result.feeYen).toBeGreaterThanOrEqual(0);
-            expect(result.refundYen).toBeGreaterThanOrEqual(0);
-            expect(Number.isInteger(result.feeYen)).toBe(true);
+            expect(result.fee + result.refund).toBe(paid);
+            expect(result.fee).toBeGreaterThanOrEqual(0);
+            expect(result.refund).toBeGreaterThanOrEqual(0);
+            expect(Number.isInteger(result.fee)).toBe(true);
           }
         }
       }
@@ -390,14 +401,14 @@ describe('evaluateCancellation', () => {
   });
 
   it('refuses invalid instants and amounts', () => {
+    expect(() => evaluateCancellation(policy, { at: new Date('nope'), total: 1, paid: 1 })).toThrow(
+      RangeError,
+    );
     expect(() =>
-      evaluateCancellation(policy, { at: new Date('nope'), totalYen: 1, paidYen: 1 }),
+      evaluateCancellation(policy, { at: new Date(checkInAt), total: 1.5, paid: 1 }),
     ).toThrow(RangeError);
     expect(() =>
-      evaluateCancellation(policy, { at: new Date(checkInAt), totalYen: 1.5, paidYen: 1 }),
-    ).toThrow(RangeError);
-    expect(() =>
-      evaluateCancellation(policy, { at: new Date(checkInAt), totalYen: 1, paidYen: -1 }),
+      evaluateCancellation(policy, { at: new Date(checkInAt), total: 1, paid: -1 }),
     ).toThrow(RangeError);
     expect(() =>
       evaluateCancellation({ ...policy, checkInAt: 'soon' }, { at: new Date(), ...money }),
@@ -444,5 +455,35 @@ describe('freeCancellationDeadline', () => {
     expect(
       freeCancellationDeadline({ ...snapshot([], { refundable: false }), rules: FLEX48 }),
     ).toBeNull();
+  });
+});
+
+describe('cancellation windows in zones with clock changes and odd offsets', () => {
+  it('counts the hours before a New York check-in as real hours across the spring change', () => {
+    // Check-in 15:00 EDT on 13 March 2028; the clocks went forward at 02:00 on 12 March.
+    const policy = snapshot(FLEX48, { checkIn: d('2028-03-13'), timezone: 'America/New_York' });
+    expect(policy.checkInAt).toBe('2028-03-13T19:00:00.000Z');
+    // 48 hours before is 14:00 EST on 11 March on the wall clock, not 15:00.
+    const at = (iso: string) => evaluateCancellation(policy, { at: new Date(iso), ...money });
+    expect(at('2028-03-11T14:00:00-05:00')).toMatchObject({ hoursBeforeCheckIn: 48, fee: 0 });
+    expect(at('2028-03-11T15:00:00-05:00')).toMatchObject({ hoursBeforeCheckIn: 47, fee: 50_000 });
+    expect(freeCancellationDeadline(policy)?.toISOString()).toBe('2028-03-11T19:00:00.000Z');
+  });
+
+  it('resolves a check-in time the clocks skip, and uses the odd offset of Kathmandu', () => {
+    const skipped = snapshot(FLEX48, {
+      checkIn: d('2028-03-26'),
+      checkInTime: '01:30',
+      timezone: 'Europe/London',
+    });
+    expect(skipped.checkInAt).toBe('2028-03-26T01:30:00.000Z');
+    const kathmandu = snapshot(FLEX48, { checkIn: d('2028-02-29'), timezone: 'Asia/Kathmandu' });
+    expect(kathmandu.checkInAt).toBe('2028-02-29T09:15:00.000Z');
+    expect(
+      evaluateCancellation(kathmandu, { at: new Date('2028-02-27T09:15:00Z'), ...money }).fee,
+    ).toBe(0);
+    expect(
+      evaluateCancellation(kathmandu, { at: new Date('2028-02-27T09:16:00Z'), ...money }).fee,
+    ).toBe(50_000);
   });
 });

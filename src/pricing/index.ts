@@ -1,5 +1,6 @@
+export { isCurrencyCode, isMoney, minorUnitDigits, toDecimalString } from '../core/money.ts';
 export { loadQuoteInput, quoteRatePlan } from './load.ts';
-export { consumptionTax, quoteStay } from './quote.ts';
+export { computeTax, quoteStay } from './quote.ts';
 export type {
   FeeRule,
   NightlyRate,

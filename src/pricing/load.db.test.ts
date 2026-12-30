@@ -26,8 +26,8 @@ describeDb('quoteRatePlan', (database) => {
   const lodgingTaxName = {
     en: 'Accommodation tax',
     ja: '宿泊税',
-    zhCN: '住宿税',
-    zhTW: '住宿稅',
+    'zh-CN': '住宿税',
+    'zh-TW': '住宿稅',
     ko: '숙박세',
   };
   let ready: Promise<void> | undefined;
@@ -42,9 +42,9 @@ describeDb('quoteRatePlan', (database) => {
         await insertPropertyContent(tx, {
           propertyId,
           rateDays: [
-            { ratePlanId: flex.id, date: d('2028-02-29'), nightlyRateYen: 42_000 },
-            { ratePlanId: flex.id, date: d('2028-03-01'), nightlyRateYen: 1 },
-            { ratePlanId: nonRefundable.id, date: d('2028-02-28'), nightlyRateYen: 2 },
+            { ratePlanId: flex.id, date: d('2028-02-29'), nightlyRate: 42_000 },
+            { ratePlanId: flex.id, date: d('2028-03-01'), nightlyRate: 1 },
+            { ratePlanId: nonRefundable.id, date: d('2028-02-28'), nightlyRate: 2 },
           ],
         });
         await tx.orm.public.PropertyFee.create({
@@ -52,7 +52,7 @@ describeDb('quoteRatePlan', (database) => {
           code: 'accommodation_tax',
           name: lodgingTaxName,
           kind: 'per_guest_night',
-          amountYen: 200,
+          amount: 200,
           taxable: false,
         });
         await tx.orm.public.PropertyFee.create({
@@ -60,7 +60,7 @@ describeDb('quoteRatePlan', (database) => {
           code: 'other_fee',
           name: sameText('Not ours'),
           kind: 'per_stay',
-          amountYen: 9_999,
+          amount: 9_999,
           taxable: true,
         });
       });
@@ -78,8 +78,8 @@ describeDb('quoteRatePlan', (database) => {
       occupancy: { adults: 3, children: 1, rooms: 2 },
     });
     expect(quote).toEqual({
-      version: 1,
-      currency: 'JPY',
+      version: 2,
+      currency: 'USD',
       nights: 2,
       rooms: 2,
       lines: [
@@ -89,8 +89,8 @@ describeDb('quoteRatePlan', (database) => {
           name: null,
           date: '2028-02-28',
           quantity: 2,
-          unitYen: 30_000,
-          amountYen: 60_000,
+          unitAmount: 30_000,
+          amount: 60_000,
           taxable: true,
         },
         {
@@ -99,8 +99,8 @@ describeDb('quoteRatePlan', (database) => {
           name: null,
           date: '2028-02-29',
           quantity: 2,
-          unitYen: 42_000,
-          amountYen: 84_000,
+          unitAmount: 42_000,
+          amount: 84_000,
           taxable: true,
         },
         {
@@ -109,8 +109,8 @@ describeDb('quoteRatePlan', (database) => {
           name: lodgingTaxName,
           date: null,
           quantity: 8,
-          unitYen: 200,
-          amountYen: 1_600,
+          unitAmount: 200,
+          amount: 1_600,
           taxable: false,
         },
         {
@@ -119,27 +119,29 @@ describeDb('quoteRatePlan', (database) => {
           name: sameText('Cleaning fee'),
           date: null,
           quantity: 1,
-          unitYen: 3_000,
-          amountYen: 3_000,
+          unitAmount: 3_000,
+          amount: 3_000,
           taxable: true,
         },
         {
-          kind: 'consumption_tax',
-          code: 'consumption_tax',
-          name: null,
+          kind: 'tax',
+          code: 'tax',
+          name: { en: 'Tax' },
           date: null,
           quantity: 1,
-          unitYen: 14_700,
-          amountYen: 14_700,
+          unitAmount: 14_700,
+          amount: 14_700,
           taxable: false,
         },
       ],
-      roomSubtotalYen: 144_000,
-      feesYen: 4_600,
-      taxableYen: 147_000,
-      taxYen: 14_700,
-      totalYen: 163_300,
+      roomSubtotal: 144_000,
+      feeTotal: 4_600,
+      taxableAmount: 147_000,
+      taxAmount: 14_700,
+      total: 163_300,
+      taxName: { en: 'Tax' },
       taxBasisPoints: 1_000,
+      taxIncluded: false,
       taxRounding: 'floor',
     });
   });
@@ -154,21 +156,21 @@ describeDb('quoteRatePlan', (database) => {
       occupancy: { adults: 2, children: 0, rooms: 1 },
     });
     expect(input.nightlyRates).toEqual([
-      { date: '2028-02-28', rateYen: 2 },
-      { date: '2028-02-29', rateYen: nonRefundable.nightlyRateYen },
+      { date: '2028-02-28', rate: 2 },
+      { date: '2028-02-29', rate: nonRefundable.nightlyRate },
     ]);
     expect(input.fees.map((fee) => fee.code)).toEqual(['accommodation_tax', 'cleaning']);
     expect(input.stay).toEqual(stay);
   });
 
-  it("reads the property's consumption tax rate", async () => {
+  it("reads the property's currency and tax rule: rate, entry, rounding and name", async () => {
     await setUp();
     const { db } = database();
     const roomType = fixture.roomTypes[1];
     const plan = fixture.ratePlans.find((p) => p.roomTypeId === roomType?.id && p.refundable);
     if (!plan) throw new Error('fixture shape');
     await db.orm.public.Property.where({ id: other.property.id }).updateFirst({
-      consumptionTaxBasisPoints: 800,
+      taxBasisPoints: 800,
     });
     const otherPlan = other.ratePlans[0];
     if (!otherPlan) throw new Error('fixture shape');
@@ -178,17 +180,40 @@ describeDb('quoteRatePlan', (database) => {
       occupancy: { adults: 1, children: 0, rooms: 1 },
     });
     // 30,000 room + 3,000 cleaning + 9,999 other_fee, at 8%.
-    expect(quote.taxableYen).toBe(42_999);
+    expect(quote.taxableAmount).toBe(42_999);
     expect(quote.taxBasisPoints).toBe(800);
-    expect(quote.taxYen).toBe(3_439);
-    expect(quote.totalYen).toBe(46_438);
+    expect(quote.taxAmount).toBe(3_439);
+    expect(quote.total).toBe(46_438);
     const ours = await quoteRatePlan(db, {
       ratePlanId: plan.id,
       stay: { checkIn: d('2028-03-02'), checkOut: d('2028-03-03') },
       occupancy: { adults: 1, children: 0, rooms: 1 },
     });
     expect(ours.taxBasisPoints).toBe(1_000);
-    expect(ours.roomSubtotalYen).toBe(plan.nightlyRateYen);
+    expect(ours.roomSubtotal).toBe(plan.nightlyRate);
+
+    await db.orm.public.Property.where({ id: other.property.id }).updateFirst({
+      currency: 'KWD',
+      taxName: { en: 'VAT', ar: 'ضريبة القيمة المضافة' },
+      pricesIncludeTax: true,
+      taxRounding: 'ceil',
+    });
+    const inclusive = await quoteRatePlan(db, {
+      ratePlanId: otherPlan.id,
+      stay: { checkIn: d('2028-02-29'), checkOut: d('2028-03-01') },
+      occupancy: { adults: 1, children: 0, rooms: 1 },
+    });
+    // The same prices now include 8%: 42,999 x 800 / 10,800 = 3,185.1, rounded up.
+    expect(inclusive).toMatchObject({
+      currency: 'KWD',
+      taxableAmount: 42_999,
+      taxAmount: 3_186,
+      total: 42_999,
+      taxIncluded: true,
+      taxRounding: 'ceil',
+      taxName: { en: 'VAT', ar: 'ضريبة القيمة المضافة' },
+    });
+    expect(inclusive.lines.at(-1)).toMatchObject({ kind: 'tax', name: inclusive.taxName });
   });
 
   it('throws RATE_PLAN_NOT_FOUND for an unknown or malformed id', async () => {

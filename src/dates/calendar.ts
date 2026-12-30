@@ -1,9 +1,6 @@
 import { type FieldIssue, HotelError } from '../core/errors.ts';
 import type { HotelSettings } from '../core/settings.ts';
-import type { IsoDate, LocalTime, Stay } from '../core/types.ts';
-
-/** Every property is in Japan. Asia/Tokyo has no DST, but the code still asks the IANA zone. */
-export const HOTEL_TIME_ZONE = 'Asia/Tokyo';
+import type { IsoDate, LocalTime, Stay, TimeZone } from '../core/types.ts';
 
 const DAY_MS = 86_400_000;
 const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -99,22 +96,62 @@ export function parseStay(input: { checkIn: unknown; checkOut: unknown }): Stay 
   return stay;
 }
 
-const partsFormatter = new Intl.DateTimeFormat('en-US', {
-  timeZone: HOTEL_TIME_ZONE,
-  hourCycle: 'h23',
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-  hour: '2-digit',
-  minute: '2-digit',
-  second: '2-digit',
-});
+const ZONE_NAME = /^[A-Za-z][A-Za-z0-9_+-]*(\/[A-Za-z0-9_+-]+)*$/;
+const formatters = new Map<string, Intl.DateTimeFormat>();
+
+/** The zone's parts formatter, or a RangeError for a name Intl does not know. */
+function partsFormatter(timeZone: string): Intl.DateTimeFormat {
+  let formatter = formatters.get(timeZone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      hourCycle: 'h23',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    });
+    formatters.set(timeZone, formatter);
+  }
+  return formatter;
+}
+
+/**
+ * An IANA time zone name Intl knows ("Europe/London", "UTC"); an offset such as "+05:30" is not
+ * one.
+ */
+export function isTimeZone(value: unknown): value is TimeZone {
+  if (typeof value !== 'string' || !ZONE_NAME.test(value)) return false;
+  try {
+    partsFormatter(value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The zone as Intl spells it ("asia/tokyo" becomes "Asia/Tokyo"). Throws VALIDATION_FAILED at
+ * `path`.
+ */
+export function parseTimeZone(value: unknown, path = 'timezone'): TimeZone {
+  if (!isTimeZone(value)) {
+    throw new HotelError('VALIDATION_FAILED', `Not an IANA time zone: ${String(value)}`, {
+      issues: [{ path, code: 'VALIDATION_FAILED' }],
+    });
+  }
+  return partsFormatter(value).resolvedOptions().timeZone;
+}
 
 type ZonedParts = Record<'year' | 'month' | 'day' | 'hour' | 'minute' | 'second', number>;
 
-function zonedParts(instant: Date): ZonedParts {
+function zonedParts(instant: Date | number, timeZone: string): ZonedParts {
   const parts = Object.fromEntries(
-    partsFormatter.formatToParts(instant).map((part) => [part.type, part.value]),
+    partsFormatter(timeZone)
+      .formatToParts(instant)
+      .map((part) => [part.type, part.value]),
   );
   return {
     year: Number(parts.year),
@@ -126,15 +163,19 @@ function zonedParts(instant: Date): ZonedParts {
   };
 }
 
-function zoneOffsetMs(instant: Date): number {
-  const p = zonedParts(instant);
+/** The zone's offset from UTC at an instant, in milliseconds (whole seconds). */
+function zoneOffsetMs(instantMs: number, timeZone: string): number {
+  const p = zonedParts(instantMs, timeZone);
   const asUtc = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second);
-  return asUtc - Math.floor(instant.getTime() / 1000) * 1000;
+  return asUtc - Math.floor(instantMs / 1000) * 1000;
 }
 
-/** The hotel-local date and time of an instant. */
-export function instantToHotelLocal(instant: Date): { date: IsoDate; time: LocalTime } {
-  const p = zonedParts(instant);
+/** The local date and time of an instant in a zone. */
+export function instantToLocal(
+  instant: Date,
+  timeZone: TimeZone,
+): { date: IsoDate; time: LocalTime } {
+  const p = zonedParts(instant, timeZone);
   const pad = (n: number) => String(n).padStart(2, '0');
   return {
     date: `${p.year}-${pad(p.month)}-${pad(p.day)}` as IsoDate,
@@ -142,17 +183,32 @@ export function instantToHotelLocal(instant: Date): { date: IsoDate; time: Local
   };
 }
 
-export function todayInHotelZone(now: Date): IsoDate {
-  return instantToHotelLocal(now).date;
+/** Today's date in the zone at `now`: what same-day booking, the horizon and no-shows go by. */
+export function todayInZone(now: Date, timeZone: TimeZone): IsoDate {
+  return instantToLocal(now, timeZone).date;
 }
 
-/** The instant of a hotel-local wall time, e.g. check-in at 15:00 on a date. */
-export function hotelLocalToInstant(date: IsoDate, time: LocalTime): Date {
+/**
+ * The instant of a local wall time in a zone, e.g. check-in at 15:00 on a date. On a day the
+ * clocks change it follows Temporal's "compatible" rule: a time that does not exist (in the gap
+ * when clocks go forward) moves forward by the gap, so 02:30 becomes 03:30; a time that occurs
+ * twice (when clocks go back) is its first occurrence, before the change.
+ */
+export function localToInstant(date: IsoDate, time: LocalTime, timeZone: TimeZone): Date {
   const [hour, minute] = parseLocalTime(time).split(':').map(Number) as [number, number];
-  const [year, month, day] = date.split('-').map(Number) as [number, number, number];
+  const [year, month, day] = parseIsoDate(date).split('-').map(Number) as [number, number, number];
   const wall = Date.UTC(year, month - 1, day, hour, minute);
-  const first = wall - zoneOffsetMs(new Date(wall));
-  return new Date(wall - zoneOffsetMs(new Date(first)));
+  const before = zoneOffsetMs(wall - DAY_MS, timeZone);
+  const offsets = new Set([
+    before,
+    zoneOffsetMs(wall, timeZone),
+    zoneOffsetMs(wall + DAY_MS, timeZone),
+  ]);
+  const matches = [...offsets]
+    .map((offset) => wall - offset)
+    .filter((instant) => zoneOffsetMs(instant, timeZone) === wall - instant)
+    .sort((a, b) => a - b);
+  return new Date(matches[0] ?? wall - before);
 }
 
 /** Signed hours from `from` to `to` (negative when `to` is earlier). */
@@ -161,29 +217,39 @@ export function hoursBetween(from: Date, to: Date): number {
 }
 
 /**
- * Same-day booking is allowed: check-in may be today in Asia/Tokyo, never earlier,
- * whatever the guest's own zone is.
+ * Same-day booking is allowed: check-in may be today in the property's zone, never earlier,
+ * whatever the guest's own zone is. The horizon counts from that day too.
  */
 export function assertBookableStay(
   stay: Stay,
-  context: { now: Date; settings: Pick<HotelSettings, 'maxStayNights' | 'bookingHorizonDays'> },
+  context: {
+    now: Date;
+    timeZone: TimeZone;
+    settings: Pick<HotelSettings, 'maxStayNights' | 'bookingHorizonDays'>;
+  },
 ): void {
-  const today = todayInHotelZone(context.now);
+  const today = todayInZone(context.now, context.timeZone);
   if (compareIsoDates(stay.checkIn, today) < 0) {
-    throw new HotelError('STAY_IN_PAST', 'Check-in is before today in Asia/Tokyo', {
+    throw new HotelError('STAY_IN_PAST', "Check-in is before today in the property's time zone", {
       issues: [{ path: 'checkIn', code: 'STAY_IN_PAST' }],
       today,
+      timezone: context.timeZone,
     });
   }
-  if (nightsBetween(stay.checkIn, stay.checkOut) > context.settings.maxStayNights) {
-    throw new HotelError('STAY_TOO_LONG', 'Stay is longer than allowed', {
-      issues: [{ path: 'checkOut', code: 'STAY_TOO_LONG' }],
-      maxStayNights: context.settings.maxStayNights,
-    });
-  }
+  assertStayLength(stay, context.settings);
   if (compareIsoDates(stay.checkIn, addDays(today, context.settings.bookingHorizonDays)) > 0) {
     throw new HotelError('STAY_TOO_FAR_AHEAD', 'Check-in is beyond the booking horizon', {
       issues: [{ path: 'checkIn', code: 'STAY_TOO_FAR_AHEAD' }],
+    });
+  }
+}
+
+/** STAY_TOO_LONG past maxStayNights: the part of assertBookableStay no zone decides. */
+export function assertStayLength(stay: Stay, settings: Pick<HotelSettings, 'maxStayNights'>): void {
+  if (nightsBetween(stay.checkIn, stay.checkOut) > settings.maxStayNights) {
+    throw new HotelError('STAY_TOO_LONG', 'Stay is longer than allowed', {
+      issues: [{ path: 'checkOut', code: 'STAY_TOO_LONG' }],
+      maxStayNights: settings.maxStayNights,
     });
   }
 }

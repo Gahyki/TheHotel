@@ -1,26 +1,68 @@
-export const LOCALES = ['en', 'ja', 'zh-CN', 'zh-TW', 'ko'] as const;
-export type Locale = (typeof LOCALES)[number];
-export const DEFAULT_LOCALE: Locale = 'en';
+/**
+ * A BCP 47 language tag the site offers ("ja", "en-GB", "zh-Hant-TW"), in canonical form. The site
+ * chooses its locales (settings.i18n); nothing in the library assumes one exists.
+ */
+export type Locale = string;
 
-/** Text stored in every supported language. Keys are identifier-safe forms of the locales. */
-export interface LocalizedText {
-  en: string;
-  ja: string;
-  zhCN: string;
-  zhTW: string;
-  ko: string;
-}
+/**
+ * Text by BCP 47 locale, at least one entry: `{ en: 'Sea view', ja: 'オーシャンビュー' }`. Read it
+ * with the site's I18n (`localize`), which follows its fallback chain.
+ */
+export type LocalizedText = Readonly<Record<Locale, string>>;
 
-/** A calendar date in the hotel's zone (Asia/Tokyo), `YYYY-MM-DD`. Build one with `parseIsoDate`. */
+/** A calendar date in a property's own time zone, `YYYY-MM-DD`. Build one with `parseIsoDate`. */
 export type IsoDate = string & { readonly __isoDate: true };
 
-/** A wall-clock time in the hotel's zone, `HH:MM` (24-hour). */
+/** A wall-clock time in a property's own time zone, `HH:MM` (24-hour). */
 export type LocalTime = string;
 
-/** Integer Japanese yen. Never fractional, never another currency. */
-export type Yen = number;
+/** An IANA time zone name, e.g. "America/New_York" or "Asia/Tokyo". */
+export type TimeZone = string;
 
-export type Currency = 'JPY';
+/**
+ * An amount as a safe integer in the minor unit of its currency (`minorUnitDigits`): whole units for
+ * JPY, cents for USD, fils for KWD. Never fractional; one currency per property, never converted.
+ */
+export type Money = number;
+
+/** An ISO 4217 currency code, e.g. "JPY", "USD", "KWD". */
+export type CurrencyCode = string;
+
+/** How tax is rounded to the currency's minor unit, once per quote. */
+export const TAX_ROUNDINGS = ['floor', 'half_up', 'ceil'] as const;
+export type TaxRounding = (typeof TAX_ROUNDINGS)[number];
+
+/**
+ * A property's tax: its name in the site's locales, its rate, and whether rates and taxable fees
+ * are entered with the tax included (the guest then pays exactly the entered prices).
+ */
+export interface TaxRule {
+  name: LocalizedText;
+  /** 1000 = 10%. */
+  basisPoints: number;
+  included: boolean;
+  rounding: TaxRounding;
+}
+
+/**
+ * A postal address as the country writes it. Formatting it is the site's job (formatAddress helps).
+ */
+export interface PostalAddress {
+  /** ISO 3166-1 alpha-2, upper case. */
+  countryCode: string;
+  postalCode: string | null;
+  /** State, province, prefecture, region... */
+  administrativeArea: string | null;
+  /** City or town. */
+  locality: string | null;
+  addressLine1: string;
+  addressLine2: string | null;
+}
+
+/** A property's address, with optional other forms of it on one line by locale (e.g. romanized). */
+export interface PropertyAddress extends PostalAddress {
+  forms: LocalizedText | null;
+}
 
 export interface Stay {
   checkIn: IsoDate;
@@ -92,10 +134,11 @@ export interface PolicySnapshot {
   policyCode: string | null;
   /** Ordered by hoursBeforeCheckIn, largest first. Empty for non-refundable rates. */
   rules: CancellationRule[];
-  timezone: 'Asia/Tokyo';
+  /** The property's IANA time zone when the snapshot was taken. */
+  timezone: TimeZone;
   checkIn: IsoDate;
   checkInTime: LocalTime;
-  /** ISO 8601 instant of check-in (checkIn at checkInTime, Asia/Tokyo). */
+  /** ISO 8601 instant of check-in: checkIn at checkInTime in timezone (localToInstant). */
   checkInAt: string;
 }
 

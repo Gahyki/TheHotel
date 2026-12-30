@@ -1,16 +1,20 @@
 import { type FieldIssue, HotelError } from '../core/errors.ts';
-import type { CancellationRule, IsoDate, LocalTime, PolicySnapshot, Yen } from '../core/types.ts';
-import { HOTEL_TIME_ZONE, hotelLocalToInstant, parseIsoDate } from '../dates/calendar.ts';
+import { isMoney } from '../core/money.ts';
+import type {
+  CancellationRule,
+  IsoDate,
+  LocalTime,
+  Money,
+  PolicySnapshot,
+  TimeZone,
+} from '../core/types.ts';
+import { localToInstant, parseIsoDate, parseTimeZone } from '../dates/calendar.ts';
 import type { CancellationEvaluation } from './types.ts';
 
 const HOUR_MS = 3_600_000;
 export const FULL_CHARGE = 10_000;
 // Ten years: every deadline of a bookable stay stays a renderable date.
 const MAX_WINDOW_HOURS = 87_600;
-
-function isYen(value: unknown): value is Yen {
-  return Number.isSafeInteger(value) && (value as number) >= 0;
-}
 
 function invalidRules(issues: FieldIssue[], message: string): HotelError {
   return new HotelError('CANCELLATION_RULES_INVALID', message, { issues });
@@ -67,16 +71,22 @@ export function validateCancellationRules(rules: readonly CancellationRule[]): C
   return entries.map((entry) => entry.rule);
 }
 
-/** Rules are validated and sorted; a non-refundable rate has none (CANCELLATION_RULES_INVALID otherwise). */
+/**
+ * Rules are validated and sorted; a non-refundable rate has none (CANCELLATION_RULES_INVALID
+ * otherwise). checkInAt is the check-in time on the check-in date in the property's zone, by
+ * localToInstant's rule on a day the clocks change.
+ */
 export function buildPolicySnapshot(input: {
   refundable: boolean;
   policyCode: string | null;
   rules: readonly CancellationRule[];
+  timezone: TimeZone;
   checkIn: IsoDate;
   checkInTime: LocalTime;
 }): PolicySnapshot {
   const checkIn = parseIsoDate(input.checkIn, 'checkIn');
-  const checkInAt = hotelLocalToInstant(checkIn, input.checkInTime);
+  const timezone = parseTimeZone(input.timezone);
+  const checkInAt = localToInstant(checkIn, input.checkInTime, timezone);
   if (!input.refundable && input.rules.length > 0) {
     throw invalidRules(
       [{ path: 'rules', code: 'CANCELLATION_RULES_INVALID' }],
@@ -88,7 +98,7 @@ export function buildPolicySnapshot(input: {
     refundable: input.refundable,
     policyCode: input.policyCode,
     rules: input.refundable ? validateCancellationRules(input.rules) : [],
-    timezone: HOTEL_TIME_ZONE,
+    timezone,
     checkIn,
     checkInTime: input.checkInTime,
     checkInAt: checkInAt.toISOString(),
@@ -105,20 +115,22 @@ export function instantBeforeCheckIn(snapshot: PolicySnapshot, hours: number): D
 }
 
 /**
- * The charge for cancelling at `at`, measured in Asia/Tokyo against the stored snapshot.
- * Picks the rule with the largest hoursBeforeCheckIn that is <= the hours left; none applies means 100%.
- * Non-refundable snapshots always charge 100%. feeYen = min(floor(totalYen * bp / 10000), paidYen)
- * and refundYen = paidYen - feeYen, so refund + fee = paid and neither is negative.
- * freeCancellation means the policy charge is 0, whatever was paid.
+ * The charge for cancelling at `at`, against the stored snapshot: the hours left are the real
+ * hours from `at` to its checkInAt instant, so neither the guest's zone nor the server's enters, and
+ * across a clock change "48 hours before" is 48 elapsed hours (one more or less on the wall clock).
+ * Picks the rule with the largest hoursBeforeCheckIn that is <= the hours left; none applies means
+ * 100%. Non-refundable snapshots always charge 100%. fee = min(floor(total * bp / 10000), paid)
+ * and refund = paid - fee, so refund + fee = paid and neither is negative (minor units of the
+ * booking's currency). freeCancellation means the policy charge is 0, whatever was paid.
  */
 export function evaluateCancellation(
   snapshot: PolicySnapshot,
-  input: { at: Date; totalYen: Yen; paidYen: Yen },
+  input: { at: Date; total: Money; paid: Money },
 ): CancellationEvaluation {
   const atMs = input.at.getTime();
   if (Number.isNaN(atMs)) throw new RangeError('at is not a valid instant');
-  if (!isYen(input.totalYen) || !isYen(input.paidYen)) {
-    throw new RangeError('totalYen and paidYen must be integer yen');
+  if (!isMoney(input.total) || !isMoney(input.paid)) {
+    throw new RangeError('total and paid must be amounts in minor units');
   }
   const leftMs = instantBeforeCheckIn(snapshot, 0).getTime() - atMs;
   let ruleIndex: number | null = null;
@@ -131,14 +143,14 @@ export function evaluateCancellation(
       chargeBasisPoints = rule.chargeBasisPoints;
     }
   }
-  const policyFee = Number((BigInt(input.totalYen) * BigInt(chargeBasisPoints)) / 10_000n);
-  const feeYen = Math.min(policyFee, input.paidYen);
+  const policyFee = Number((BigInt(input.total) * BigInt(chargeBasisPoints)) / 10_000n);
+  const fee = Math.min(policyFee, input.paid);
   return {
     hoursBeforeCheckIn: leftMs / HOUR_MS,
     ruleIndex,
     chargeBasisPoints,
-    feeYen,
-    refundYen: input.paidYen - feeYen,
+    fee,
+    refund: input.paid - fee,
     freeCancellation: chargeBasisPoints === 0,
   };
 }

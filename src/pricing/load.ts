@@ -1,5 +1,5 @@
 import { HotelError } from '../core/errors.ts';
-import type { Occupancy, Stay } from '../core/types.ts';
+import type { LocalizedText, Occupancy, Stay, TaxRounding } from '../core/types.ts';
 import { eachNight, parseStay } from '../dates/calendar.ts';
 import type { HotelQueryable } from '../db/client.ts';
 import { assertOccupancy, quoteStay } from './quote.ts';
@@ -7,10 +7,29 @@ import type { FeeRule, PriceQuote, QuoteInput, RatePlanQuoteRequest } from './ty
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/** The Property columns a quote needs besides its fees. */
+export const PRICING_FIELDS = [
+  'currency',
+  'taxName',
+  'taxBasisPoints',
+  'pricesIncludeTax',
+  'taxRounding',
+] as const;
+
+/** A property as quotes read it: currency, tax and fees (fee names and taxName as stored). */
+export interface PricedProperty {
+  currency: string;
+  taxName: unknown;
+  taxBasisPoints: number;
+  pricesIncludeTax: boolean;
+  taxRounding: TaxRounding;
+  fees: ReadonlyArray<Omit<FeeRule, 'name'> & { name: unknown }>;
+}
+
 /**
- * Reads the plan's nightly rate, date overrides, the property's fees (by code) and tax rate in one
- * statement. Prices any existing plan, active or not: callers that sell check `active`. Throws
- * RATE_PLAN_NOT_FOUND, and the stay and occupancy errors of quoteStay before any query.
+ * Reads the plan's nightly rate, date overrides, the property's currency, tax and fees (by code)
+ * in one statement. Prices any existing plan, active or not: callers that sell check `active`.
+ * Throws RATE_PLAN_NOT_FOUND, and the stay and occupancy errors of quoteStay before any query.
  */
 export async function loadQuoteInput(
   db: HotelQueryable,
@@ -24,22 +43,22 @@ export async function loadQuoteInput(
     });
   if (typeof request.ratePlanId !== 'string' || !UUID.test(request.ratePlanId)) throw notFound();
   const plan = await db.orm.public.RatePlan.where({ id: request.ratePlanId })
-    .select('nightlyRateYen')
+    .select('nightlyRate')
     .include('rateDays', (days) =>
       days
         .where((day) => day.date.gte(stay.checkIn))
         .where((day) => day.date.lt(stay.checkOut))
-        .select('date', 'nightlyRateYen'),
+        .select('date', 'nightlyRate'),
     )
     .include('roomType', (roomType) =>
       roomType
         .select('id')
         .include('property', (property) =>
           property
-            .select('consumptionTaxBasisPoints')
+            .select(...PRICING_FIELDS)
             .include('fees', (fees) =>
               fees
-                .select('code', 'name', 'kind', 'amountYen', 'taxable')
+                .select('code', 'name', 'kind', 'amount', 'taxable')
                 .orderBy((fee) => fee.code.asc()),
             ),
         ),
@@ -52,34 +71,40 @@ export async function loadQuoteInput(
 
 /**
  * A QuoteInput from loaded rows: the plan's nightly rate with its rate days (any dates; only the
- * stay's are read) and the property's fees and tax rate.
+ * stay's are read) and the property's currency, tax and fees.
  */
 export function quoteInputFrom(
   request: { stay: Stay; occupancy: Occupancy },
   plan: {
-    nightlyRateYen: number;
-    rateDays: ReadonlyArray<{ date: string; nightlyRateYen: number }>;
+    nightlyRate: number;
+    rateDays: ReadonlyArray<{ date: string; nightlyRate: number }>;
   },
-  property: { consumptionTaxBasisPoints: number; fees: readonly FeeRule[] },
+  property: PricedProperty,
 ): QuoteInput {
   const overrides = new Map<string, number>(
-    plan.rateDays.map((day) => [day.date, day.nightlyRateYen]),
+    plan.rateDays.map((day) => [day.date, day.nightlyRate]),
   );
   return {
     stay: request.stay,
     occupancy: request.occupancy,
+    currency: property.currency,
     nightlyRates: eachNight(request.stay).map((date) => ({
       date,
-      rateYen: overrides.get(date) ?? plan.nightlyRateYen,
+      rate: overrides.get(date) ?? plan.nightlyRate,
     })),
     fees: property.fees.map((fee) => ({
       code: fee.code,
-      name: fee.name,
+      name: fee.name as LocalizedText,
       kind: fee.kind,
-      amountYen: fee.amountYen,
+      amount: fee.amount,
       taxable: fee.taxable,
     })),
-    consumptionTaxBasisPoints: property.consumptionTaxBasisPoints,
+    tax: {
+      name: property.taxName as LocalizedText,
+      basisPoints: property.taxBasisPoints,
+      included: property.pricesIncludeTax,
+      rounding: property.taxRounding,
+    },
   };
 }
 
