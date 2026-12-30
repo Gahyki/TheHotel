@@ -81,6 +81,86 @@ npm install && npx prisma db update --no-advance-ref && npm run seed && npm run 
 where `npm run seed` runs the site's own seed script (below). Reviews a seed writes are sample
 content (`source: 'sample'`): replace them with real, verified reviews before going live.
 
+## Configuring a site: zones, money, tax, languages, payment methods
+
+Each **property** carries its own rules, as columns (`buildPropertyFixture`'s `property` option in a
+seed, or an admin tool of the site's):
+
+- `timezone`: an IANA zone. The property's dates, "today", check-in instants and cancellation
+  deadlines are in it.
+- `currency`: ISO 4217. Every rate, fee and total of the property is an integer in its minor unit.
+- `taxName`, `taxBasisPoints`, `pricesIncludeTax`, `taxRounding`: the tax's localized name, its rate
+  (1000 = 10%), whether entered prices include it, and how it rounds (`floor`, `half_up`, `ceil`).
+- `countryCode`, `postalCode`, `administrativeArea`, `locality`, `addressLine1`, `addressLine2`,
+  `addressForms`: the structured address and optional localized one-line forms.
+
+A fee row's `taxable` says whether the tax applies to it. Rates and fees are entered as the
+property shows prices: with `pricesIncludeTax`, a 38,000 JPY night costs 38,000 and two cost 76,000.
+
+The **site** passes its languages and payment method ids in the settings, once, to
+`createHotelDeps`; the same `i18n` object configures the browser (`createI18n` from `/client`):
+
+```ts
+const i18n = {
+  locales: ['en', 'fr', 'de-CH'],
+  defaultLocale: 'en',
+  fallbacks: { 'de-CH': ['fr'] }, // optional: tried before de-CH's own parents
+  messages: {
+    // optional: add or replace any message, for any locale
+    fr: { errors: { HOLD_EXPIRED: 'Votre réservation provisoire a expiré.' } },
+    en: { timeZones: { 'Europe/Zurich': 'Swiss time' } },
+  },
+} satisfies I18nSettings;
+export const hotel = createHotelDeps({
+  db,
+  settings: { i18n, paymentMethods: ['card', 'bank_transfer'], clientIpHeader, clientKeySecret },
+});
+```
+
+A locale with no shipped catalog (fr above) gets its messages and policy text from its chain, here
+English; a site supplies `messages.fr` to translate them. Guests can only choose a listed locale
+(`validateGuestInput` refuses another at `guest.locale`), and the HTTP API answers in `?locale=`,
+else `Accept-Language`, else the default. Methods not in `paymentMethods` are refused at
+`payment.method`; the `PaymentPort` maps each id to its provider.
+
+Example: a property in Japan (Asia/Tokyo, yen, 10% consumption tax included in shown prices,
+labelled in Japanese and English):
+
+```ts
+buildPropertyFixture({
+  n: 1,
+  slug: 'my-stay',
+  property: {
+    timezone: 'Asia/Tokyo',
+    currency: 'JPY', // 0 minor-unit digits: 38_000 is 38,000 yen
+    taxName: { en: 'Consumption tax', ja: '消費税' },
+    taxBasisPoints: 1000,
+    pricesIncludeTax: true,
+    taxRounding: 'floor',
+    countryCode: 'JP',
+    postalCode: '000-0000',
+    administrativeArea: '見本県',
+    locality: '見本市',
+    addressLine1: '見本1-2-3',
+    addressLine2: null,
+    addressForms: { en: '1-2-3 Mihon, Mihon City, Mihon Prefecture 000-0000' },
+  },
+});
+const i18n = {
+  locales: ['ja', 'en', 'zh-CN', 'zh-TW', 'ko'],
+  defaultLocale: 'ja',
+  messages: {
+    ja: { timeZones: { 'Asia/Tokyo': '日本時間' } },
+    en: { timeZones: { 'Asia/Tokyo': 'Japan time (JST)' } },
+  },
+};
+```
+
+(The address is invented.) A Japanese address reads largest part first; pass that order to
+`formatAddress` (`order: ['postalCode', 'administrativeArea', 'locality', 'addressLine1',
+'addressLine2']`, `separator: ' '`) or use the `addressForms` entry. Without a `timeZones` label
+the policy text names the zone by Intl ("Japan Standard Time", "日本標準時").
+
 ## Seeding
 
 A seed is plain Node code against `@gahyki/thehotel/testing`, run once on an empty database.
@@ -90,7 +170,7 @@ TheHotel's tables through `db.orm` directly:
 
 ```ts
 import { createHotelDb, systemClock } from '@gahyki/thehotel';
-import { addDays, todayInHotelZone } from '@gahyki/thehotel/dates';
+import { addDays, todayInZone } from '@gahyki/thehotel/dates';
 import {
   buildPropertyFixture,
   findInventoryDrift,
@@ -101,13 +181,27 @@ import {
 } from '@gahyki/thehotel/testing';
 
 const db = createHotelDb({ url: process.env.DATABASE_URL });
-const today = todayInHotelZone(systemClock.now());
+const timezone = 'America/New_York';
+const today = todayInZone(systemClock.now(), timezone);
 const fixture = buildPropertyFixture({
   n: 1,
   slug: 'my-stay',
-  region: { code: 'okinawa', name: okinawaName },
-  area: { code: 'chatan', name: chatanName },
-  property: { name, tagline, description, checkInTime: '15:00', checkOutTime: '11:00' },
+  region: { code: 'north-coast', name: northCoastName },
+  area: { code: 'harbor', name: harborName },
+  property: {
+    name,
+    tagline,
+    description,
+    checkInTime: '15:00',
+    checkOutTime: '11:00',
+    timezone,
+    currency: 'USD',
+    taxName: { en: 'Sales tax' },
+    taxBasisPoints: 875,
+    pricesIncludeTax: false,
+    taxRounding: 'half_up',
+    ...address, // countryCode, postalCode, administrativeArea, locality, addressLine1, ...
+  },
   // The property's own ladder, top first; kind is the class search compares across properties.
   tiers: [
     { code: 'tower-suite', kind: 'suite', name: towerSuiteName },
@@ -150,7 +244,8 @@ await db.transaction(async (tx) => {
 if ((await findInventoryDrift(db)).length > 0) throw new Error('inventory drift');
 ```
 
-`insertInventory` takes many ranges and writes 1,000 nights per statement, so a year and a half of
+Each property's inventory starts at its own today (`todayInZone`). `insertInventory` takes many
+ranges and writes 1,000 nights per statement, so a year and a half of
 ten room types is a handful of round trips. Fixture ids come from `fixtureId(kind, n)`; pass ids
 made the same way for photos, reviews and nearby places, and the same seed gives the same rows.
 `expireHoldNow(db, holdId, now)` ends a hold at once for an end-to-end hold-expiry test. For
@@ -158,22 +253,24 @@ leap-year scenarios use `nextLeapDay(today)`: stays across it are bookable
 only while it is inside `bookingHorizonDays` (default 540, about 18 months). From 2026-12-29 that is
 2028-02-29; after that day the next one, 2032-02-29, comes inside the horizon only in September
 2030, and `seedDemoData` reports `leapDay: null` until then. A site that lowers the horizon loses
-those stays until closer to the date. The returned `DemoSeed` also lists its `bookings`, the
-`fullyBooked` stays (one property is sold out entirely) and a bookable `leapStay`, for end-to-end tests.
+those stays until closer to the date. The demo has three invented properties in three zones and
+currencies (America/New_York USD, Europe/London GBP, Asia/Tokyo JPY); the returned `DemoSeed` lists
+each property's own today (`todayByProperty`), its `bookings`, the `fullyBooked` stays (one property
+is sold out entirely) and a bookable `leapStay`, for end-to-end tests.
 
 ## Room tiers and the minimum tier
 
-Each property names its own tiers. Show guests `localize(tier.name, locale)` (a `TierView` on every
-offer, room type and hold); the top tier is the one with `rank` 0, whatever it is called. A tier's
-`kind` is a class for comparing properties, not a label. To search "this tier or better", pass the
-chosen tier's id as `minTier` (`GET /search?...&minTier=<tier id>`): its own property keeps that tier
-and the ones above it, other properties keep tiers of the same class or better. A site with one
-property can offer that property's tiers by name; give the tiers of later properties classes that
-line up with it.
+Each property names its own tiers. Show guests `i18n.localize(tier.name, locale)` (a `TierView` on
+every offer, room type and hold); the top tier is the one with `rank` 0, whatever it is called. A
+tier's `kind` is a class for comparing properties, not a label. To search "this tier or better",
+pass the chosen tier's id as `minTier` (`GET /search?...&minTier=<tier id>`): its own property keeps
+that tier and the ones above it, other properties keep tiers of the same class or better. A site
+with one property can offer that property's tiers by name; give the tiers of later properties
+classes that line up with it.
 
-Upgrading from a commit before property-named tiers: the migration gives a former Double King tier
-the class `suite` and keeps its name and rank, and drops `RoomType.tierKind`. A seed passes
-`tiers` (top first) to `buildPropertyFixture` instead of `lowerTiers` and `topTierName`.
+Upgrading from a commit before property-named tiers: the migration gives a tier of the former class
+`double_king` the class `suite` and keeps its name and rank, and drops `RoomType.tierKind`. A seed
+passes `tiers` (top first) to `buildPropertyFixture` instead of `lowerTiers` and `topTierName`.
 
 ## Mounting the handlers in Next.js
 
@@ -208,8 +305,8 @@ export const DELETE = api.handle;
 
 `createHotelDb` accepts a missing URL, because Next evaluates route modules during `next build`; the
 first query fails instead. Settings are checked when the deps are built, so with `clientIpHeader`
-set, `clientKeySecret` must be in the build environment too. Single handlers such as `createHealthHandler(hotel)` can be mounted on
-their own routes the same way.
+set, `clientKeySecret` must be in the build environment too. Single handlers such as
+`createHealthHandler(hotel)` can be mounted on their own routes the same way.
 
 `onChange` is awaited after every successful write (`hold_created`, `hold_released`,
 `booking_changed` with the booking and hold ids) and before the response goes out, so it can
@@ -252,17 +349,16 @@ where `rememberIds(event)` adds the event's hold and booking ids to a signed (or
 HttpOnly, `Secure`, `SameSite=Lax` cookie (Next's `cookies()` may set one in a Route Handler) and
 `ownedIds()` reads them back.
 
-A wallet may bring the guest back in another browser: a QR code scanned on a phone, or a wallet
-app that opens the system browser instead of the one the guest paid in. That browser has no
-cookie. A `return` starts no attempt, so it cannot use up declines, and releases nothing the
-resolver would keep: it stores the provider's return on an open action (replacing an earlier one)
-and settles the open attempt as the resolver would. So the check above lets it in from any browser. Its answer
-still holds the booking (names, reference, hold id): leave those out for a browser whose cookie
-lacks the booking, in a wrapper around `api.handle`. With a cookie-only check instead, such a
-return answers 404, the provider's return is never stored, a wallet that needs it to approve (Kakao
-Pay's `pg_token`) never does, and the booking is cancelled (`hold_expired`) when the hold expires.
-Anything the site answers itself in front of `api.handle`, for example from `findBooking`, skips
-`guestAccess`: check there too.
+A wallet may bring the guest back in another browser: a QR code scanned on a phone, or a wallet app
+that opens the system browser instead of the one the guest paid in. That browser has no cookie. A
+`return` starts no attempt, so it cannot use up declines, and releases nothing the resolver would
+keep: it stores the provider's return on an open action (replacing an earlier one) and settles the
+open attempt as the resolver would. So the check above lets it in from any browser. Its answer still
+holds the booking (names, reference, hold id): leave those out for a browser whose cookie lacks the
+booking, in a wrapper around `api.handle`. With a cookie-only check instead, such a return answers
+404, the provider's return is never stored, a wallet that needs it to approve never does, and the
+booking is cancelled (`hold_expired`) when the hold expires. Anything the site answers itself in
+front of `api.handle`, for example from `findBooking`, skips `guestAccess`: check there too.
 
 Because the library asks after its own route match, every spelling of a path that reaches a
 handler is checked; paths also match one spelling only (no empty segment, no percent-encoded fixed
@@ -273,8 +369,9 @@ segment, else 404), so a site's own checks on the raw pathname see the same path
 
 Client components import TheHotel at runtime only from `@gahyki/thehotel/client` and
 `@gahyki/thehotel/dates`; everything else is `import type`. `/client` has `validateGuestInput`,
-`detectNameScript`, `normalizeEmail`, `normalizePhone`, `errorMessage(s)`, `declineMessage`, the
-locale helpers, `formatYen` and the JST formatters, and `HotelError`, and reaches
+`detectNameScript`, `normalizeEmail`, `normalizePhone`, `createI18n` (messages, `localize`, locale
+matching, policy copy) and the shipped catalogs, `formatMoney`, `formatDate`, `formatTime`,
+`formatDateTime`, `formatAddress`, the minor-unit helpers and `HotelError`, and reaches
 no database code and no `node:` module (a TheHotel test enforces it), so a guest form can run the
 same checks as the server. `"sideEffects": false` lets the bundler drop the rest.
 
@@ -298,6 +395,10 @@ same checks as the server. `"sideEffects": false` lets the bundler drop the rest
 - `paymentGraceSeconds` and `paymentAttemptStaleSeconds`: your payment adapters must give up and
   answer `timeout` well within `paymentAttemptStaleSeconds`, which must not exceed
   `paymentGraceSeconds` (`createHotelDeps` throws otherwise).
+- `i18n` and `paymentMethods`: the site's languages and method ids (above). The defaults (`en`
+  only, no methods) take no booking, so a site always sets them.
+- `bookingHorizonDays` and `maxStayNights`: how far ahead, from each property's own today, and how
+  long a stay may be.
 
 ## Payment adapters
 
@@ -308,10 +409,13 @@ flows the guest finishes at the provider; `declined`; `timeout`; or `error`.
 
 TheHotel resends a key whenever an answer is unknown, so each answer has to say what happened:
 
-- A resend carries the same fields as the first send (amount, method, `paymentToken`, reference,
-  description, customer name, email and phone, metadata). Only `customer.ip` may differ (the IP of
-  the request that resends it, null from the background resolver), so keep it out of whatever the
-  provider compares for idempotency.
+- Every request carries `amount` in minor units and its ISO 4217 `currency` (the booking's); use
+  `minorUnitDigits(currency)` or `toDecimalString(amount, currency)` from `/pricing` when a
+  provider wants another form, and never assume a currency.
+- A resend carries the same fields as the first send (amount, currency, method, `paymentToken`,
+  reference, description, customer name, email and phone, metadata). Only `customer.ip` may differ
+  (the IP of the request that resends it, null from the background resolver), so keep it out of
+  whatever the provider compares for idempotency.
 - `error` with `retryable: false` means the provider certainly did not do the operation and never
   will for that key (for example it refused the request as invalid): TheHotel ends the attempt,
   and for an authorize cancels the booking. When you cannot tell (an outage, your own API key
@@ -329,15 +433,15 @@ TheHotel resends a key whenever an answer is unknown, so each answer has to say 
   retryable error (`adapter_rejected`): the request answers from the booking, `onChange` runs, and
   the resolver takes the attempt up (and reports it if it rejects again).
 
-`retrieve` reports the provider's record for a key, including an open action. It gets the
-attempt's `providerReference`, `method` and `amountYen`, and for an authorize the `providerReturn`
-the guest came back with, so it can look a payment up by the provider's own id or finish an
-approval (Kakao Pay's approve needs `tid` and `pg_token`). For redirect flows the adapter builds its
-return URL from `metadata.bookingId`; the site's return page sends the provider's query, unchanged,
-as `{ "providerReturn": { ... } }` to `POST /bookings/:id/payment`. TheHotel stores it on the
-attempt, so the background resolver can finish the payment if the guest's own request fails. An
-action the guest never finishes ends when the hold expires: the resolver calls
-`cancelAuthorization` with its reference and cancels the booking (`hold_expired`).
+`retrieve` reports the provider's record for a key, including an open action. It gets the attempt's
+`providerReference`, `method`, `amount` and `currency`, and for an authorize the `providerReturn`
+the guest came back with, so it can look a payment up by the provider's own id or finish an approval
+(a wallet whose approve call needs the token its return carries). For redirect flows the adapter
+builds its return URL from `metadata.bookingId`; the site's return page sends the provider's query,
+unchanged, as `{ "providerReturn": { ... } }` to `POST /bookings/:id/payment`. TheHotel stores it on
+the attempt, so the background resolver can finish the payment if the guest's own request fails. An
+action the guest never finishes ends when the hold expires: the resolver calls `cancelAuthorization`
+with its reference and cancels the booking (`hold_expired`).
 
 Adapters may run on many instances. Keep no outcome only in process memory: derive it from the
 request or the provider reference, or read the attempt TheHotel stored.
@@ -406,6 +510,20 @@ export.
   `onError` is the place to log an attempt the resolver could not settle (its adapter threw); a
   later run tries it again, after the attempts that waited longer.
 
+## Upgrading to per-property zones, currencies and taxes
+
+Migration `20261230T2220_generic_properties` keeps every row. Rows written before it were all in
+Asia/Tokyo, priced in JPY with the tax added on top, so it sets each existing property's
+`countryCode` to `JP`, `currency` to `JPY`, `pricesIncludeTax` to false, `taxRounding` to `floor`
+and `taxName` to `{ en: 'Tax' }`, and each booking's `currency` to `JPY`; set your own tax name
+(and anything else) afterwards. It renames the yen columns to `nightlyRate`, `amount`,
+`quotedTotal`, `roomSubtotal`, `feeTotal`, `taxAmount`, `total`, `paidAmount`, `refundedAmount` and
+`cancellationFee`, and the address columns to `administrativeArea`, `locality`, `addressLine1`,
+`addressLine2`; the romanized address becomes `addressForms.en`. LocalizedText keys `zhCN` and
+`zhTW` become `zh-CN` and `zh-TW`. Stored quotes and email payloads move to version 2 (the same
+amounts under the new names, the tax line `tax`, `taxIncluded: false`); policy snapshots already
+carried their zone and stay as they are.
+
 ## What was proven
 
 On the integrated library (every section merged, no stubs), a throwaway Next.js 16.5 app installed
@@ -421,12 +539,12 @@ answered `confirmed`, with no email or phone in the body; the same request again
 `confirmed` for the same booking, and `/admin` with a guard returning `null` answered 403. The
 booking and the new profile both kept the guest's marketing consent.
 
-Runs on earlier contracts also proved `prisma db migrate` with `prisma migration status`, that a
-forged admin principal fails to compile, and `requireAdmin` in a Server Component refusing a
-cross-site request and a foreign `Host`. Installing from GitHub itself
-(`git+https://github.com/...#<sha>`) was not part of these runs, and they predate `guestAccess`
-(`src/http/api.test.ts` and the HTTP tests over the demo seed check it, with percent-encoded and
-doubled-slash paths).
+These runs predate per-property zones, currencies and taxes. Runs on earlier contracts also proved
+`prisma db migrate` with `prisma migration status`, that a forged admin principal fails to compile,
+and `requireAdmin` in a Server Component refusing a cross-site request and a foreign `Host`.
+Installing from GitHub itself (`git+https://github.com/...#<sha>`) was not part of these runs, and
+they predate `guestAccess` (`src/http/api.test.ts` and the HTTP tests over the demo seed check it,
+with percent-encoded and doubled-slash paths).
 
 ## Later: tables of the site's own
 

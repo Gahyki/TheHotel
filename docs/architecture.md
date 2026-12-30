@@ -1,10 +1,11 @@
 # Architecture
 
-TheHotel is a host-neutral TypeScript library for booking hotel rooms in Japan. It owns the data
-model, the booking rules and framework-neutral HTTP handlers. A site (the consumer) owns the UI,
-deployment, payment adapters, mail delivery and authentication, and passes them in.
+TheHotel is a host-neutral TypeScript library for booking and reservations, for properties in any
+country. It owns the data model, the booking rules and framework-neutral HTTP handlers. A site (the
+consumer) owns the UI, deployment, payment adapters, mail delivery and authentication, and passes
+them in, together with its locales, payment method ids and each property's zone, currency and tax.
 
-## The three rules, in short
+## The rules, in short
 
 - **Leap years.** A date is an `IsoDate` string checked against the real calendar (`isIsoDate`:
   29 February only when `isLeapYear`). Stay arithmetic works on day numbers (`addDays`,
@@ -12,14 +13,21 @@ deployment, payment adapters, mail delivery and authentication, and passes them 
   the nights that exist (2028-02-28, 2028-02-29; 2029-02-28, 2029-03-01). Search, quotes, holds and
   the calendar parse their dates first (`parseStay`, `parseIsoDate`), so 2027-02-29 is refused with
   `DATE_INVALID` before any query. Code: `src/dates/calendar.ts`.
-- **Cancellation windows in JST.** When a hold is made, the property's check-in time on the
-  check-in date in Asia/Tokyo (from the IANA zone, `hotelLocalToInstant`) becomes one instant,
-  `checkInAt`, in a `PolicySnapshot` with the windows. The hold keeps it, the review step shows it,
-  and the booking stores that same snapshot (`Booking.policySnapshot`) with its text in the guest's
-  language (`Booking.policyText`).
-  `evaluateCancellation` measures the hours from `clock.now()` to that instant, so neither the
-  guest's zone nor the server's enters, and the text names each deadline on the JST calendar. Code:
-  `src/cancellation/policy.ts`, `src/i18n/policy-text.ts`.
+- **Each property's own zone.** `Property.timezone` is an IANA zone (America/New_York,
+  Europe/London, Australia/Lord_Howe, Asia/Kathmandu, Asia/Tokyo, ...). "Today", the booking
+  horizon, same-day check-in and every check-in instant are worked out in it, never in the guest's
+  or the server's zone. When a hold is made, the property's check-in time on the check-in date in
+  that zone (`localToInstant`) becomes one instant, `checkInAt`, in a `PolicySnapshot` with the zone
+  and the windows. The hold keeps it, the review step shows it, and the booking stores that same
+  snapshot (`Booking.policySnapshot`) with its text in the guest's language (`Booking.policyText`).
+  `evaluateCancellation` measures elapsed hours from `clock.now()` to that instant, and the text
+  names each deadline as a local date and time in the property's zone. Code:
+  `src/dates/calendar.ts`, `src/cancellation/policy.ts`, `src/i18n/policy-text.ts`.
+- **Money and tax.** Every amount is a safe integer in the minor unit of the property's ISO 4217
+  currency (JPY 0 digits, USD 2, KWD 3); one currency per property, never converted. Tax is the
+  property's own: a localized name, a rate in basis points, prices entered with the tax included or
+  not, and a rounding rule, applied once to the taxable subtotal. With the tax included a stay costs
+  exactly the entered prices, nightly x nights. Code: `src/core/money.ts`, `src/pricing/quote.ts`.
 - **Inventory locking.** One `InventoryDay` row per room type and night. Every writer takes locks in
   one order (the `Hold` row it changes, if any, then the stay's days `FOR NO KEY UPDATE` in date
   order), releases expired hold rows on those days, and only then adds to `allocated`; a check makes
@@ -32,11 +40,11 @@ deployment, payment adapters, mail delivery and authentication, and passes them 
 | Import                        | Contents                                                                                                    |
 | ----------------------------- | ----------------------------------------------------------------------------------------------------------- |
 | `@gahyki/thehotel`            | domain types, `HotelError` and codes, `Clock`, settings, `createHotelDb`, `createHotelDeps`, `clientKeyFor` |
-| `/dates`                      | calendar dates in Asia/Tokyo, leap years, stays, wall time to instant                                       |
-| `/client`                     | browser-safe: guest validation, error and decline messages, locales, yen and JST formatting                 |
-| `/pricing`                    | quotes in integer yen with consumption tax                                                                  |
+| `/dates`                      | calendar dates, leap years, stays, time zones, a zone's wall time to an instant and back                    |
+| `/client`                     | browser-safe: guest validation, `createI18n` and catalogs, money, date, time and address formatting         |
+| `/pricing`                    | quotes in minor units with the property's tax, `computeTax`, ISO 4217 minor-unit helpers                    |
 | `/cancellation`               | policy snapshots and what a cancellation costs                                                              |
-| `/i18n`                       | locales, error messages, policy text, yen and JST formatting                                                |
+| `/i18n`                       | the site's locales and fallback chains, catalogs, messages, policy text, money, date and address formatting |
 | `/inventory`                  | availability, holds, the expiry sweep                                                                       |
 | `/booking`                    | placing, paying for, cancelling and moving bookings through their states; public views                      |
 | `/payments`                   | the `PaymentPort` the consumer implements (types only)                                                      |
@@ -60,17 +68,29 @@ scheduled jobs) belong to the site, not to these settings.
 
 The schema is the Prisma 8 contract `src/db/contract.prisma`; `src/db/contract.json` and
 `contract.d.ts` are emitted from it and committed, and `migrations/` holds the planned migrations.
-Amounts are integer yen (`Int`), calendar dates are Postgres `date` read as `YYYY-MM-DD` strings in
-Asia/Tokyo, instants are `timestamptz`. Localized content (names, descriptions, alt text) is a
-`LocalizedText` value object with all five locales, stored as `jsonb` with a shape check.
+Amounts are integers in minor units (`int8`, read as a JavaScript number and kept within
+`Number.MAX_SAFE_INTEGER`) of the property's currency; a booking and each payment attempt store the
+currency they are in. Calendar dates are Postgres `date` read as `YYYY-MM-DD` strings local to the
+property's zone; instants are `timestamptz`. Localized content (names, descriptions, alt text, tax
+names, address forms) is `LocalizedText`: a `jsonb` object of strings keyed by BCP 47 tag (`en`,
+`ja`, `zh-CN`, `de-CH`, ...), with at least one entry. A text needs no entry for every locale of a
+site; the fallback chain finds one (below).
 
 Rules the database itself enforces:
 
-- A property's timezone is `Asia/Tokyo`; check-in and check-out are `HH:MM`, defaulting to 15:00 and 11:00.
+- A property's `timezone` has the shape of an IANA name (letters, `/`, `_`, `+`, `-`; no offsets
+  such as `+09:00`); that Intl knows it is checked in code (`parseTimeZone`, run by the fixtures and
+  by every service that reads it). `currency` is three capital letters, `countryCode` an ISO 3166-1
+  alpha-2 code, `taxBasisPoints` 0 to 10,000, latitude and longitude on the globe, `addressLine1`
+  not empty, and `postalCode` (optional) letters, digits, spaces and hyphens. Check-in and check-out
+  are `HH:MM`, defaulting to 15:00 and 11:00.
+- Every `LocalizedText` column is an object of strings whose keys look like BCP 47 tags, and every
+  stored locale (guest, booking, policy, message, review) looks like one too (`*_text`, `*_locale`
+  checks). Which locales a site offers is a setting, not a schema rule.
 - A property is in an `Area` of a `Region` (composite foreign key on `region`, `area`); both are
   keyed by their URL code (`^[a-z][a-z0-9-]*$`) and carry a localized name and a sort order.
-  `NearbyPlace` rows (beach, supermarket, ...) have a localized name, coordinates in Japan, and 1 to
-  600 minutes `on_foot` or by `drive`.
+  `NearbyPlace` rows (beach, supermarket, ...) have a localized name, coordinates, and 1 to 600
+  minutes `on_foot` or by `drive`.
 - Each property has its own tier ladder: rank 0 is its top tier, one tier per rank (unique
   `(propertyId, rank)`, `rank >= 0`), and the property names every tier itself (localized `name`,
   e.g. Sky Suite > Garden Suite > Studio Suite). A room type's tier belongs to the
@@ -79,16 +99,17 @@ Rules the database itself enforces:
   standard`, which guests never see; it only lets search compare tiers of different properties. Any
   class may be on top. That ranks run 0, 1, 2, ... without gaps and that the class never rises as
   rank goes down is checked in code (`assertTierLadder`, run by `insertPropertyFixture`).
-- The spec puts "Double King" on top of every property. By the owner's decision (2026-12-30) each
-  property names its own top tier instead: a property shows "Double King" only if it names a tier so
-  (the demo seed's Chatan property does), and no bed mix is tied to a tier.
+- No bed mix is tied to a tier: a tier is only a rank, a class and the property's name for it.
 - A refundable rate plan has a cancellation policy; a non-refundable one has none.
 - `InventoryDay.allocated <= total`: overselling is impossible (next section).
 - A `NightAllocation` has exactly one owner: a hold row has `expiresAt` and no `bookingId`, a booked
   row has `bookingId` and no `expiresAt` (`night_allocation_one_owner`). A booked night never expires.
 - `Hold.clientKey` is a 64-hex HMAC-SHA256, never a raw IP, and only on an active hold.
-- A booking's total is room subtotal + fees + tax; check-out is after check-in and `nights` matches;
-  status timestamps match the status; refunds never exceed what was paid; currency is JPY. A
+- A booking's total is room subtotal + fees, plus the tax when `taxIncluded` is false (when it is
+  true the tax is already in the subtotal and fees, and `taxAmount <= total`); check-out is after
+  check-in and `nights` matches; status timestamps match the status; refunds never exceed what was
+  paid; `currency` is three capital letters, and `paymentMethod` (like `PaymentAttempt.method`) is
+  a method id (`^[a-z][a-z0-9_-]{0,31}$`). A
   cancelled booking, and only a cancelled one, has `cancelledAt`, `cancelledBy` and a
   `cancellationCode` (`attempts_exhausted`, `hold_expired`, `hold_released`, `inventory_lost`,
   `provider_error`, `staff_cancelled`); `cancellationReason` is staff's free-text note.
@@ -100,40 +121,77 @@ Rules the database itself enforces:
   fields, special requests, marketing consent or staff's cancellation note; a redacted message has
   no recipient and an empty payload, and a pending or sending message always has a recipient.
 
-`Booking.priceBreakdown` is a `PriceQuote`, and `Booking.policySnapshot` and `Hold.policySnapshot`
-are `PolicySnapshot`s; all carry `version: 1`, and a new shape gets a new version. Write them with
-`toJsonColumn` (`src/db/json.ts`).
-A quote's fee lines carry the fee's localized `name`, so a review page or an email can name each
-fee without another lookup.
+`Booking.priceBreakdown` is a `PriceQuote` (`version: 2`), `Booking.policySnapshot` and
+`Hold.policySnapshot` are `PolicySnapshot`s (`version: 1`, with the property's zone) and
+`OutboundMessage.payload` is a `BookingMessagePayload` (`version: 2`); a new shape gets a new
+version, and a migration moves stored rows to it. Write them with `toJsonColumn` (`src/db/json.ts`).
+A quote's fee lines carry the fee's localized `name` and its tax line the tax's, so a review page or
+an email can name each line without another lookup.
 
 ## Browser-safe code
 
 `/client` (and `/dates`) are the only entries a site may import at runtime from browser code. Its
 import graph reaches no database code, no `node:` module and no driver; `src/client/client.test.ts`
 walks it and fails otherwise. So these files and their private helpers stay browser-safe:
-`src/profiles/validation.ts`, `src/i18n/{messages,format,locale}.ts`, `src/core/{errors,types}.ts`
-and `src/dates/*`. Everything else (the store, the services, `clientKeyFor` with `node:crypto`) is
-server code. `package.json` declares `"sideEffects": false`, so bundlers drop what a page does not
-use.
+`src/profiles/validation.ts`, `src/i18n/{i18n,catalog,format,locale}.ts` and the catalogs,
+`src/core/{errors,types,money}.ts` and `src/dates/*`. Everything else (the store, the services,
+`clientKeyFor` with `node:crypto`) is server code. `package.json` declares `"sideEffects": false`,
+so bundlers drop what a page does not use.
 
 ## Dates and time
 
 `IsoDate` values are validated calendar dates: 29 February exists only in leap years (2028-02-29
 yes, 2027-02-29 no), and all arithmetic is on day numbers, so stays across February or a year end
 never produce an invalid date. A stay's nights are `checkIn` up to, not including, `checkOut`, which
-must be strictly later. "Today" is the date in Asia/Tokyo (from the IANA zone, never the guest's
-zone); check-in today is allowed, earlier is not. Check-in instants are the property's check-in time
-on the check-in date in Asia/Tokyo, and every "hours before check-in" is measured to that instant.
+must be strictly later. Nights are counted by calendar date, so a night across a daylight-saving
+change is still one night however many hours it has.
+
+"Today" is the date in the property's zone at `clock.now()` (`todayInZone`), never the guest's or
+the server's zone; check-in today is allowed, earlier is not, and the booking horizon
+(`bookingHorizonDays`) counts from that today. So at the same instant one property may still take
+check-in for a date that another, west or east of it, already counts as past or not yet open. Search
+checks each property against its own today. A check-in instant is the property's check-in time on
+the check-in date in its zone (`localToInstant(date, time, zone)`); `instantToLocal` goes back.
+
+**Daylight saving.** A wall time that a change skips (02:30 on the day New York springs forward)
+moves forward by the length of the gap (03:30 EDT); a wall time that occurs twice (01:30 on the day
+it falls back) is the earlier of the two (01:30 EDT). This is Temporal's `disambiguation:
+'compatible'` and what `Date` does in a local zone; the tests check it against a Temporal
+implementation on every quarter hour of change days. Cancellation windows are elapsed hours before
+that instant, not wall-clock hours: 48 hours before 15:00 EDT on the Monday after a spring change is
+14:00 EST on the Saturday, and the policy text says so. Odd offsets and shifts (Asia/Kathmandu at
+UTC+5:45, Australia/Lord_Howe's half-hour daylight saving) follow the same rule.
+
 `nextLeapDay(from)` is the first 29 February on or after a date; the demo seed puts its leap-year
-stays there when that day is inside the booking horizon (2028-02-29 today; after it, 2032-02-29
-only from September 2030 with the default 540 days).
+stays there when that day is inside the booking horizon of every property (2028-02-29 today; after
+it, 2032-02-29 only from September 2030 with the default 540 days).
 
 ## Pricing
 
-Rates are tax-exclusive per room per night (a `RateDay` overrides one date). A quote is
-room nights + fees (per stay, per room-night or per guest-night; each taxable or not) + Japan
-consumption tax (default 10%, `consumptionTaxBasisPoints`) computed once on the taxable subtotal and
-rounded down. `totalYen` is tax-inclusive and is the only price shown to guests.
+All of a property's amounts are integers in the minor unit of its `currency`, by ISO 4217
+(`minorUnitDigits`: JPY and KRW 0, USD and EUR 2, KWD and BHD 3); `isCurrencyCode` takes the codes
+Intl knows except the units of account XDR and XSU, which are not money a guest pays (Intl already
+leaves out metals and funds codes). `formatMoney(amount, currency, locale)` shows one
+(`toDecimalString` gives `"12.34"`). Nothing converts between currencies: a booking, its quote, its
+payments and its refund are all in the property's currency when it was booked (`Booking.currency`).
+
+Rates are per room per night (a `RateDay` overrides one date), entered as the property enters
+prices. A quote is room nights + fees (per stay, per room-night or per guest-night; each taxable or
+not) and the property's tax: `taxName` (localized), `taxBasisPoints`, `pricesIncludeTax` and
+`taxRounding`. The tax is worked out once on the taxable subtotal (room nights and taxable fees), in
+integers (`computeTax`):
+
+- prices exclude the tax: tax = taxable x bp / 10,000, and `total` = room subtotal + fees + tax;
+- prices include the tax: tax = taxable x bp / (10,000 + bp), the part of the entered price that is
+  tax, and `total` = room subtotal + fees. Two nights at 38,000 JPY with 10% included cost exactly
+  76,000, of which 6,909 is tax.
+
+`taxRounding` rounds that one division to the minor unit: `floor` (down), `half_up` (a half rounds
+up) or `ceil` (up); the property chooses, as its tax authority asks. Because the tax is rounded once and, when included, never added,
+an inclusive price never drifts by a minor unit however the nights add up. A fee that is not
+taxable (a local levy, say) is added as entered and carries no tax either way. `total` is the only
+price shown to guests; `taxIncluded` and the tax line tell a site whether to say "includes" or
+"plus".
 
 ## Cancellation
 
@@ -141,13 +199,14 @@ A policy is a list of windows `{ hoursBeforeCheckIn, chargeBasisPoints }`. Cance
 left applies the window with the largest `hoursBeforeCheckIn <= h`; no window means 100%, and a
 non-refundable rate is always 100%. The structured snapshot (`PolicySnapshot`) is taken when the
 hold is made, so a rule or check-in time changed while the guest reviews does not reach their
-booking; the booking stores that snapshot and its exact text in the guest's language (each deadline as a JST
-date and time, never as hours before check-in), and
+booking; the booking stores that snapshot and its exact text in the guest's language (each deadline
+as a date and time in the property's zone, never as hours before check-in), and
 cancellation is evaluated against it, never the property's current policy. Stored rules that break
 these rules are a server fault: search leaves that plan out, and a hold on it fails with a 500.
 Charges never fall as check-in gets closer (`validateCancellationRules`), so "free until" is one
-instant. The fee is `min(floor(total × bp / 10000), paid)` and the refund is `paid - fee`: rounding
-favours the guest, and a booking that was never charged costs nothing to cancel.
+instant. The fee is `min(floor(total × bp / 10000), paid)` in minor units and the refund is
+`paid - fee`: rounding favours the guest, and a booking that was never charged costs nothing to
+cancel.
 
 ## Inventory and holds
 
@@ -254,7 +313,7 @@ keeps its rooms until it may be sent again.
 3. `PaymentPort.authorize`, outside any transaction.
 4. By outcome:
    - success: the **conversion** below, then `capture` unless the authorize reported `captured`
-     (then `paidYen` is set at once and undoing it is a refund, never `cancel_authorization`).
+     (then `paidAmount` is set at once and undoing it is a refund, never `cancel_authorization`).
    - action_required: the attempt becomes `requires_action` with its action; the booking stays
      pending. The guest's return (`retryPayment`, which asks `retrieve`) or the resolver settles it.
    - declined: the booking stays `pending` and the hold is kept until it expires; the guest may try
@@ -279,12 +338,12 @@ decline the same way to a resent request, so a lost "declined" response never co
 
 **Provider returns.** `retrieve` gets the attempt's `providerReference` (for an authorize, what the
 provider last answered; for capture, cancel_authorization and refund, the payment they act on until
-the provider answers with its own), `method`, `amountYen`, and for an authorize the
+the provider answers with its own), `method`, `amount` and `currency`, and for an authorize the
 `providerReturn` the guest came back with. `retryPayment({ providerReturn })` (the body of
 `POST /bookings/:id/payment`) stores it on the open attempt first, so the resolver passes it too. A
-redirect flow that needs an approval call (Kakao Pay's approve with `tid` and `pg_token`) makes it
-in `retrieve`, idempotently; a flow that looks payments up by its own id (a Stripe PaymentIntent)
-uses `providerReference`. Only a `success`, a `declined` or an `action_required` from `retrieve` is
+redirect flow that needs an approval call (a wallet whose return carries an approval token) makes
+it in `retrieve`, idempotently; a flow that looks payments up by its own id uses
+`providerReference`. Only a `success`, a `declined` or an `action_required` from `retrieve` is
 the provider's record (null: it never saw the key). A lookup that fails (`timeout` or `error`, even
 a non-retryable one such as a refused API key) is never taken as the answer: the attempt is sent
 again with its key, whose own answer decides, and an open action waits for its hold to end.
@@ -341,14 +400,13 @@ guest's profile cannot be erased until `retrieve` decides it.
 with `PAYMENT_IN_PROGRESS` while an attempt is open or unsettled. One transaction cancels the
 booking (`staff_cancelled`, with staff's note as `cancellationReason`, dropped once the guest was
 erased), evaluates the stored policy at `clock.now()`, releases the nights, writes a `pending`
-refund attempt for `refundYen` (or a `pending` cancel_authorization when an authorization was never
-captured) and, for a confirmed booking, queues the cancellation email; then the port call settles
-that attempt. `refundedYen`
-moves only on success; a timeout or retryable error is left to the resolver, and a non-retryable
-error stays visible on the booking's attempts for staff. The admin booking list flags it
-(`paymentAttention`): no payment is open or unsettled, yet a kept booking is paid less than its
-total (its capture failed) or a cancelled one got back less than it is owed. The guest self-service
-UI waits for authentication.
+refund attempt for the evaluation's `refund` (or a `pending` cancel_authorization when an
+authorization was never captured) and, for a confirmed booking, queues the cancellation email; then
+the port call settles that attempt. `refundedAmount` moves only on success; a timeout or retryable
+error is left to the resolver, and a non-retryable error stays visible on the booking's attempts for
+staff. The admin booking list flags it (`paymentAttention`): no payment is open or unsettled, yet a
+kept booking is paid less than its total (its capture failed) or a cancelled one got back less than
+it is owed. The guest self-service UI waits for authentication.
 
 ## Guest profiles
 
@@ -363,8 +421,8 @@ terms acceptance and marketing consent onto the profile and records the booking 
 `detailsBookingId`, also when the payment settles in a later request; it never writes to an erased
 profile. That consent is as unverified as the email: someone who books with another person's
 address sets or clears that person's consent. Before marketing email goes out, the site confirms
-the address (for example a link the recipient clicks), since Japan's anti-spam law asks for the
-recipient's own opt-in. Stay history is derived from the bookings
+the address (for example a link the recipient clicks), since anti-spam laws in many countries ask
+for the recipient's own opt-in. Stay history is derived from the bookings
 that were ever confirmed (`confirmedAt` set), latest check-in first, so until login exists it can
 include bookings someone else made with the same email; a loyalty program must not award points on
 it without a verified owner.
@@ -372,8 +430,9 @@ it without a verified owner.
 Names are kept as typed in any script, trimmed, at most 100 characters, with a letter and no control
 or invisible formatting character and no `<` or `>`, with a detected script and a Latin-script name
 (required for each name part that is not Latin, as on a passport). Emails and phone digits typed
-full-width are folded. Phones are stored in E.164 (`libphonenumber-js`), with +81, +82, +86, +886
-and every other country code; a number with an extension or of no country (+800 ...) is refused.
+full-width are folded. Phones are stored in E.164 (`libphonenumber-js`), with every country code;
+a number with an extension or of no country (+800 ...) is refused. A guest's locale must be one of
+the site's (`settings.i18n.locales`, in any letter case) and is stored canonical.
 `validateGuestInput` reports each issue at `guest.<field>`, as in the body of `POST /bookings`.
 Marketing consent has its timestamp, which moves only when the value changes. `eraseProfile` deletes
 a profile without bookings; otherwise, in one transaction, it clears the profile's personal fields
@@ -405,10 +464,12 @@ class is the chosen tier's class or better. So a site with one building offers i
 and gets exactly its ladder, and once buildings with other ladders exist the same choice reaches
 them through the classes their tiers were given. An id that names no tier is `VALIDATION_FAILED`
 (`minTier`). Ranks alone cannot compare ladders of different lengths, and tier codes need not be
-shared, so neither is used across properties. `getPropertyCalendar` reports, per night of a range of up to 92 nights, the
-room types open for an occupancy and the lowest nightly "from" price with consumption tax (before
-fees), so a date picker can grey out sold-out nights. Ratings are always computed from stored
-reviews; `includesSamples` says when sample reviews are among them.
+shared, so neither is used across properties. `getPropertyCalendar` reports, per night of a range of
+up to 92 nights (from the property's own today), the room types open for an occupancy and the lowest
+nightly "from" price with the tax (added when the property's prices exclude it; before fees), so a
+date picker can grey out sold-out nights. Search hits and property views carry the property's
+`timezone` and `currency`, and the detail its structured `address` and `tax`. Ratings are always
+computed from stored reviews; `includesSamples` says when sample reviews are among them.
 
 ## Email outbox
 
@@ -416,28 +477,70 @@ Confirmation and cancellation emails are rows in `OutboundMessage`, written in t
 as the booking change (one per kind per booking). The confirmation is queued by the conversion and
 the cancellation by `cancelBooking` for a booking that was confirmed; a pending booking that ends
 (declines, expiry, a lost night, or staff cancelling or releasing it) sends none, since the guest
-never had a confirmation. The payload is already in the guest's
-language, including each price line (fee names too), and its check-in time is the booking's own
-(from its policy snapshot). The greeting name is family name first, with no space, only for a
-name whose letters are all Han, kana or Hangul (山田はなこ as well as 山田太郎); staff see names in
-the same order (`writesFamilyNameFirst`). The consumer runs
-`deliverPendingMessages` with its own `render` (copy and branding) and `MailTransport`; delivery
-claims rows with `SKIP LOCKED`, retries with backoff, and takes `bookingId` to deliver one
-booking's messages right away.
+never had a confirmation. The payload is already in the guest's language, including each price line
+(fee and tax names too), carries the booking's `currency`, the property's `timezone` and
+`taxIncluded`, and its check-in time is the booking's own (from its policy snapshot). Its one-line
+`propertyAddress` is the property's address form for the guest's locale (`addressForms`) when it has
+one, else `formatAddress` of the structured address. The greeting name is family name first, with no
+space, only for a name whose letters are all Han, kana or Hangul (山田はなこ as well as 山田太郎); staff see
+names in the same order (`writesFamilyNameFirst`). The consumer runs `deliverPendingMessages` with
+its own `render` (copy and branding) and `MailTransport`; delivery claims rows with `SKIP LOCKED`,
+retries with backoff, and takes `bookingId` to deliver one booking's messages right away.
+
+## Languages
+
+A site lists its locales in `settings.i18n` (`I18nSettings`): BCP 47 tags, a `defaultLocale` among
+them, optional `fallbacks` and optional `messages`. `createI18n(settings)` (or `i18nFor(settings)`
+on the server) gives the lookups; the same object works in the browser.
+
+- **Chains.** Text and messages for a locale come from, in order: the locale, its configured
+  fallbacks (with their parents), its own parents (`zh-Hant-TW` then `zh-Hant`; `de-CH` then `de`),
+  the default locale and its parents, then `en`. A parent never crosses a script, so `zh-TW` never
+  falls to Simplified text. `localize(text, locale)` also takes a key of the same language and
+  script (`zh-HK` finds `zh-TW`) before the default's, and the first entry when nothing else fits.
+- **Catalogs.** TheHotel ships error, decline and policy messages for `en`, `ja`, `zh-Hans`
+  (serving `zh-CN`, `zh-SG`), `zh-Hant` (`zh-TW`, `zh-HK`) and `ko`. A site may list any other
+  locale: missing messages come along the chain. `messages` replaces or adds any message for any
+  locale (`CatalogOverride`), including the policy sentences and time zone labels.
+- **Matching.** `match(tag)` maps a requested tag to a site locale by its chain, then by language
+  and script; `negotiate(acceptLanguage)` does it for a header (by q, then order). An unknown
+  locale gets the default.
+- **Policy text** is written in the first language of the guest's chain that has policy copy (a
+  site locale without copy reads it in that language throughout, dates too); `Booking.policyLocale`
+  stores that language. Each deadline is a local date and time in the property's zone, and the
+  closing line names the zone by `timeZoneLabel`: the catalog's `timeZones` entry when the site gave
+  one, else Intl's generic name ("Eastern Time"), else the IANA name. It never prints a fixed
+  abbreviation.
+
+## Addresses
+
+A property's address is structured and country-neutral (`PostalAddress`): `countryCode`,
+`postalCode`, `administrativeArea`, `locality`, `addressLine1`, `addressLine2`, plus optional
+localized whole-address forms (`addressForms`, a `LocalizedText`, for example a romanized form for
+`en`). `formatAddress(address, { order, separator, locale })` joins the parts in the order given;
+the default (`DEFAULT_ADDRESS_ORDER`) is lines, locality, area, postal code. Each country's own
+order and punctuation is the site's to pass.
+
+## Payment methods
+
+Method ids are the site's: `settings.paymentMethods` lists them (`card`, `qr_wallet`, ... matching
+`PAYMENT_METHOD_ID`, no duplicates), `placeBooking` and `retryPayment` refuse any other with
+`VALIDATION_FAILED` at `payment.method`, and the `PaymentPort` receives the id as given. The port's
+requests carry `amount` (minor units) and `currency`; TheHotel never converts either.
 
 ## HTTP
 
 `createBookingApi({ deps, payments, adminGuard, guestAccess, basePath, onChange }).handle` takes a
-standard `Request` and returns a standard `Response`, so a Next.js catch-all route handler can export
-it as `GET`/`POST`/... The routes and request rules are listed on `BookingApi` in
-`src/http/types.ts`.
-Success bodies are `{ "data": ... }`; errors are `{ "error": { "code", "message", "details" } }`
-with the code's HTTP status. Codes are stable; the consumer shows `errorMessage(code, locale)` from
-`/i18n` (or its own copy), and the API's own `message` is that text in the request's locale. Unknown
-errors become `INTERNAL`, with that code's text in the request's locale and no details. An unknown
-path answers 404 `NOT_FOUND` and a wrong method 405 `METHOD_NOT_ALLOWED` with `Allow`; they concern
-the route, not the domain, so they are not `ErrorCode`s. `POST /holds` answers 201; a JSON body is
-at most 64 KiB of UTF-8.
+standard `Request` and returns a standard `Response`, so a Next.js catch-all route handler can
+export it as `GET`/`POST`/... The routes and request rules are listed on `BookingApi` in
+`src/http/types.ts`. Success bodies are `{ "data": ... }`; errors are `{ "error": { "code",
+"message", "details" } }` with the code's HTTP status. Codes are stable; the consumer shows
+`i18n.errorMessage(code, locale)` (or its own copy), and the API's own `message` is that text in the
+request's locale: `?locale=` when it matches a site locale, else the best match for
+`Accept-Language`, else the site's default. Unknown errors become `INTERNAL`, with that code's text
+in the request's locale and no details. An unknown path answers 404 `NOT_FOUND` and a wrong method
+405 `METHOD_NOT_ALLOWED` with `Allow`; they concern the route, not the domain, so they are not
+`ErrorCode`s. `POST /holds` answers 201; a JSON body is at most 64 KiB of UTF-8.
 
 - `POST` and `PUT` need `Content-Type: application/json`, else 415. A cross-site page can send only
   form or text bodies without a CORS preflight, and the API grants none, so it cannot place holds
@@ -474,22 +577,25 @@ later. A guard should also check `Host` against the hosts it serves (DNS rebindi
 
 `*.test.ts` are unit tests; `*.db.test.ts` need Postgres. `src/e2e/` holds the cross-module
 tests: one guest journey through the public entry points (search to erasure), the HTTP handlers
-over the demo seed, and one named test per testability requirement of the spec
-(`spec-requirements.db.test.ts`: leap year, same-day booking, check-out after check-in, the last
-room, JST cancellation windows, hold expiry, payment outcomes, five languages).
+over the demo seed, and one named test per core guarantee (`guarantees.db.test.ts`: leap year,
+same-day booking on either side of the UTC date, check-out after check-in, the last room,
+cancellation windows in the property's zone and across a daylight-saving change, hold expiry,
+payment outcomes, the site's languages).
 
 `scripts/test-db.sh` starts a throwaway Postgres on 127.0.0.1, applies `migrations/` to an empty
 database (the template) and verifies it against the contract; the URL reaches every command
 through the environment, never argv. A migration that rewrites stored values is tested on rows
-written before it: `src/db/tier-migration.db.test.ts` migrates an empty database of its own up to
-the migration before, writes rows of that shape with SQL, applies the rest and checks the rows. Each
+written before it: `src/db/migrations.db.test.ts` migrates an empty database of its own up to the
+migration before, writes rows of that shape with SQL, applies the rest and checks every row is kept
+and reads back through the services. Each
 `describeDb` block clones the template into its own database (`CREATE DATABASE ... TEMPLATE`), so
 files run in parallel and concurrency tests can use many connections. Without `TEST_DATABASE_URL`,
 DB tests fail when `CI=true` and are skipped otherwise.
 
-Tests use `createTestClock` (fixed at 2028-02-25 10:00 JST; tests of the booking horizon also set
-it to the real season, e.g. 2026-12-29), the deterministic fixtures of `/testing`,
-`insertBookingFixture` (a confirmed booking written as the booking flow leaves it),
+Tests use `createTestClock` (fixed at 2028-02-25 01:00Z, 10:00 in the fixtures' default zone
+`Etc/GMT-9`; tests of the booking horizon also set it to the real season, e.g. 2026-12-29), the
+deterministic fixtures of `/testing` (USD by default, any zone, currency, tax and address by
+option), `insertBookingFixture` (a confirmed booking written as the booking flow leaves it),
 `findInventoryDrift`, `createTestAdmin`, `expireHoldNow` (ends a hold's time at once, so a hold
 expiry test need not wait out `holdMinutes`), and `createFakePaymentPort`, which honours idempotency
 keys, can script declines, timeouts and actions, charge on authorize like a wallet, hold a call in
@@ -497,13 +603,15 @@ flight (`pause`) so that a second call with the same key gets `idempotency_key_i
 every `retrieve` request.
 
 A whole site seeds through the same layer: `buildPropertyFixture` (names, check-in and check-out
-times, regions and areas, the tier ladder top first with each tier's class and name, room types
-with any bed mix, two doubles in every tier by default), `insertPropertyFixture` (one statement per table; a shared region or area is
-created once), `insertAmenities`, `insertPropertyContent` (amenity links, photos, reviews, nearby
-places, rate days), batched `insertInventory` (many ranges, 1,000 nights per statement) and
-`insertBookingFixture`. The demo seed (`seedDemoData`) is built from them, with three ladders whose
-top tiers are Double King, Grand Loft (a deluxe-class top) and Reef Villa, and a site's own seed
-uses them the same way.
+times, regions and areas, the tier ladder top first with each tier's class and name, room types with
+any bed mix, two doubles in every tier by default), `insertPropertyFixture` (one statement per
+table; a shared region or area is created once), `insertAmenities`, `insertPropertyContent` (amenity
+links, photos, reviews, nearby places, rate days), batched `insertInventory` (many ranges, 1,000
+nights per statement) and `insertBookingFixture`. The demo seed (`seedDemoData`) is built from them:
+three invented properties in three zones and currencies (Example Bay Suites, America/New_York, USD,
+sales tax added on top; Example Fells Lodge, Europe/London, GBP, VAT included, a deluxe-class top
+tier; Example Isle Villas, Asia/Tokyo, JPY, tax included), each with its own ladder. A site's own
+seed uses them the same way.
 
 ## Changing shared files
 
