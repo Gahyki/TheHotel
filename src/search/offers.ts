@@ -59,6 +59,13 @@ export async function findOffers(
     stay,
   });
   const free = new Map(availability.map((entry) => [entry.roomTypeId, entry.availableRooms]));
+  // The rooms the stay could have had with nothing booked: the fewest any of its nights has.
+  const capacity = new Map(
+    availability.map((entry) => [
+      entry.roomTypeId,
+      Math.min(...entry.nights.map((night) => night.total)),
+    ]),
+  );
   const open = roomTypes.filter((room) => (free.get(room.id) ?? 0) >= request.occupancy.rooms);
   const pricing = new Map(
     (open.length === 0
@@ -93,7 +100,9 @@ export async function findOffers(
       tier: tierView(room.tier),
       maxGuests: room.maxGuests,
       availableRooms,
-      scarce: availableRooms <= deps.settings.scarcityThreshold,
+      scarce:
+        availableRooms <= deps.settings.scarcityThreshold &&
+        availableRooms < (capacity.get(room.id) ?? 0),
       ratePlans,
     });
     offers.set(room.propertyId, list);

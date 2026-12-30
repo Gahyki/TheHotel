@@ -73,7 +73,7 @@ Rules the database itself enforces:
   600 minutes `on_foot` or by `drive`.
 - Each property has its own tier ladder: rank 0 is its top tier, one tier per rank (unique
   `(propertyId, rank)`, `rank >= 0`), and the property names every tier itself (localized `name`,
-  e.g. Royal Family Suite > Large Family Suite > Family Suite). A room type's tier belongs to the
+  e.g. Sky Suite > Garden Suite > Studio Suite). A room type's tier belongs to the
   room type's own property (foreign key on `(tierId, propertyId)`), so a property never borrows
   another's ladder. A tier also has a class (`kind`), best first `suite > deluxe > superior >
   standard`, which guests never see; it only lets search compare tiers of different properties. Any
@@ -141,7 +141,8 @@ A policy is a list of windows `{ hoursBeforeCheckIn, chargeBasisPoints }`. Cance
 left applies the window with the largest `hoursBeforeCheckIn <= h`; no window means 100%, and a
 non-refundable rate is always 100%. The structured snapshot (`PolicySnapshot`) is taken when the
 hold is made, so a rule or check-in time changed while the guest reviews does not reach their
-booking; the booking stores that snapshot and its exact text in the guest's language, and
+booking; the booking stores that snapshot and its exact text in the guest's language (each deadline as a JST
+date and time, never as hours before check-in), and
 cancellation is evaluated against it, never the property's current policy. Stored rules that break
 these rules are a server fault: search leaves that plan out, and a hold on it fails with a 500.
 Charges never fall as check-in gets closer (`validateCancellationRules`), so "free until" is one
@@ -394,7 +395,9 @@ area names, coordinates, cover photo (the property photo, not a room's, with the
 `sortOrder`) and rating, plus one rating over all of them, for a home page, a map or a region
 select. `searchProperties` needs a stay and returns only properties with free rooms.
 `getPropertyDetail` adds tiers, room types, amenities, photos and `nearby` places, and live offers
-when a stay is given.
+when a stay is given. An offer is `scarce` only from real inventory: some of the room type's rooms
+for the stay are taken (it has fewer free than the fewest any night of the stay has for sale) and
+`availableRooms` is at or below `scarcityThreshold`, so a one-room listing that is free never is.
 
 Search's `minTier` is a tier id (`TierView.id`), "this tier or better" (`tierAtLeast`): in that
 tier's own property, the tier and those ranked above it; in every other property, the tiers whose
@@ -477,7 +480,9 @@ room, JST cancellation windows, hold expiry, payment outcomes, five languages).
 
 `scripts/test-db.sh` starts a throwaway Postgres on 127.0.0.1, applies `migrations/` to an empty
 database (the template) and verifies it against the contract; the URL reaches every command
-through the environment, never argv. Each
+through the environment, never argv. A migration that rewrites stored values is tested on rows
+written before it: `src/db/tier-migration.db.test.ts` migrates an empty database of its own up to
+the migration before, writes rows of that shape with SQL, applies the rest and checks the rows. Each
 `describeDb` block clones the template into its own database (`CREATE DATABASE ... TEMPLATE`), so
 files run in parallel and concurrency tests can use many connections. Without `TEST_DATABASE_URL`,
 DB tests fail when `CI=true` and are skipped otherwise.
@@ -493,7 +498,7 @@ every `retrieve` request.
 
 A whole site seeds through the same layer: `buildPropertyFixture` (names, check-in and check-out
 times, regions and areas, the tier ladder top first with each tier's class and name, room types
-with any bed mix), `insertPropertyFixture` (one statement per table; a shared region or area is
+with any bed mix, two doubles in every tier by default), `insertPropertyFixture` (one statement per table; a shared region or area is
 created once), `insertAmenities`, `insertPropertyContent` (amenity links, photos, reviews, nearby
 places, rate days), batched `insertInventory` (many ranges, 1,000 nights per statement) and
 `insertBookingFixture`. The demo seed (`seedDemoData`) is built from them, with three ladders whose

@@ -53,7 +53,7 @@ describe('tier ladder', () => {
 });
 
 describe('tierAtLeast (minTier)', () => {
-  // A: Royal Family Suite > Large Family Suite > Family Suite, all suites.
+  // A: Sky Suite > Garden Suite > Studio Suite, all suites.
   // B: Penthouse (suite) > Deluxe Twin (deluxe) > Standard Twin (standard).
   const a = (rank: number): TierPlace => ({ propertyId: 'a', rank, kind: 'suite' });
   const b = (rank: number, kind: TierKind): TierPlace => ({ propertyId: 'b', rank, kind });

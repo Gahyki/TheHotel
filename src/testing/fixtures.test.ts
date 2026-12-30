@@ -15,7 +15,15 @@ describe('buildPropertyFixture', () => {
       ['suite_room', fixture.tiers[0]?.id],
       ['standard_twin_room', fixture.tiers[1]?.id],
     ]);
-    expect(fixture.roomTypes[0]).toMatchObject({ kingBeds: 2, queenBeds: 0, sofaBeds: 0 });
+    for (const room of fixture.roomTypes) {
+      expect(room).toMatchObject({
+        kingBeds: 0,
+        queenBeds: 0,
+        doubleBeds: 2,
+        singleBeds: 0,
+        sofaBeds: 0,
+      });
+    }
     expect(fixture.property).toMatchObject({ checkInTime: '15:00', checkOutTime: '11:00' });
     expect(fixture.region).toEqual({ code: 'okinawa', name: sameText('Okinawa'), sortOrder: 0 });
     expect(fixture.area.code).toBe('chatan');
@@ -28,13 +36,13 @@ describe('buildPropertyFixture', () => {
       region: { code: 'miyako', name: sameText('Miyako'), sortOrder: 2 },
       area: 'irabu',
       tiers: [
-        { code: 'royal', kind: 'suite', name: sameText('Royal Family Suite') },
-        { code: 'family', kind: 'suite', name: sameText('Family Suite') },
+        { code: 'tower', kind: 'suite', name: sameText('Tower Suite') },
+        { code: 'family', kind: 'suite', name: sameText('Courtyard Suite') },
         'studio',
       ],
       property: { name, checkInTime: '16:00', checkOutTime: '10:00' },
       roomTypes: {
-        royal: { sofaBeds: 1, maxGuests: 5 },
+        tower: { sofaBeds: 1, maxGuests: 5 },
         family: {
           kingBeds: 1,
           singleBeds: 2,
@@ -53,11 +61,16 @@ describe('buildPropertyFixture', () => {
     expect(fixture.region.sortOrder).toBe(2);
     expect(fixture.area.name).toEqual(sameText('Irabu'));
     expect(fixture.tiers.map((tier) => [tier.rank, tier.kind, tier.name.en])).toEqual([
-      [0, 'suite', 'Royal Family Suite'],
-      [1, 'suite', 'Family Suite'],
+      [0, 'suite', 'Tower Suite'],
+      [1, 'suite', 'Courtyard Suite'],
       [2, 'standard', 'studio'],
     ]);
-    expect(fixture.roomTypes[0]).toMatchObject({ kingBeds: 2, sofaBeds: 1, maxGuests: 5 });
+    expect(fixture.roomTypes[0]).toMatchObject({
+      kingBeds: 0,
+      doubleBeds: 2,
+      sofaBeds: 1,
+      maxGuests: 5,
+    });
     expect(fixture.roomTypes[1]).toMatchObject({ kingBeds: 1, singleBeds: 2 });
     expect(fixture.roomTypes[1]?.name.en).toBe('Family room');
     expect(fixture.ratePlans.map((plan) => plan.nightlyRateYen)).toEqual([

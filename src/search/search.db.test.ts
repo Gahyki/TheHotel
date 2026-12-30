@@ -211,6 +211,7 @@ describeDb('searchProperties', (database) => {
       { code: 'villa', kind: 'suite', name: sameText('Villa') },
       { code: 'deluxe', kind: 'deluxe' },
     ],
+    roomTypes: { villa: { kingBeds: 1, queenBeds: 2, doubleBeds: 3, singleBeds: 4, sofaBeds: 5 } },
   });
   const tierOf = (fixture: PropertyFixture, code: string) => {
     const tier = fixture.tiers.find((entry) => entry.code === code);
@@ -427,33 +428,60 @@ describeDb('searchProperties', (database) => {
     expect(beyondInventory.hits).toEqual([]);
   });
 
-  it('labels a room scarce only from real inventory at or below the threshold', async () => {
+  it('labels a room scarce only once some of its rooms are taken and few are left', async () => {
     const { db } = database();
     const deps = depsFor(db);
+    const strict = depsFor(db, FIXED_NOW, { scarcityThreshold: 1 });
     const stay = stayOf('2028-03-15', '2028-03-17');
-    const offerOf = async (tier: string) =>
-      (await searchProperties(deps, { stay, occupancy: two })).hits
-        .find((hit) => hit.slug === 'chatan-stay')
+    const later = new Date(Date.parse(FIXED_NOW) + 15 * 60_000);
+    const offerOf = async (slug: string, tier: string, on = deps) =>
+      (await searchProperties(on, { stay, occupancy: two })).hits
+        .find((hit) => hit.slug === slug)
         ?.offers.find((offer) => offer.tier.code === tier);
-    expect(await offerOf('penthouse')).toMatchObject({ availableRooms: 2, scarce: true });
-    expect(await offerOf('suite')).toMatchObject({ availableRooms: 5, scarce: false });
-    const holdId = await holdRooms(
-      db,
-      chatanStay,
-      roomOf(chatanStay, 'suite').id,
-      [d('2028-03-16')],
-      3,
-      new Date(Date.parse(FIXED_NOW) + 15 * 60_000),
-    );
-    expect(await offerOf('suite')).toMatchObject({ availableRooms: 2, scarce: true });
-    await expireHoldNow(db, holdId, new Date(FIXED_NOW));
-    expect(await offerOf('suite')).toMatchObject({ availableRooms: 5, scarce: false });
-    const strict = await searchProperties(depsFor(db, FIXED_NOW, { scarcityThreshold: 1 }), {
-      stay,
-      occupancy: two,
-    });
-    expect(strict.hits.find((hit) => hit.slug === 'chatan-stay')?.offers[0]).toMatchObject({
+    // Nothing taken: two of two, or a property's only room, is no scarcity.
+    expect(await offerOf('chatan-stay', 'penthouse')).toMatchObject({
       availableRooms: 2,
+      scarce: false,
+    });
+    expect(await offerOf('naha-stay', 'loft')).toMatchObject({ availableRooms: 1, scarce: false });
+    // Nor is a night put on sale with fewer rooms.
+    const villa = roomOf(miyakoStay, 'villa').id;
+    const setVilla = (total: number) =>
+      db.orm.public.InventoryDay.where({ roomTypeId: villa, date: '2028-03-16' }).updateFirst({
+        total,
+      });
+    await setVilla(1);
+    expect(await offerOf('miyako-stay', 'villa')).toMatchObject({
+      availableRooms: 1,
+      scarce: false,
+    });
+    await setVilla(3);
+
+    const suite = roomOf(chatanStay, 'suite').id;
+    expect(await offerOf('chatan-stay', 'suite')).toMatchObject({
+      availableRooms: 5,
+      scarce: false,
+    });
+    const suiteHold = await holdRooms(db, chatanStay, suite, [d('2028-03-16')], 3, later);
+    expect(await offerOf('chatan-stay', 'suite')).toMatchObject({
+      availableRooms: 2,
+      scarce: true,
+    });
+    expect(await offerOf('chatan-stay', 'suite', strict)).toMatchObject({
+      availableRooms: 2,
+      scarce: false,
+    });
+    const penthouse = roomOf(chatanStay, 'penthouse').id;
+    const penthouseHold = await holdRooms(db, chatanStay, penthouse, [d('2028-03-15')], 1, later);
+    expect(await offerOf('chatan-stay', 'penthouse', strict)).toMatchObject({
+      availableRooms: 1,
+      scarce: true,
+    });
+    for (const holdId of [suiteHold, penthouseHold]) {
+      await expireHoldNow(db, holdId, new Date(FIXED_NOW));
+    }
+    expect(await offerOf('chatan-stay', 'suite')).toMatchObject({
+      availableRooms: 5,
       scarce: false,
     });
   });
@@ -745,11 +773,11 @@ describeDb('searchProperties', (database) => {
       ]);
       expect(detail.roomTypes.map((room) => room.tier.code)).toEqual(['villa', 'deluxe']);
       expect(detail.roomTypes[0]?.beds).toEqual({
-        king: 2,
-        queen: 0,
-        double: 0,
-        single: 0,
-        sofa: 0,
+        king: 1,
+        queen: 2,
+        double: 3,
+        single: 4,
+        sofa: 5,
       });
       expect(detail.roomTypes[0]?.amenities.map((amenity) => amenity.code)).toEqual([
         'kitchen',

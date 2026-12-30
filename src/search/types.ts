@@ -77,7 +77,10 @@ export interface RoomOffer {
   tier: TierView;
   maxGuests: number;
   availableRooms: number;
-  /** True only when availableRooms is at or below settings.scarcityThreshold (real inventory). */
+  /**
+   * Real inventory only: some of the room type's rooms for the stay are taken, and availableRooms is
+   * at or below settings.scarcityThreshold. A one-room listing that is free is never scarce.
+   */
   scarce: boolean;
   ratePlans: RatePlanOffer[];
 }

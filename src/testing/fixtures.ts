@@ -134,7 +134,7 @@ export interface PropertyFixtureOptions {
   rules?: CancellationRule[];
   /** Replaces generated property fields: names, address, location, check-in and check-out times. */
   property?: Partial<Omit<PropertyFixture['property'], 'id' | 'slug' | 'region' | 'area'>>;
-  /** Per tier code: that tier's room type, beds included. */
+  /** Per tier code: that tier's room type, beds included (two double beds unless given). */
   roomTypes?: Readonly<Record<string, RoomTypeOverride>>;
 }
 
@@ -150,6 +150,15 @@ const DEFAULT_TIERS: TierOption[] = [
   { code: 'suite', kind: 'suite', name: sameText('Suite') },
   { code: 'standard_twin' },
 ];
+
+// The same beds in every tier: no bed mix belongs to a tier.
+const DEFAULT_BEDS: BedMix = {
+  kingBeds: 0,
+  queenBeds: 0,
+  doubleBeds: 2,
+  singleBeds: 0,
+  sofaBeds: 0,
+};
 
 /** Pure, deterministic data for one property: its ladder, one room type per tier, a flexible and a non-refundable plan per room. */
 export function buildPropertyFixture(options: PropertyFixtureOptions = {}): PropertyFixture {
@@ -181,11 +190,7 @@ export function buildPropertyFixture(options: PropertyFixtureOptions = {}): Prop
       description: sameText(`${tier.code} room description`),
       maxGuests: top ? 4 : 2,
       sizeSqm: top ? 70 : 35,
-      kingBeds: top ? 2 : 0,
-      queenBeds: 0,
-      doubleBeds: 0,
-      singleBeds: top ? 0 : 2,
-      sofaBeds: 0,
+      ...DEFAULT_BEDS,
       ...override,
     };
   });

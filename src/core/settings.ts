@@ -20,7 +20,7 @@ export interface HotelSettings {
   maxStayNights: number;
   /** How far ahead (in days from today, Asia/Tokyo) check-in may be. */
   bookingHorizonDays: number;
-  /** Rooms left at or below which a room type may be labelled scarce. */
+  /** Rooms left at or below which a room type may be labelled scarce, once some of its rooms are taken. */
   scarcityThreshold: number;
   /**
    * Request header that holds exactly the client IP, set by the consumer's host and not forgeable by

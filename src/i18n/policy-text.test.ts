@@ -36,8 +36,8 @@ describe('renderPolicyText', () => {
   it('states each window with its JST deadline, in English', () => {
     expect(renderPolicyText(snapshot(), 'en')).toBe(
       [
-        'Free cancellation until Mon, Feb 28, 2028, 15:00 JST (48 hours before check-in).',
-        'After Mon, Feb 28, 2028, 15:00 JST and until Tue, Feb 29, 2028, 15:00 JST (24 hours before check-in), cancelling costs 50% of the total price.',
+        'Free cancellation until Mon, Feb 28, 2028, 15:00 JST.',
+        'After Mon, Feb 28, 2028, 15:00 JST and until Tue, Feb 29, 2028, 15:00 JST, cancelling costs 50% of the total price.',
         'After Tue, Feb 29, 2028, 15:00 JST, cancelling or not showing up costs 100% of the total price.',
         'All times are Japan Standard Time (JST, Asia/Tokyo). Check-in is Wed, Mar 1, 2028, 15:00 JST.',
       ].join('\n'),
@@ -47,8 +47,8 @@ describe('renderPolicyText', () => {
   it('states the same policy in Japanese', () => {
     expect(renderPolicyText(snapshot(), 'ja')).toBe(
       [
-        '2028年2月28日(月) 15:00 JST(チェックインの48時間前)までは無料でキャンセルできます。',
-        '2028年2月28日(月) 15:00 JSTを過ぎてから2028年2月29日(火) 15:00 JST(チェックインの24時間前)までのキャンセル料は合計金額の50%です。',
+        '2028年2月28日(月) 15:00 JSTまでは無料でキャンセルできます。',
+        '2028年2月28日(月) 15:00 JSTを過ぎてから2028年2月29日(火) 15:00 JSTまでのキャンセル料は合計金額の50%です。',
         '2028年2月29日(火) 15:00 JSTを過ぎてからのキャンセル、および無断不泊(ノーショー)の場合は、合計金額の100%を申し受けます。',
         '時刻はすべて日本時間(JST、Asia/Tokyo)です。チェックインは2028年3月1日(水) 15:00 JSTです。',
       ].join('\n'),
@@ -70,6 +70,16 @@ describe('renderPolicyText', () => {
     }
   });
 
+  it('names a window by its JST deadline alone, never as hours before check-in', () => {
+    const policy = snapshot([{ hoursBeforeCheckIn: 336, chargeBasisPoints: 0 }]);
+    const deadline = new Date('2028-02-16T15:00:00+09:00');
+    for (const locale of LOCALES) {
+      const text = renderPolicyText(policy, locale);
+      expect(text).toContain(formatHotelDateTime(deadline, locale));
+      expect(text).not.toContain('336');
+    }
+  });
+
   it('gives deadlines on the JST calendar, whatever the local zone', () => {
     // 36 hours before 15:00 JST on 1 March is 03:00 JST on 29 February (18:00 UTC on the 28th).
     const policy = snapshot([{ hoursBeforeCheckIn: 36, chargeBasisPoints: 0 }]);
@@ -77,7 +87,7 @@ describe('renderPolicyText', () => {
       process.env.TZ = zone;
       return renderPolicyText(policy, 'en');
     });
-    expect(texts[0]).toContain('until Tue, Feb 29, 2028, 03:00 JST (36 hours before check-in)');
+    expect(texts[0]).toContain('until Tue, Feb 29, 2028, 03:00 JST.');
     expect(texts[0]).not.toContain('Feb 28');
     expect(new Set(texts).size).toBe(1);
   });
@@ -93,7 +103,7 @@ describe('renderPolicyText', () => {
     );
     expect(text).toBe(
       [
-        'Free cancellation until Mon, Feb 28, 2028, 15:00 JST (48 hours before check-in).',
+        'Free cancellation until Mon, Feb 28, 2028, 15:00 JST.',
         'After Mon, Feb 28, 2028, 15:00 JST, cancelling or not showing up costs 100% of the total price.',
         'All times are Japan Standard Time (JST, Asia/Tokyo). Check-in is Wed, Mar 1, 2028, 15:00 JST.',
       ].join('\n'),
@@ -110,13 +120,13 @@ describe('renderPolicyText', () => {
       'en',
     ).split('\n');
     expect(text[0]).toBe(
-      'Until Sun, Feb 27, 2028, 15:00 JST (72 hours before check-in), cancelling costs 25.5% of the total price.',
+      'Until Sun, Feb 27, 2028, 15:00 JST, cancelling costs 25.5% of the total price.',
     );
     expect(text[1]).toBe(
-      'After Sun, Feb 27, 2028, 15:00 JST and until Wed, Mar 1, 2028, 14:00 JST (1 hour before check-in), cancelling costs 33.33% of the total price.',
+      'After Sun, Feb 27, 2028, 15:00 JST and until Wed, Mar 1, 2028, 14:00 JST, cancelling costs 33.33% of the total price.',
     );
     expect(text[2]).toBe(
-      'After Wed, Mar 1, 2028, 14:00 JST and until Wed, Mar 1, 2028, 15:00 JST (at check-in), cancelling costs 50.05% of the total price.',
+      'After Wed, Mar 1, 2028, 14:00 JST and until Wed, Mar 1, 2028, 15:00 JST, cancelling costs 50.05% of the total price.',
     );
     expect(text[3]).toBe(
       'After Wed, Mar 1, 2028, 15:00 JST, cancelling or not showing up costs 100% of the total price.',
@@ -158,9 +168,7 @@ describe('renderPolicyText', () => {
   it('renders the longest window validation allows', () => {
     expect(
       renderPolicyText(snapshot([{ hoursBeforeCheckIn: 87_600, chargeBasisPoints: 0 }]), 'en'),
-    ).toContain(
-      'Free cancellation until Sun, Mar 4, 2018, 15:00 JST (87600 hours before check-in).',
-    );
+    ).toContain('Free cancellation until Sun, Mar 4, 2018, 15:00 JST.');
   });
 
   it('falls back to English for a locale it does not know', () => {

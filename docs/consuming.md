@@ -110,10 +110,20 @@ const fixture = buildPropertyFixture({
   property: { name, tagline, description, checkInTime: '15:00', checkOutTime: '11:00' },
   // The property's own ladder, top first; kind is the class search compares across properties.
   tiers: [
-    { code: 'royal-family-suite', kind: 'suite', name: royalFamilySuiteName },
-    { code: 'family-suite', kind: 'suite', name: familySuiteName },
+    { code: 'tower-suite', kind: 'suite', name: towerSuiteName },
+    { code: 'garden-room', kind: 'deluxe', name: gardenRoomName },
   ],
-  roomTypes: { 'royal-family-suite': { sofaBeds: 1, maxGuests: 15 } },
+  // Give every bed kind: one left out takes the fixture's default (two doubles, nothing else).
+  roomTypes: {
+    'tower-suite': {
+      kingBeds: 0,
+      queenBeds: 1,
+      doubleBeds: 2,
+      singleBeds: 0,
+      sofaBeds: 1,
+      maxGuests: 7,
+    },
+  },
 });
 await db.transaction(async (tx) => {
   await insertPropertyFixture(tx, fixture);
