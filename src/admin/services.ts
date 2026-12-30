@@ -6,7 +6,7 @@ import { eachNight, isIsoDate, nightsBetween } from '../dates/calendar.ts';
 import { violatesConstraint } from '../db/errors.ts';
 import { runTransaction } from '../db/tx.ts';
 import { lockInventoryDays, releaseExpiredOnDays } from '../inventory/locking.ts';
-import { compareText, isUuid } from '../search/views.ts';
+import { compareText, isStorableText, isUuid } from '../search/views.ts';
 import { decodeBookingCursor, encodeBookingCursor, guestDisplayName } from './rows.ts';
 import type {
   AdminBookingFilter,
@@ -46,6 +46,9 @@ export async function listBookingsForAdmin(
   }
   if (!Number.isInteger(limit) || limit < 1 || limit > MAX_PAGE) {
     issues.push({ path: 'limit', code: 'VALIDATION_FAILED' });
+  }
+  if (filter.search !== undefined && !isStorableText(filter.search)) {
+    issues.push({ path: 'search', code: 'VALIDATION_FAILED' });
   }
   const cursor = filter.cursor ? decodeBookingCursor(filter.cursor) : null;
   if (filter.cursor && !cursor) issues.push({ path: 'cursor', code: 'VALIDATION_FAILED' });
@@ -180,10 +183,11 @@ export async function getInventoryCalendar(
 }
 
 /**
- * Creates missing InventoryDay rows (INSERT ... ON CONFLICT DO NOTHING), then in one transaction
- * locks [from, to) with lockInventoryDays, releases expired holds on them with releaseExpiredOnDays,
- * and updates total / stopSell. Lowering total below the rooms still in use is refused with
- * INVENTORY_BELOW_ALLOCATED (the inventory_day_no_oversell check, see violatesConstraint).
+ * Creates missing InventoryDay rows with no rooms (INSERT ... ON CONFLICT DO NOTHING), then in one
+ * transaction locks [from, to) with lockInventoryDays, releases expired holds on them with
+ * releaseExpiredOnDays, and updates total / stopSell. Lowering total below the rooms still in use is
+ * refused with INVENTORY_BELOW_ALLOCATED (the inventory_day_no_oversell check, see
+ * violatesConstraint); a refused call leaves no night for sale that was not before.
  */
 export async function setInventory(
   deps: HotelDeps,
@@ -209,12 +213,7 @@ export async function setInventory(
   await assertRoomType(deps, input.roomTypeId);
   const dates = eachNight(range);
   const createdDays = await deps.db.orm.public.InventoryDay.createAndCount(
-    dates.map((date) => ({
-      roomTypeId: input.roomTypeId,
-      date,
-      total: total ?? 0,
-      stopSell: stopSell ?? false,
-    })),
+    dates.map((date) => ({ roomTypeId: input.roomTypeId, date, total: 0, stopSell: false })),
     { onConflict: 'skip', conflictOn: ['roomTypeId', 'date'] },
   );
   const changes = {

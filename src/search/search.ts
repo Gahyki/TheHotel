@@ -7,6 +7,7 @@ import { validateOccupancy } from './occupancy.ts';
 import { findOffers } from './offers.ts';
 import type { PropertySearchHit, SearchQuery, SearchResult } from './types.ts';
 import {
+  assertPlaceFilter,
   byPlaceThenSlug,
   loadCoverPhotos,
   loadPlaces,
@@ -15,12 +16,16 @@ import {
   ratingSummary,
 } from './views.ts';
 
-/** Validates the stay (assertBookableStay) and occupancy; uses getAvailability and quoteRatePlan. */
+/**
+ * Validates the stay (assertBookableStay) and occupancy; uses getAvailability and quoteRatePlan. An
+ * area code is unique only within its region, so `area` needs `region` (else VALIDATION_FAILED).
+ */
 export async function searchProperties(deps: HotelDeps, query: SearchQuery): Promise<SearchResult> {
   const stay = parseStay(query.stay ?? {});
   assertBookableStay(stay, { now: deps.clock.now(), settings: deps.settings });
   const occupancy = validateOccupancy(query.occupancy, deps.settings);
   const { region, area, minTier } = query;
+  assertPlaceFilter({ region, area });
   if (minTier !== undefined && !(TIER_KINDS as readonly string[]).includes(minTier)) {
     throw validationError([{ path: 'minTier', code: 'VALIDATION_FAILED' }]);
   }

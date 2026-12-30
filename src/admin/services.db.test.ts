@@ -8,6 +8,7 @@ import { DEADLOCK_DETECTED, sqlStateOf } from '../db/errors.ts';
 import { createHold } from '../inventory/holds.ts';
 import { lockInventoryDays, releaseExpiredOnDays } from '../inventory/locking.ts';
 import type { PriceQuote } from '../pricing/types.ts';
+import { compareText } from '../search/views.ts';
 import {
   type BookingFixtureInput,
   createTestAdmin,
@@ -381,6 +382,41 @@ describeDb('admin inventory', (database) => {
     expect(await findInventoryDrift(db)).toEqual([]);
   });
 
+  it('puts no missing night on sale when it refuses the change', async () => {
+    const { db } = database();
+    const deps = depsFor(db);
+    const other = buildPropertyFixture({ n: 504, slug: 'refused-stay' });
+    const [room] = other.roomTypes;
+    const [plan] = other.ratePlans;
+    if (!room || !plan) throw new Error('fixture shape');
+    await insertPropertyFixture(db, other);
+    await insertInventory(db, {
+      roomTypeId: room.id,
+      from: d('2028-03-01'),
+      to: d('2028-03-04'),
+      total: 2,
+    });
+    await createHold(deps, {
+      ratePlanId: plan.id,
+      stay: stayOf('2028-03-01', '2028-03-03'),
+      occupancy: occupancy(2),
+      clientKey: null,
+    });
+    const change = { roomTypeId: room.id, from: d('2028-03-01'), to: d('2028-03-08'), total: 1 };
+    expect(await codeOf(() => setInventory(deps, admin, change))).toBe('INVENTORY_BELOW_ALLOCATED');
+    const days = await getInventoryCalendar(deps, admin, change);
+    expect(days.map((day) => [day.date, day.total, day.available])).toEqual([
+      ['2028-03-01', 2, 0],
+      ['2028-03-02', 2, 0],
+      ['2028-03-03', 2, 2],
+      ['2028-03-04', 0, 0],
+      ['2028-03-05', 0, 0],
+      ['2028-03-06', 0, 0],
+      ['2028-03-07', 0, 0],
+    ]);
+    expect(await findInventoryDrift(db)).toEqual([]);
+  });
+
   it('never releases booked rooms', async () => {
     const { db } = database();
     if (!twin) throw new Error('fixture shape');
@@ -646,8 +682,26 @@ describeDb('admin lists', (database) => {
     });
   });
 
-  it('pages every booking newest first with an opaque cursor', async () => {
-    const deps = depsFor(database().db);
+  it('pages every booking newest first with an opaque cursor, ties broken by id', async () => {
+    const { db } = database();
+    const deps = depsFor(db);
+    // Same-millisecond bookings straddle both page boundaries, so the cursor needs the id too.
+    const instants: Array<[number, string]> = [
+      [6011, '2028-02-20T00:00:00.000Z'],
+      [6012, '2028-02-20T00:00:00.000Z'],
+      [6013, '2028-02-20T00:00:00.000Z'],
+      [6014, '2028-02-21T00:00:00.000Z'],
+      [6015, '2028-02-20T00:00:00.000Z'],
+    ];
+    for (const [n, at] of instants) {
+      await db.orm.public.Booking.where({ id: ids[n] as string }).updateFirst({
+        createdAt: new Date(at),
+      });
+    }
+    const newestFirst = instants
+      .map(([n, at]) => ({ id: ids[n] as string, at }))
+      .sort((a, b) => compareText(b.at, a.at) || compareText(b.id, a.id))
+      .map((entry) => entry.id);
     const seen: string[] = [];
     let cursor: string | null = null;
     let pages = 0;
@@ -659,7 +713,7 @@ describeDb('admin lists', (database) => {
       if (page.items.length < 2) expect(cursor).toBeNull();
     } while (cursor && pages < 10);
     expect(pages).toBe(3);
-    expect(new Set(seen).size).toBe(5);
+    expect(seen).toEqual(newestFirst);
     const all = await listBookingsForAdmin(deps, admin, {});
     expect(all.items.map((item) => item.id)).toEqual(seen);
     expect(all.nextCursor).toBeNull();
@@ -721,6 +775,7 @@ describeDb('admin lists', (database) => {
       { statuses: ['lost' as never] },
       { propertyId: 'nope' },
       { checkInFrom: d('2027-02-29') },
+      { search: 'REF\u00000006011' },
     ]) {
       expect(await codeOf(() => listBookingsForAdmin(deps, admin, filter))).toBe(
         'VALIDATION_FAILED',

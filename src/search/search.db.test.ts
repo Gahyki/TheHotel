@@ -611,6 +611,20 @@ describeDb('searchProperties', (database) => {
         searchProperties(deps, { stay, occupancy: { adults: 0, children: 2, rooms: 1 } }),
       ),
     ).toBe('OCCUPANCY_INVALID');
+    // No more rooms than guests, as createHold requires.
+    const emptyRoom = await searchProperties(deps, {
+      stay,
+      occupancy: { adults: 1, children: 0, rooms: 2 },
+    }).catch((error: unknown) => error);
+    expect(emptyRoom).toMatchObject({
+      code: 'OCCUPANCY_INVALID',
+      details: { issues: [{ path: 'rooms', code: 'OCCUPANCY_INVALID' }] },
+    });
+    const withChild = await searchProperties(deps, {
+      stay,
+      occupancy: { adults: 1, children: 1, rooms: 2 },
+    });
+    expect(withChild.hits.length).toBeGreaterThan(0);
   });
 
   it('filters by region and area and names them from the Region and Area tables', async () => {
@@ -625,10 +639,38 @@ describeDb('searchProperties', (database) => {
       occupancy: two,
     });
     expect(inNaha.hits.map((hit) => hit.slug)).toEqual(['naha-stay']);
-    const hit = (await searchProperties(deps, { area: 'chatan', stay, occupancy: two })).hits[0];
+    const hit = (
+      await searchProperties(deps, { region: 'okinawa', area: 'chatan', stay, occupancy: two })
+    ).hits[0];
     expect(hit?.region).toEqual({ code: 'okinawa', name: okinawa.name });
     expect(hit?.area).toEqual({ code: 'chatan', name: chatan.name });
     expect(hit?.slug).toBe('chatan-stay');
+    expect(
+      await searchProperties(deps, { region: 'miyako', area: 'chatan', stay, occupancy: two }),
+    ).toMatchObject({ hits: [] });
+    const areaAlone = await searchProperties(deps, { area: 'chatan', stay, occupancy: two }).catch(
+      (error: unknown) => error,
+    );
+    expect(areaAlone).toMatchObject({
+      code: 'VALIDATION_FAILED',
+      details: { issues: [{ path: 'area', code: 'VALIDATION_FAILED' }] },
+    });
+    // Postgres refuses U+0000 in text: a code with one is a bad request, not a database error.
+    const unstorable = await searchProperties(deps, {
+      region: 'oki\u0000nawa',
+      area: 'cha\u0000tan',
+      stay,
+      occupancy: two,
+    }).catch((error: unknown) => error);
+    expect(unstorable).toMatchObject({
+      code: 'VALIDATION_FAILED',
+      details: {
+        issues: [
+          { path: 'region', code: 'VALIDATION_FAILED' },
+          { path: 'area', code: 'VALIDATION_FAILED' },
+        ],
+      },
+    });
   });
 
   it('shows the cheapest total, the cover photo and the rating on a hit', async () => {
@@ -897,6 +939,18 @@ describeDb('searchProperties', (database) => {
           getPropertyDetail(
             deps,
             { slug: 'naha-stay' },
+            {
+              stay: stayOf('2028-03-03', '2028-03-04'),
+              occupancy: { adults: 1, children: 0, rooms: 2 },
+            },
+          ),
+        ),
+      ).toBe('OCCUPANCY_INVALID');
+      expect(
+        await codeOf(() =>
+          getPropertyDetail(
+            deps,
+            { slug: 'naha-stay' },
             { stay: stayOf('2028-02-20', '2028-02-21') },
           ),
         ),
@@ -910,6 +964,7 @@ describeDb('searchProperties', (database) => {
         { id: 'not-a-uuid' },
         { id: fixtureId('property', 999) },
         { slug: 'closed-stay' },
+        { slug: 'miyako\u0000stay' },
         { id: closed.property.id },
       ]) {
         expect(await codeOf(() => getPropertyDetail(deps, key))).toBe('PROPERTY_NOT_FOUND');
@@ -1113,15 +1168,27 @@ describeDb('listProperties', (database) => {
     });
   });
 
-  it('filters by region or area', async () => {
+  it('filters by region, or by an area of a region', async () => {
     const deps = depsFor(database().db);
     expect((await listProperties(deps, { region: 'south' })).properties.map((p) => p.slug)).toEqual(
       ['a-south'],
     );
-    expect((await listProperties(deps, { area: 'hills' })).properties.map((p) => p.slug)).toEqual([
-      'a-second',
-      'b-first',
-    ]);
+    expect(
+      (await listProperties(deps, { region: 'north', area: 'hills' })).properties.map(
+        (p) => p.slug,
+      ),
+    ).toEqual(['a-second', 'b-first']);
+    expect((await listProperties(deps, { region: 'south', area: 'hills' })).properties).toEqual([]);
+    expect(await listProperties(deps, { area: 'hills' }).catch((e: unknown) => e)).toMatchObject({
+      code: 'VALIDATION_FAILED',
+      details: { issues: [{ path: 'area', code: 'VALIDATION_FAILED' }] },
+    });
+    expect(
+      await listProperties(deps, { region: 'no\u0000rth' }).catch((e: unknown) => e),
+    ).toMatchObject({
+      code: 'VALIDATION_FAILED',
+      details: { issues: [{ path: 'region', code: 'VALIDATION_FAILED' }] },
+    });
     expect(
       (await listProperties(deps, { region: 'north', area: 'coast' })).properties.map(
         (p) => p.slug,
@@ -1155,7 +1222,7 @@ describeDb('listProperties', (database) => {
     ]);
     // (10 + 6 + 6 + 6) / 4 = 7, not the mean of the two means (8); the inactive property's review is not counted.
     expect(list.rating).toEqual({ average: 7, count: 4, includesSamples: true });
-    expect((await listProperties(deps, { area: 'hills' })).rating).toEqual({
+    expect((await listProperties(deps, { region: 'north', area: 'hills' })).rating).toEqual({
       average: 7,
       count: 4,
       includesSamples: true,
@@ -1184,7 +1251,7 @@ describeDb('listProperties', (database) => {
         publishedAt: new Date('2027-02-01T00:00:00Z'),
       })),
     });
-    expect((await listProperties(depsFor(db), { area: 'cape' })).rating).toEqual({
+    expect((await listProperties(depsFor(db), { region: 'south', area: 'cape' })).rating).toEqual({
       average: 7.5,
       count: 2,
       includesSamples: false,
@@ -1355,6 +1422,19 @@ describeDb('getPropertyCalendar', (database) => {
         .filter((entry) => entry.roomTypeIds.length === 0)
         .every((entry) => entry.fromNightlyYen === null),
     ).toBe(true);
+    // 15:30 UTC on the 24th is already 00:30 on the 25th in Tokyo: the 24th is in the past.
+    const tokyoTomorrow = await getPropertyCalendar(
+      depsFor(db, '2028-02-24T15:30:00.000Z', { bookingHorizonDays: 3 }),
+      query('2028-02-24', '2028-03-01'),
+    );
+    expect(tokyoTomorrow.map((entry) => [entry.date, entry.roomTypeIds.length])).toEqual([
+      ['2028-02-24', 0],
+      ['2028-02-25', 2],
+      ['2028-02-26', 2],
+      ['2028-02-27', 2],
+      ['2028-02-28', 2],
+      ['2028-02-29', 0],
+    ]);
   });
 
   it('refuses more than 92 nights, an empty range and bad input', async () => {
@@ -1392,5 +1472,83 @@ describeDb('getPropertyCalendar', (database) => {
         ),
       ),
     ).toBe('OCCUPANCY_INVALID');
+    expect(
+      await codeOf(() =>
+        getPropertyCalendar(
+          deps,
+          query('2028-03-01', '2028-03-05', { adults: 1, children: 0, rooms: 2 }),
+        ),
+      ),
+    ).toBe('OCCUPANCY_INVALID');
+  });
+});
+
+describeDb('inactive room types and rate plans', (database) => {
+  // Double King: both plans retired. Deluxe: the room type retired. Standard: only its flexible plan sells.
+  const fixture = buildPropertyFixture({
+    n: 105,
+    slug: 'retired-stay',
+    lowerTiers: [{ code: 'deluxe', kind: 'deluxe' }, 'standard'],
+  });
+  const doubleKing = roomOf(fixture, 'double_king');
+  const deluxe = roomOf(fixture, 'deluxe');
+  const standard = roomOf(fixture, 'standard');
+  const stay = stayOf('2028-03-10', '2028-03-12');
+
+  beforeAll(async () => {
+    const { db } = database();
+    const orm = db.orm.public;
+    await insertPropertyFixture(db, fixture);
+    await insertInventory(
+      db,
+      fixture.roomTypes.map((room) => ({
+        roomTypeId: room.id,
+        from: d('2028-03-01'),
+        to: d('2028-04-01'),
+        total: 3,
+      })),
+    );
+    await orm.RoomType.where({ id: deluxe.id }).updateFirst({ active: false });
+    await orm.RatePlan.where({ roomTypeId: doubleKing.id }).updateAndCount({ active: false });
+    await orm.RatePlan.where({ roomTypeId: standard.id, refundable: false }).updateAndCount({
+      active: false,
+    });
+  });
+
+  const offered = (offers: ReadonlyArray<{ code: string; ratePlans: Array<{ code: string }> }>) =>
+    offers.map((offer) => [offer.code, offer.ratePlans.map((plan) => plan.code)]);
+
+  it('search offers only active room types, each with its active plans', async () => {
+    const { hits } = await searchProperties(depsFor(database().db), { stay, occupancy: two });
+    expect(hits.map((hit) => [hit.slug, offered(hit.offers)])).toEqual([
+      ['retired-stay', [['standard_room', ['flex']]]],
+    ]);
+  });
+
+  it('a property page lists only active room types and offers their active plans', async () => {
+    const deps = depsFor(database().db);
+    const detail = await getPropertyDetail(
+      deps,
+      { slug: 'retired-stay' },
+      { stay, occupancy: two },
+    );
+    expect(detail.roomTypes.map((room) => room.code)).toEqual([
+      'double_king_room',
+      'standard_room',
+    ]);
+    expect(offered(detail.offers ?? [])).toEqual([['standard_room', ['flex']]]);
+  });
+
+  it('the calendar opens and prices only active room types with an active plan', async () => {
+    const nights = await getPropertyCalendar(depsFor(database().db), {
+      propertyId: fixture.property.id,
+      from: d('2028-03-10'),
+      to: d('2028-03-11'),
+      occupancy: two,
+    });
+    // The standard flexible plan: 22,000 + 2,200 tax. Its cheaper non-refundable plan is retired.
+    expect(nights).toEqual([
+      { date: '2028-03-10', roomTypeIds: [standard.id], fromNightlyYen: 24_200 },
+    ]);
   });
 });

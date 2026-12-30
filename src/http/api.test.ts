@@ -8,6 +8,7 @@ import type { HotelDb } from '../db/client.ts';
 import type { PaymentPort } from '../payments/port.ts';
 import { createTestClock } from '../testing/clock.ts';
 import { createBookingApi } from './api.ts';
+import { createRoutes, isAdminRoute, type Method } from './routes.ts';
 import type { BookingApiEvent, BookingApiOptions } from './types.ts';
 
 vi.mock('../search/list.ts', () => ({ listProperties: vi.fn() }));
@@ -472,31 +473,81 @@ describe('request bodies', () => {
 describe('admin routes', () => {
   const adminGet = (headers: Record<string, string> = {}) => get('/admin/properties', headers);
 
-  it('refuses without a guard, with a guard that returns null, and cross-site', async () => {
+  const adminRequests = () =>
+    createRoutes(deps)
+      .filter(isAdminRoute)
+      .flatMap((route) =>
+        (Object.keys(route.methods) as Method[]).map((method): [Method, string] => [
+          method,
+          `/${route.segments.map((segment) => (segment === ':id' ? BOOKING_ID : segment)).join('/')}`,
+        ]),
+      );
+
+  it('guards every route and method under /admin', async () => {
+    expect(adminRequests().map(([method, path]) => `${method} ${path}`)).toEqual([
+      'GET /admin/properties',
+      'GET /admin/bookings',
+      `GET /admin/bookings/${BOOKING_ID}`,
+      `POST /admin/bookings/${BOOKING_ID}/cancel`,
+      `POST /admin/bookings/${BOOKING_ID}/check-in`,
+      `POST /admin/bookings/${BOOKING_ID}/check-out`,
+      `POST /admin/bookings/${BOOKING_ID}/no-show`,
+      'GET /admin/inventory',
+      'PUT /admin/inventory',
+    ]);
     let asked = 0;
     const counting: AdminGuard = () => {
       asked += 1;
       return { id: 'staff-1', displayName: 'Staff' };
     };
-    const cases: Array<[Partial<BookingApiOptions>, Record<string, string>]> = [
+    // No guard, a guard that refuses, and requests from another origin, which it is never asked about.
+    const refusals: Array<[Partial<BookingApiOptions>, Record<string, string>]> = [
       [{ adminGuard: undefined }, {}],
       [{ adminGuard: () => null }, {}],
       [{ adminGuard: async () => null }, {}],
       [{ adminGuard: counting }, { 'sec-fetch-site': 'cross-site' }],
       [{ adminGuard: counting }, { 'sec-fetch-site': 'same-site' }],
     ];
-    for (const [options, headers] of cases) {
-      const response = await api(options).handle(adminGet(headers));
-      expect(response.status).toBe(403);
-      expect((await json(response)).error?.code).toBe('ADMIN_ACCESS_DENIED');
-      const write = await api(options).handle(
-        send('POST', `/admin/bookings/${BOOKING_ID}/check-in`, {}, headers),
-      );
-      expect(write.status).toBe(403);
+    for (const [method, path] of adminRequests()) {
+      for (const [options, headers] of refusals) {
+        const request =
+          method === 'GET' ? get(path, headers) : send(method, path, { reason: 'x' }, headers);
+        const response = await api(options).handle(request);
+        expect(response.status, `${method} ${path}`).toBe(403);
+        expect((await json(response)).error?.code).toBe('ADMIN_ACCESS_DENIED');
+      }
     }
     expect(asked).toBe(0);
-    expect(admin.listPropertiesForAdmin).not.toHaveBeenCalled();
-    expect(lifecycle.checkInBooking).not.toHaveBeenCalled();
+    for (const service of [
+      ...Object.values(admin),
+      lifecycle.getBooking,
+      lifecycle.cancelBooking,
+      lifecycle.checkInBooking,
+      lifecycle.checkOutBooking,
+      lifecycle.markNoShow,
+    ]) {
+      expect(service).not.toHaveBeenCalled();
+    }
+  });
+
+  it('has every admin handler refuse on its own without a verified admin', async () => {
+    for (const route of createRoutes(deps).filter(isAdminRoute)) {
+      for (const handler of Object.values(route.methods)) {
+        const outcome = handler({
+          request: get('/admin'),
+          query: new URLSearchParams(),
+          params: { id: BOOKING_ID },
+          locale: 'en',
+          body: {},
+          paymentDeps: () => ({ ...deps, payments: port }),
+          admin: null,
+        });
+        await expect(outcome, route.segments.join('/')).rejects.toMatchObject({
+          code: 'ADMIN_ACCESS_DENIED',
+        });
+      }
+    }
+    expect(lifecycle.getBooking).not.toHaveBeenCalled();
   });
 
   it('passes the verified admin to the service', async () => {
@@ -564,6 +615,27 @@ describe('admin routes', () => {
       }),
     );
     expect(refused.status).toBe(409);
+  });
+
+  it('takes a cancel reason of up to 1,000 characters that Postgres can store', async () => {
+    vi.mocked(lifecycle.cancelBooking).mockResolvedValue({ booking: bookingView } as never);
+    const cancel = (reason: unknown) =>
+      api().handle(send('POST', `/admin/bookings/${BOOKING_ID}/cancel`, { reason }));
+    for (const reason of ['😀'.repeat(1000), null]) {
+      expect((await cancel(reason)).status).toBe(200);
+    }
+    expect(vi.mocked(lifecycle.cancelBooking).mock.calls.map((call) => call[1].reason)).toEqual([
+      '😀'.repeat(1000),
+      null,
+    ]);
+    for (const reason of ['😀'.repeat(1001), 'Guest\u0000called', 'Guest \ud83d called']) {
+      const response = await cancel(reason);
+      expect(response.status).toBe(400);
+      expect((await json(response)).error?.details).toEqual({
+        issues: [{ path: 'reason', code: 'VALIDATION_FAILED' }],
+      });
+    }
+    expect(lifecycle.cancelBooking).toHaveBeenCalledTimes(2);
   });
 
   it('returns the full booking view to staff', async () => {
@@ -759,6 +831,22 @@ describe('holds and bookings', () => {
       );
       expect((await retry({ providerReturn: null })).status).toBe(200);
       expect(vi.mocked(place.retryPayment).mock.calls[1]?.[1].providerReturn).toBeNull();
+    });
+
+    it('refuses a providerReturn with text jsonb cannot store', async () => {
+      for (const providerReturn of [
+        { pg_token: 'a\u0000b' },
+        { 'pg\u0000token': 'abc' },
+        { pg_token: 'a\ud800b' },
+        { '\udc00': 'abc' },
+      ]) {
+        const response = await retry({ providerReturn });
+        expect(response.status).toBe(400);
+        expect((await json(response)).error?.details).toEqual({
+          issues: [{ path: 'providerReturn', code: 'VALIDATION_FAILED' }],
+        });
+      }
+      expect(place.retryPayment).not.toHaveBeenCalled();
     });
 
     it('refuses a providerReturn over the limits or with a value that is not a string', async () => {

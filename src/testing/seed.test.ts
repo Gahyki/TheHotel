@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { DEFAULT_SETTINGS } from '../core/settings.ts';
 import { assertTierLadder } from '../core/tiers.ts';
 import { LOCALES, type LocalizedText, TIER_KINDS } from '../core/types.ts';
 import { addDays, compareIsoDates, eachNight } from '../dates/calendar.ts';
@@ -148,9 +149,10 @@ describe('buildDemoSeed', () => {
     expect(supermarket).toMatchObject({ mode: 'on_foot' });
   });
 
-  it('opens every room type from today to past the horizon, with stop-sell nights on one', () => {
+  it('opens every room type from today through the longest stay from the last check-in, with stop-sell nights on one', () => {
     const seed = buildDemoSeed({ clock: createTestClock(SEASON) });
-    const lastCheckIn = addDays(seed.today, 540);
+    const lastCheckIn = addDays(seed.today, DEFAULT_SETTINGS.bookingHorizonDays);
+    const lastNightOfLongestStay = addDays(lastCheckIn, DEFAULT_SETTINGS.maxStayNights - 1);
     for (const property of seed.properties) {
       for (const room of property.roomTypes) {
         const ranges = seed.inventory.filter((range) => range.roomTypeId === room.id);
@@ -160,6 +162,7 @@ describe('buildDemoSeed', () => {
         expect(nights[0]).toBe(seed.today);
         expect(new Set(nights).size).toBe(nights.length);
         expect(nights).toContain(lastCheckIn);
+        expect(nights).toContain(lastNightOfLongestStay);
         expect(nights).toContain('2028-02-29');
       }
     }

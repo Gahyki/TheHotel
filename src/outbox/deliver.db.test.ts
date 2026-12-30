@@ -35,7 +35,7 @@ function payload(bookingId: string, reference: string): BookingMessagePayload {
     locale: 'ja',
     guestName: '山田 花子',
     propertyName: '北谷ショアレジデンス',
-    propertyAddress: '沖縄県中頭郡北谷町美浜2-4-7',
+    propertyAddress: '沖縄県中頭郡北谷町美浜0-4-7',
     roomTypeName: 'ダブルキング',
     checkIn: d('2028-02-28'),
     checkOut: d('2028-03-01'),
@@ -69,6 +69,7 @@ async function message(
     claimedAt?: Date | null;
     attempts?: number;
     toEmail?: string;
+    lastError?: string | null;
   } = {},
 ) {
   sequence += 1;
@@ -84,6 +85,7 @@ async function message(
     attempts: options.attempts ?? 0,
     availableAt: options.availableAt ?? new Date(FIXED_NOW),
     claimedAt: options.claimedAt ?? null,
+    lastError: options.lastError ?? null,
   });
 }
 
@@ -214,6 +216,22 @@ describeDb('deliverPendingMessages', (database) => {
     expect(sent).toEqual([]);
   });
 
+  it('clears the last error when a retry is sent', async () => {
+    const { db } = database();
+    const row = await message(db, { attempts: 1, lastError: 'Error: SMTP 421 try again later' });
+    const { transport } = recorder();
+    expect(await deliverPendingMessages(delivery(db, clock, transport))).toEqual({
+      sent: 1,
+      retried: 0,
+      failed: 0,
+    });
+    expect(await db.orm.public.OutboundMessage.where({ id: row.id }).first()).toMatchObject({
+      status: 'sent',
+      attempts: 2,
+      lastError: null,
+    });
+  });
+
   it('caps the backoff at a day and treats a render error like a send error', async () => {
     const { db } = database();
     const row = await message(db, { attempts: 12 });
@@ -317,7 +335,7 @@ describeDb('deliverPendingMessages', (database) => {
     });
   });
 
-  it('delivers each message once with two concurrent workers', async () => {
+  it('delivers each message once with three concurrent workers', async () => {
     const { db } = database();
     const ids: string[] = [];
     for (let i = 0; i < 30; i += 1) ids.push((await message(db)).id);
@@ -339,6 +357,37 @@ describeDb('deliverPendingMessages', (database) => {
     expect([...sends.values()].every((count) => count === 1)).toBe(true);
     const statuses = await db.orm.public.OutboundMessage.where((m) => m.id.in(ids)).all();
     expect(statuses.every((row) => row.status === 'sent' && row.attempts === 1)).toBe(true);
+  });
+
+  it('skips a row another worker has locked instead of waiting for it', async () => {
+    const { db } = database();
+    const locked = await message(db);
+    const free = await message(db);
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let lockTaken = () => {};
+    const taken = new Promise<void>((resolve) => {
+      lockTaken = resolve;
+    });
+    const holder = db.transaction(async (tx) => {
+      await tx.orm.public.OutboundMessage.where({ id: locked.id }).forNoKeyUpdate().all();
+      lockTaken();
+      await held;
+    });
+    await taken;
+    const { sent, transport } = recorder();
+    const worker = deliverPendingMessages(delivery(db, clock, transport));
+    const first = await Promise.race([
+      worker,
+      new Promise((resolve) => setTimeout(() => resolve('still waiting'), 2_000)),
+    ]);
+    release();
+    await holder;
+    await worker;
+    expect(first).toEqual({ sent: 1, retried: 0, failed: 0 });
+    expect(sent.map((email) => email.to)).toEqual([free.toEmail]);
   });
 
   it('takes over a stale claim, and fails one already at maxAttempts without sending', async () => {
@@ -421,6 +470,75 @@ describeDb('deliverPendingMessages', (database) => {
     expect(between).toMatchObject({ status: 'sending', attempts: 2, sentAt: null });
     gates[1]?.();
     expect(await second).toEqual({ sent: 1, retried: 0, failed: 0 });
+  });
+
+  it('never sends a message whose claim another worker took while this one was busy', async () => {
+    const { db } = database();
+    const a = await message(db);
+    const b = await message(db, { availableAt: new Date(Date.parse(FIXED_NOW) + 1) });
+    clock.advance({ minutes: 1 });
+    const sends = new Map<string, number>();
+    const count = (email: OutgoingEmail) => sends.set(email.to, (sends.get(email.to) ?? 0) + 1);
+    let resume = () => {};
+    let stalled = false;
+    const stalling: MailTransport = {
+      async send(email) {
+        count(email);
+        if (stalled) return;
+        stalled = true;
+        await new Promise<void>((resolve) => {
+          resume = resolve;
+        });
+      },
+    };
+    const quick: MailTransport = {
+      async send(email) {
+        count(email);
+      },
+    };
+    // The first worker claims both and stalls on its first send; past the stale limit a second
+    // worker takes both over and sends them.
+    const first = deliverPendingMessages(delivery(db, clock, stalling), { limit: 2 });
+    while (!stalled) await new Promise((resolve) => setTimeout(resolve, 5));
+    clock.advance({ minutes: STALE_CLAIM_MINUTES + 1 });
+    expect(await deliverPendingMessages(delivery(db, clock, quick), { limit: 2 })).toEqual({
+      sent: 2,
+      retried: 0,
+      failed: 0,
+    });
+    resume();
+    expect(await first).toEqual({ sent: 0, retried: 0, failed: 0 });
+    // The message in flight at the takeover goes out twice; the one not yet sent goes out once.
+    expect(Object.fromEntries(sends)).toEqual({
+      [a.toEmail as string]: 2,
+      [b.toEmail as string]: 1,
+    });
+  });
+
+  it('renews the claim right before each send, so a slow batch keeps it', async () => {
+    const { db } = database();
+    const a = await message(db);
+    await message(db, { availableAt: new Date(Date.parse(FIXED_NOW) + 1) });
+    clock.advance({ minutes: 1 });
+    let rival: Promise<unknown> = Promise.resolve('never ran');
+    const transport: MailTransport = {
+      async send(email) {
+        if (email.to === a.toEmail) {
+          clock.advance({ minutes: STALE_CLAIM_MINUTES - 1 });
+          return;
+        }
+        // Past the stale limit of the batch's claim, but not of the claim renewed for this send.
+        clock.advance({ minutes: 2 });
+        rival = deliverPendingMessages(delivery(db, clock, recorder().transport), { limit: 2 });
+        await rival;
+      },
+    };
+    expect(await deliverPendingMessages(delivery(db, clock, transport), { limit: 2 })).toEqual({
+      sent: 2,
+      retried: 0,
+      failed: 0,
+    });
+    expect(await rival).toEqual({ sent: 0, retried: 0, failed: 0 });
   });
 
   it('refuses bad options', async () => {

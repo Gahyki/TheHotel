@@ -5,7 +5,7 @@ import { isLocale, negotiateLocale } from '../i18n/locale.ts';
 import { errorMessage } from '../i18n/messages.ts';
 import { isJsonRequest, readJsonObject } from './parse.ts';
 import { errorResponse, jsonResponse } from './respond.ts';
-import { createRoutes, type Method, matchRoute } from './routes.ts';
+import { createRoutes, isAdminRoute, type Method, matchRoute } from './routes.ts';
 import type { BookingApi, BookingApiOptions } from './types.ts';
 
 const WITH_BODY = new Set(['POST', 'PUT']);
@@ -34,7 +34,9 @@ export function createBookingApi(options: BookingApiOptions): BookingApi {
       if (WITH_BODY.has(method) && !isJsonRequest(request)) {
         throw new HotelError('UNSUPPORTED_MEDIA_TYPE', 'Content-Type must be application/json');
       }
-      const admin = match.route.admin ? await requireAdmin(options.adminGuard, request) : null;
+      const admin = isAdminRoute(match.route)
+        ? await requireAdmin(options.adminGuard, request)
+        : null;
       const body = WITH_BODY.has(method) ? await readJsonObject(request) : {};
       const outcome = await handler({
         request,
@@ -42,7 +44,6 @@ export function createBookingApi(options: BookingApiOptions): BookingApi {
         params: match.params,
         locale,
         body,
-        deps,
         paymentDeps: () => ({ ...deps, payments: options.payments(request) }),
         admin,
       });

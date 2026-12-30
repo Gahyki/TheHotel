@@ -1,5 +1,6 @@
 import { type ErrorCode, type FieldIssue, HotelError, validationError } from '../core/errors.ts';
 import type { Occupancy } from '../core/types.ts';
+import { DEFAULT_OCCUPANCY } from '../search/occupancy.ts';
 import { isUuid } from '../search/views.ts';
 
 const MAX_BODY_BYTES = 64 * 1024;
@@ -172,12 +173,12 @@ export function queryInteger(
   return /^-?\d{1,9}$/.test(value) ? Number(value) : Number.NaN;
 }
 
-/** adults, children and rooms from the query, defaulting to 2, 0 and 1. */
+/** adults, children and rooms from the query, each defaulting to DEFAULT_OCCUPANCY's. */
 export function queryOccupancy(query: URLSearchParams): Occupancy {
   return {
-    adults: queryInteger(query, 'adults', 2) as number,
-    children: queryInteger(query, 'children', 0) as number,
-    rooms: queryInteger(query, 'rooms', 1) as number,
+    adults: queryInteger(query, 'adults', DEFAULT_OCCUPANCY.adults) as number,
+    children: queryInteger(query, 'children', DEFAULT_OCCUPANCY.children) as number,
+    rooms: queryInteger(query, 'rooms', DEFAULT_OCCUPANCY.rooms) as number,
   };
 }
 

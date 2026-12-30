@@ -20,8 +20,10 @@ const MAX_ERROR_LENGTH = 500;
 
 /**
  * Claims due pending messages (FOR NO KEY UPDATE SKIP LOCKED, so several workers can run; a claim
- * older than a few minutes is taken again), renders and sends each, marks it sent, or schedules a
- * retry with backoff until maxAttempts, then failed. Status changes are compare-and-set.
+ * older than STALE_CLAIM_MINUTES is taken again), renders and sends each, marks it sent, or schedules
+ * a retry with backoff until maxAttempts, then failed. Right before each send the claim is renewed,
+ * and a message whose claim another worker took is skipped. Every write after the claim is
+ * compare-and-set on the claim's attempt count.
  */
 export async function deliverPendingMessages(
   deps: DeliveryDeps,
@@ -58,6 +60,7 @@ export async function deliverPendingMessages(
     });
     try {
       const email = await deps.render(message);
+      if ((await mine.updateAndCount({ claimedAt: deps.clock.now() })) === 0) continue;
       await deps.transport.send(email);
       if (
         (await mine.updateAndCount({ status: 'sent', sentAt: deps.clock.now(), lastError: null })) >

@@ -1,5 +1,5 @@
 import type { HotelDeps } from '../core/deps.ts';
-import { HotelError } from '../core/errors.ts';
+import { type FieldIssue, HotelError, validationError } from '../core/errors.ts';
 import type { LocalizedText, TierKind } from '../core/types.ts';
 import type { HotelQueryable } from '../db/client.ts';
 import type { PhotoView, PlaceView, RatingSummary, TierView } from './types.ts';
@@ -9,6 +9,26 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Ids are uuids; anything else matches no row (and would be a cast error in Postgres). */
 export function isUuid(value: unknown): value is string {
   return typeof value === 'string' && UUID.test(value);
+}
+
+const LONE_SURROGATE = /[\ud800-\udfff]/u;
+
+/** False for text Postgres refuses: U+0000 (text and jsonb) or a lone surrogate (jsonb). */
+export function isStorableText(value: string): boolean {
+  return !value.includes('\u0000') && !LONE_SURROGATE.test(value);
+}
+
+/** VALIDATION_FAILED for a region or area Postgres cannot compare, or an area without its region. */
+export function assertPlaceFilter(filter: { region?: string; area?: string }): void {
+  const { region, area } = filter;
+  const issues: FieldIssue[] = [];
+  if (region !== undefined && !isStorableText(region)) {
+    issues.push({ path: 'region', code: 'VALIDATION_FAILED' });
+  }
+  if (area !== undefined && (region === undefined || !isStorableText(area))) {
+    issues.push({ path: 'area', code: 'VALIDATION_FAILED' });
+  }
+  if (issues.length > 0) throw validationError(issues, 'Invalid region or area');
 }
 
 export function tierView(tier: {
@@ -155,7 +175,7 @@ export async function findActiveProperty(
   const orm = deps.db.orm.public;
   const property =
     'slug' in key
-      ? typeof key.slug === 'string'
+      ? typeof key.slug === 'string' && isStorableText(key.slug)
         ? await orm.Property.where({ slug: key.slug, active: true }).first()
         : null
       : isUuid(key.id)

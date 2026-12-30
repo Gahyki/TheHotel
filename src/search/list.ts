@@ -2,6 +2,7 @@ import { optionalFilters } from '@prisma/orm-postgres/orm-client';
 import type { HotelDeps } from '../core/deps.ts';
 import type { PropertyList, PropertyListQuery } from './types.ts';
 import {
+  assertPlaceFilter,
   byPlaceThenSlug,
   combineStats,
   loadCoverPhotos,
@@ -12,14 +13,16 @@ import {
 } from './views.ts';
 
 /**
- * Active properties without a stay, optionally in one region or area, with their region and area
- * names, cover photo and rating, plus the rating of all of them together (computed from data).
+ * Active properties without a stay, optionally in one region or one area of a region (`area` needs
+ * `region`, else VALIDATION_FAILED), with their region and area names, cover photo and rating, plus
+ * the rating of all of them together (computed from data).
  */
 export async function listProperties(
   deps: HotelDeps,
   query: PropertyListQuery = {},
 ): Promise<PropertyList> {
   const { region, area } = query;
+  assertPlaceFilter({ region, area });
   const properties = await deps.db.orm.public.Property.where({ active: true })
     .with(optionalFilters({ region, area }))
     .all();

@@ -5,6 +5,7 @@ import { parseStay } from '../dates/calendar.ts';
 import { isLocale } from '../i18n/locale.ts';
 import { PAYMENT_METHODS, type ProviderReturn } from '../payments/port.ts';
 import type { GuestInput } from '../profiles/types.ts';
+import { isStorableText } from '../search/views.ts';
 import { Fields, type JsonObject } from './parse.ts';
 
 const MAX_PROVIDER_RETURN_ENTRIES = 20;
@@ -63,11 +64,11 @@ export function retryInput(body: JsonObject): {
   };
 }
 
-/** POST /admin/bookings/:id/cancel: { reason? }. */
+/** POST /admin/bookings/:id/cancel: { reason? }, at most 1,000 characters. */
 export function cancelInput(body: JsonObject): { reason: string | null } {
   const fields = new Fields(body);
   const reason = fields.nullableString('reason') ?? null;
-  if (reason !== null && reason.length > MAX_CANCEL_REASON) fields.issue('reason');
+  if (reason !== null && !storable(reason, MAX_CANCEL_REASON)) fields.issue('reason');
   fields.done();
   return { reason };
 }
@@ -119,7 +120,7 @@ function paymentInput(parent: Fields, body: JsonObject): PaymentInput {
 
 /**
  * The provider's return query as string pairs: at most 20, names up to 64 characters, values up to
- * 2,048 characters. Null is passed on as null.
+ * 2,048 characters, none with text jsonb refuses. Null is passed on as null.
  */
 function providerReturnInput(fields: Fields, value: unknown): ProviderReturn | null | undefined {
   if (value === undefined || value === null) return value;
@@ -132,9 +133,9 @@ function providerReturnInput(fields: Fields, value: unknown): ProviderReturn | n
     entries.length <= MAX_PROVIDER_RETURN_ENTRIES &&
     entries.every(
       ([name, entry]) =>
-        characters(name) <= MAX_PROVIDER_RETURN_NAME &&
+        storable(name, MAX_PROVIDER_RETURN_NAME) &&
         typeof entry === 'string' &&
-        characters(entry) <= MAX_PROVIDER_RETURN_VALUE,
+        storable(entry, MAX_PROVIDER_RETURN_VALUE),
     );
   if (!valid) {
     fields.issue('providerReturn');
@@ -143,9 +144,9 @@ function providerReturnInput(fields: Fields, value: unknown): ProviderReturn | n
   return Object.fromEntries(entries) as ProviderReturn;
 }
 
-/** Unicode characters, so a CJK or emoji value is not counted twice. */
-function characters(text: string): number {
+/** At most `max` Unicode characters (an emoji counts once), all of which Postgres can store. */
+function storable(text: string, max: number): boolean {
   let count = 0;
   for (const _ of text) count += 1;
-  return count;
+  return count <= max && isStorableText(text);
 }

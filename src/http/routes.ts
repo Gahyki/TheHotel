@@ -45,10 +45,9 @@ export interface RouteContext {
   locale: Locale;
   /** The JSON object body of a POST or PUT; `{}` otherwise. */
   body: JsonObject;
-  deps: HotelDeps;
   /** The request's payment port, built only by the routes that pay or refund. */
   paymentDeps: () => PaymentDeps;
-  /** Set on /admin routes, which pass requireAdmin before their handler runs. */
+  /** Set under /admin, where every route passes requireAdmin before its handler runs. */
   admin: VerifiedAdmin | null;
 }
 
@@ -58,23 +57,28 @@ type AdminHandler = (context: RouteContext, admin: VerifiedAdmin) => Promise<Rou
 
 export interface Route {
   segments: readonly string[];
-  admin: boolean;
   methods: Partial<Record<Method, Handler>>;
 }
 
-function route(path: string, methods: Partial<Record<Method, Handler>>): Route {
-  return { segments: path.split('/').filter(Boolean), admin: false, methods };
+/** Every route under /admin needs an admin, whichever helper declared it. */
+export function isAdminRoute(route: Route): boolean {
+  return route.segments[0] === 'admin';
 }
 
+function route(path: string, methods: Partial<Record<Method, Handler>>): Route {
+  return { segments: path.split('/').filter(Boolean), methods };
+}
+
+/** A route under /admin whose handlers get the VerifiedAdmin. */
 function adminRoute(path: string, methods: Partial<Record<Method, AdminHandler>>): Route {
   const guarded: Partial<Record<Method, Handler>> = {};
   for (const [method, handler] of Object.entries(methods) as Array<[Method, AdminHandler]>) {
-    guarded[method] = (context) => {
+    guarded[method] = async (context) => {
       if (!context.admin) throw new HotelError('ADMIN_ACCESS_DENIED', 'Admin access denied');
       return handler(context, context.admin);
     };
   }
-  return { segments: path.split('/').filter(Boolean), admin: true, methods: guarded };
+  return route(path, guarded);
 }
 
 const ok = (data: unknown, event?: BookingApiEvent) => ({ data, ...(event ? { event } : {}) });
@@ -92,17 +96,16 @@ const bookingChanged = (booking: Pick<BookingView, 'id' | 'holdId'>): BookingApi
   holdId: booking.holdId,
 });
 
-function staffAction(
-  action: (deps: HotelDeps, admin: VerifiedAdmin, bookingId: string) => Promise<BookingView>,
-): AdminHandler {
-  return async ({ deps, params }, admin) => {
-    const booking = await action(deps, admin, pathId(params.id ?? '', 'BOOKING_NOT_FOUND'));
-    return ok(booking, bookingChanged(booking));
-  };
-}
-
 export function createRoutes(deps: HotelDeps): Route[] {
   const health = createHealthHandler(deps);
+  const staffAction =
+    (
+      action: (deps: HotelDeps, admin: VerifiedAdmin, bookingId: string) => Promise<BookingView>,
+    ): AdminHandler =>
+    async ({ params }, admin) => {
+      const booking = await action(deps, admin, pathId(params.id ?? '', 'BOOKING_NOT_FOUND'));
+      return ok(booking, bookingChanged(booking));
+    };
   return [
     route('/health', { GET: async ({ request }) => health(request) }),
     route('/properties', {

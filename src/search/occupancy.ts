@@ -5,7 +5,11 @@ import type { Occupancy } from '../core/types.ts';
 /** What a search, a property page and a calendar assume when the guest has not said. */
 export const DEFAULT_OCCUPANCY: Occupancy = { adults: 2, children: 0, rooms: 1 };
 
-/** OCCUPANCY_INVALID unless adults >= 1, children >= 0 and 1 <= rooms <= maxRoomsPerHold, all integers. */
+/**
+ * OCCUPANCY_INVALID unless adults >= 1, children >= 0 and 1 <= rooms <= maxRoomsPerHold, all
+ * integers, with no more rooms than guests: the rule createHold applies, so nothing is offered that
+ * cannot be held.
+ */
 export function validateOccupancy(
   occupancy: Occupancy,
   settings: Pick<HotelSettings, 'maxRoomsPerHold'>,
@@ -18,7 +22,12 @@ export function validateOccupancy(
   if (!Number.isInteger(children) || children < 0) {
     issues.push({ path: 'children', code: 'OCCUPANCY_INVALID' });
   }
-  if (!Number.isInteger(rooms) || rooms < 1 || rooms > settings.maxRoomsPerHold) {
+  if (
+    !Number.isInteger(rooms) ||
+    rooms < 1 ||
+    rooms > settings.maxRoomsPerHold ||
+    rooms > adults + children
+  ) {
     issues.push({ path: 'rooms', code: 'OCCUPANCY_INVALID' });
   }
   if (issues.length > 0) throw new HotelError('OCCUPANCY_INVALID', 'Invalid occupancy', { issues });
