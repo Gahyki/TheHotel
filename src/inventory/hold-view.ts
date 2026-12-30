@@ -6,8 +6,10 @@ import type {
   LocalTime,
   PolicySnapshot,
   TierKind,
+  TimeZone,
 } from '../core/types.ts';
 import type { HotelQueryable } from '../db/client.ts';
+import { textOf } from '../db/json.ts';
 import { quoteRatePlan } from '../pricing/load.ts';
 import type { PriceQuote } from '../pricing/types.ts';
 import type { HoldRow } from './hold-rows.ts';
@@ -39,15 +41,16 @@ export interface PlanWithPolicy {
 export function planPolicy(
   plan: PlanWithPolicy,
   checkIn: IsoDate,
-  checkInTime: LocalTime,
+  property: { timezone: TimeZone; checkInTime: LocalTime },
 ): PolicySnapshot | null {
   try {
     return buildPolicySnapshot({
       refundable: plan.refundable,
       policyCode: plan.cancellationPolicy?.code ?? null,
       rules: plan.cancellationPolicy?.rules ?? [],
+      timezone: property.timezone,
       checkIn,
-      checkInTime,
+      checkInTime: property.checkInTime,
     });
   } catch (error) {
     if (isHotelError(error) && error.code === 'CANCELLATION_RULES_INVALID') return null;
@@ -57,7 +60,7 @@ export function planPolicy(
 
 /** The offer's policy. Stored rules that break the policy rules are a server fault (500). */
 export function policyFor(offer: Offer, checkIn: IsoDate): PolicySnapshot {
-  const policy = planPolicy(offer, checkIn, offer.roomType.property.checkInTime);
+  const policy = planPolicy(offer, checkIn, offer.roomType.property);
   if (!policy) throw new Error(`rate plan ${offer.id} has invalid cancellation rules`);
   return policy;
 }
@@ -91,26 +94,27 @@ export function toHoldView(
     releasedAt: hold.releasedAt,
     releaseReason: hold.releaseReason,
     quote,
-    priceChanged: quote.totalYen !== hold.quotedTotalYen,
+    priceChanged: quote.total !== hold.quotedTotal,
     policy,
     property: {
       slug: property.slug,
-      name: property.name,
+      name: textOf(property.name),
+      timezone: property.timezone,
       checkInTime: property.checkInTime,
       checkOutTime: property.checkOutTime,
     },
     roomType: {
       code: roomType.code,
-      name: roomType.name,
+      name: textOf(roomType.name),
       tier: {
         id: tier.id,
         kind: tier.kind as TierKind,
         rank: tier.rank,
         code: tier.code,
-        name: tier.name,
+        name: textOf(tier.name),
       },
     },
-    ratePlan: { code: offer.code, name: offer.name, refundable: offer.refundable },
+    ratePlan: { code: offer.code, name: textOf(offer.name), refundable: offer.refundable },
   };
 }
 

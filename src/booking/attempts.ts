@@ -81,7 +81,9 @@ export async function insertAttempt(
     bookingId: string;
     operation: PaymentOperation;
     method: PaymentMethod;
-    amountYen: number;
+    amount: number;
+    /** The booking's currency. */
+    currency: string;
     providerReference: string | null;
     /** Authorize only: sent again with every resend of its key. */
     paymentToken?: string | null;
@@ -96,7 +98,8 @@ export async function insertAttempt(
     attemptNo,
     method: input.method,
     status: 'pending',
-    amountYen: input.amountYen,
+    amount: input.amount,
+    currency: input.currency,
     idempotencyKey: paymentIdempotencyKey(input.bookingId, input.operation, attemptNo),
     providerReference: input.providerReference,
     paymentToken: input.paymentToken ?? null,
@@ -207,7 +210,8 @@ export function retrieveRequestFor(attempt: AttemptRow): RetrieveRequest {
     operation: attempt.operation,
     providerReference: attempt.providerReference,
     method: attempt.method,
-    amountYen: attempt.amountYen,
+    amount: attempt.amount,
+    currency: attempt.currency,
     providerReturn:
       attempt.operation === 'authorize'
         ? ((attempt.providerReturn as ProviderReturn | null) ?? null)

@@ -11,10 +11,12 @@ export {
   isHotelError,
   validationError,
 } from './core/errors.ts';
+export { isCurrencyCode, isMoney, minorUnitDigits, toDecimalString } from './core/money.ts';
 export {
   DEFAULT_SETTINGS,
   type HotelSettings,
   MIN_CLIENT_KEY_SECRET_LENGTH,
+  PAYMENT_METHOD_ID,
   resolveSettings,
 } from './core/settings.ts';
 export {
@@ -35,3 +37,4 @@ export {
   type HotelQueryable,
   type HotelTx,
 } from './db/client.ts';
+export { createI18n, type I18n, type I18nSettings, i18nFor } from './i18n/i18n.ts';

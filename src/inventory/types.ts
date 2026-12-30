@@ -7,6 +7,7 @@ import type {
   Occupancy,
   PolicySnapshot,
   Stay,
+  TimeZone,
 } from '../core/types.ts';
 import type { PriceQuote } from '../pricing/types.ts';
 import type { TierView } from '../search/types.ts';
@@ -62,7 +63,13 @@ export interface HoldView {
   priceChanged: boolean;
   policy: PolicySnapshot;
   /** What the guest-details and review step shows, read with the hold (even when sold out since). */
-  property: { slug: string; name: LocalizedText; checkInTime: LocalTime; checkOutTime: LocalTime };
+  property: {
+    slug: string;
+    name: LocalizedText;
+    timezone: TimeZone;
+    checkInTime: LocalTime;
+    checkOutTime: LocalTime;
+  };
   roomType: { code: string; name: LocalizedText; tier: TierView };
   ratePlan: { code: string; name: LocalizedText; refundable: boolean };
 }

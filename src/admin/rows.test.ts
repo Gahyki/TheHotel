@@ -32,13 +32,13 @@ describe('staffGuestName', () => {
 describe('needsPaymentAttention', () => {
   const row = (
     status: 'pending' | 'confirmed' | 'cancelled',
-    money: { paidYen?: number; refundedYen?: number; cancellationFeeYen?: number | null } = {},
+    money: { paidAmount?: number; refundedAmount?: number; cancellationFee?: number | null } = {},
   ) => ({
     status,
-    totalYen: 10_000,
-    paidYen: money.paidYen ?? 10_000,
-    refundedYen: money.refundedYen ?? 0,
-    cancellationFeeYen: money.cancellationFeeYen ?? null,
+    total: 10_000,
+    paidAmount: money.paidAmount ?? 10_000,
+    refundedAmount: money.refundedAmount ?? 0,
+    cancellationFee: money.cancellationFee ?? null,
   });
   const authorize = { operation: 'authorize' as const };
   const capture = { operation: 'capture' as const };
@@ -46,19 +46,19 @@ describe('needsPaymentAttention', () => {
 
   it('flags money out of step only when nothing is left to settle it', () => {
     expect(needsPaymentAttention(row('confirmed'), [])).toBe(false);
-    expect(needsPaymentAttention(row('confirmed', { paidYen: 0 }), [])).toBe(true);
-    expect(needsPaymentAttention(row('confirmed', { paidYen: 0 }), [capture])).toBe(false);
+    expect(needsPaymentAttention(row('confirmed', { paidAmount: 0 }), [])).toBe(true);
+    expect(needsPaymentAttention(row('confirmed', { paidAmount: 0 }), [capture])).toBe(false);
     expect(needsPaymentAttention(row('cancelled'), [])).toBe(true);
     expect(needsPaymentAttention(row('cancelled'), [refund])).toBe(false);
-    expect(needsPaymentAttention(row('cancelled', { refundedYen: 10_000 }), [])).toBe(false);
-    expect(needsPaymentAttention(row('cancelled', { cancellationFeeYen: 10_000 }), [])).toBe(false);
-    expect(needsPaymentAttention(row('cancelled', { paidYen: 0 }), [])).toBe(false);
+    expect(needsPaymentAttention(row('cancelled', { refundedAmount: 10_000 }), [])).toBe(false);
+    expect(needsPaymentAttention(row('cancelled', { cancellationFee: 10_000 }), [])).toBe(false);
+    expect(needsPaymentAttention(row('cancelled', { paidAmount: 0 }), [])).toBe(false);
   });
 
   it('flags an ended booking whose authorize is still undecided, never a pending one', () => {
-    expect(needsPaymentAttention(row('cancelled', { paidYen: 0 }), [authorize])).toBe(true);
+    expect(needsPaymentAttention(row('cancelled', { paidAmount: 0 }), [authorize])).toBe(true);
     expect(needsPaymentAttention(row('confirmed'), [capture, authorize])).toBe(true);
-    expect(needsPaymentAttention(row('pending', { paidYen: 0 }), [authorize])).toBe(false);
-    expect(needsPaymentAttention(row('pending', { paidYen: 0 }), [])).toBe(false);
+    expect(needsPaymentAttention(row('pending', { paidAmount: 0 }), [authorize])).toBe(false);
+    expect(needsPaymentAttention(row('pending', { paidAmount: 0 }), [])).toBe(false);
   });
 });

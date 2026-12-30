@@ -1,12 +1,15 @@
 import type {
+  CurrencyCode,
   IsoDate,
   Locale,
   LocalizedText,
+  Money,
   Occupancy,
   PolicySnapshot,
+  PropertyAddress,
   Stay,
   TierKind,
-  Yen,
+  TimeZone,
 } from '../core/types.ts';
 import type { PriceQuote } from '../pricing/types.ts';
 
@@ -95,8 +98,10 @@ export interface PropertySearchHit {
   rating: RatingSummary | null;
   /** The cover: the property photo (not a room's) with the lowest sortOrder. */
   photo: PhotoView | null;
-  /** Cheapest tax-inclusive total among the offers. */
-  fromTotalYen: number;
+  /** The property's currency: every amount of its offers is in it (never converted). */
+  currency: CurrencyCode;
+  /** Cheapest total among the offers, in currency. */
+  fromTotal: Money;
   /** Rooms that fit the occupancy and are free for every night; tiers ordered top first. */
   offers: RoomOffer[];
 }
@@ -142,18 +147,16 @@ export interface PropertyDetail {
   description: LocalizedText;
   region: PlaceView;
   area: PlaceView;
-  address: {
-    postalCode: string;
-    prefecture: string;
-    municipality: string;
-    streetAddress: string;
-    building: string | null;
-    romanized: string;
-  };
+  address: PropertyAddress;
   location: { latitude: number; longitude: number };
-  timezone: 'Asia/Tokyo';
+  /** IANA zone: the property's dates, check-in times and cancellation deadlines are in it. */
+  timezone: TimeZone;
   checkInTime: string;
   checkOutTime: string;
+  /** ISO 4217: every price of the property is in its minor unit. */
+  currency: CurrencyCode;
+  /** included: rates and taxable fees are entered with the tax in them. */
+  tax: { name: LocalizedText; basisPoints: number; included: boolean };
   /** The property's ladder, top first: tiers[0] is its top tier. */
   tiers: TierView[];
   roomTypes: RoomTypeView[];
@@ -191,6 +194,8 @@ export interface PropertySummary {
   region: PlaceView;
   area: PlaceView;
   location: { latitude: number; longitude: number };
+  timezone: TimeZone;
+  currency: CurrencyCode;
   /** The cover: the property photo (not a room's) with the lowest sortOrder. */
   photo: PhotoView | null;
   rating: RatingSummary | null;
@@ -216,13 +221,14 @@ export interface PropertyCalendarNight {
   date: IsoDate;
   /**
    * Room types that fit the occupancy and have occupancy.rooms rooms free that night (not stopped),
-   * with a rate. Empty for nights before today (Asia/Tokyo) or past the booking horizon.
+   * with a rate. Empty for nights before today (in the property's zone) or past the booking horizon.
    */
   roomTypeIds: string[];
   /**
    * The lowest nightly rate of one room among those room types' active rate plans (RateDay
-   * overrides applied) plus its consumption tax (consumptionTax on that rate), before fees; null
-   * when none is open. A "from" price, never a stay total.
+   * overrides applied) with its tax (computeTax on that rate, added unless rates include it),
+   * before fees, in the property's currency; null when none is open. A "from" price, never a stay
+   * total.
    */
-  fromNightlyYen: Yen | null;
+  fromNightly: Money | null;
 }

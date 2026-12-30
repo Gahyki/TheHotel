@@ -1,8 +1,9 @@
 import { optionalFilters } from '@prisma/orm-postgres/orm-client';
 import type { HotelDeps } from '../core/deps.ts';
-import { validationError } from '../core/errors.ts';
+import { type HotelError, isHotelError, validationError } from '../core/errors.ts';
 import type { TierPlace } from '../core/tiers.ts';
-import { assertBookableStay, parseStay } from '../dates/calendar.ts';
+import { assertBookableStay, assertStayLength, parseStay } from '../dates/calendar.ts';
+import { textOf } from '../db/json.ts';
 import { validateOccupancy } from './occupancy.ts';
 import { findOffers } from './offers.ts';
 import type { PropertySearchHit, SearchQuery, SearchResult } from './types.ts';
@@ -18,20 +19,36 @@ import {
 } from './views.ts';
 
 /**
- * Validates the stay (assertBookableStay) and occupancy; uses getAvailability and quoteRatePlan. An
- * area code is unique only within its region, so `area` needs `region` (else VALIDATION_FAILED), and
- * minTier must be the id of a tier (else VALIDATION_FAILED).
+ * Validates the stay and occupancy; uses getAvailability and quoteRatePlan. Each property judges
+ * the stay in its own zone (assertBookableStay): one where check-in is already past or beyond the
+ * horizon is left out, and when that leaves none of the matching properties the first refusal is
+ * thrown (STAY_IN_PAST, STAY_TOO_FAR_AHEAD). An area code is unique only within its region, so
+ * `area` needs `region` (else VALIDATION_FAILED), and minTier must be the id of a tier (else
+ * VALIDATION_FAILED).
  */
 export async function searchProperties(deps: HotelDeps, query: SearchQuery): Promise<SearchResult> {
   const stay = parseStay(query.stay ?? {});
-  assertBookableStay(stay, { now: deps.clock.now(), settings: deps.settings });
+  assertStayLength(stay, deps.settings);
   const occupancy = validateOccupancy(query.occupancy, deps.settings);
   const { region, area, minTier } = query;
   assertPlaceFilter({ region, area });
   const min = minTier === undefined ? undefined : await findMinTier(deps, minTier);
-  const properties = await deps.db.orm.public.Property.where({ active: true })
+  const candidates = await deps.db.orm.public.Property.where({ active: true })
     .with(optionalFilters({ region, area }))
     .all();
+  const now = deps.clock.now();
+  const refusals: HotelError[] = [];
+  const properties = candidates.filter((property) => {
+    try {
+      assertBookableStay(stay, { now, timeZone: property.timezone, settings: deps.settings });
+      return true;
+    } catch (error) {
+      if (!isHotelError(error)) throw error;
+      refusals.push(error);
+      return false;
+    }
+  });
+  if (properties.length === 0 && refusals[0]) throw refusals[0];
   const offers = await findOffers(deps, { properties, stay, occupancy, minTier: min });
   const matching = properties.filter((property) => offers.has(property.id));
   const ids = matching.map((property) => property.id);
@@ -45,14 +62,15 @@ export async function searchProperties(deps: HotelDeps, query: SearchQuery): Pro
     return {
       propertyId: property.id,
       slug: property.slug,
-      name: property.name,
-      tagline: property.tagline,
+      name: textOf(property.name),
+      tagline: textOf(property.tagline),
       region: placeView(places.region(property.region)),
       area: placeView(places.area(property.region, property.area)),
       rating: ratingSummary(stats.get(property.id)),
       photo: covers.get(property.id) ?? null,
-      fromTotalYen: Math.min(
-        ...propertyOffers.flatMap((offer) => offer.ratePlans.map((plan) => plan.quote.totalYen)),
+      currency: property.currency,
+      fromTotal: Math.min(
+        ...propertyOffers.flatMap((offer) => offer.ratePlans.map((plan) => plan.quote.total)),
       ),
       offers: propertyOffers,
     };

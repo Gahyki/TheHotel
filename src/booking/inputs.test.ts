@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { PaymentMethod } from '../payments/port.ts';
-import { parseCancelReason, parsePayment, parseProviderReturn } from './inputs.ts';
+import { parsePayment as parse, parseCancelReason, parseProviderReturn } from './inputs.ts';
+
+// The ids a site registered: anything else is refused.
+const METHODS = ['card', 'qr_wallet'];
+const parsePayment = (payment: Parameters<typeof parse>[0]) => parse(payment, METHODS);
 
 function issuesOf(run: () => unknown): unknown {
   try {
@@ -14,8 +18,8 @@ function issuesOf(run: () => unknown): unknown {
 }
 
 describe('parsePayment', () => {
-  it('takes a known method and a token of up to 2,048 characters Postgres stores', () => {
-    expect(parsePayment({ method: 'alipay' })).toEqual({ method: 'alipay', token: null });
+  it('takes a registered method and a token of up to 2,048 characters Postgres stores', () => {
+    expect(parsePayment({ method: 'qr_wallet' })).toEqual({ method: 'qr_wallet', token: null });
     expect(parsePayment({ method: 'card', token: '😀'.repeat(2048) })).toEqual({
       method: 'card',
       token: '😀'.repeat(2048),
@@ -26,7 +30,7 @@ describe('parsePayment', () => {
       });
     }
     expect(
-      issuesOf(() => parsePayment({ method: 'paypal' as PaymentMethod, token: 'x\u0000' })),
+      issuesOf(() => parsePayment({ method: 'gift_card' as PaymentMethod, token: 'x\u0000' })),
     ).toEqual({
       issues: [
         { path: 'payment.method', code: 'VALIDATION_FAILED' },
@@ -34,6 +38,11 @@ describe('parsePayment', () => {
       ],
     });
     expect(issuesOf(() => parsePayment(undefined))).toEqual({
+      issues: [{ path: 'payment.method', code: 'VALIDATION_FAILED' }],
+    });
+    // A method is the site's to register: the same id is refused where it is not registered.
+    expect(issuesOf(() => parse({ method: 'gift_card' }, ['gift_card']))).toBe('accepted');
+    expect(issuesOf(() => parse({ method: 'card' }, []))).toEqual({
       issues: [{ path: 'payment.method', code: 'VALIDATION_FAILED' }],
     });
   });
@@ -60,18 +69,18 @@ describe('parseProviderReturn', () => {
     const entries = (count: number) =>
       Object.fromEntries(Array.from({ length: count }, (_, i) => [`k${i}`, 'v']));
     for (const value of [
-      { pg_token: 'a\u0000b' },
+      { return_token: 'a\u0000b' },
       { 'pg\u0000token': 'abc' },
-      { pg_token: 'a\ud800b' },
+      { return_token: 'a\ud800b' },
       { '\udc00': 'abc' },
       entries(21),
       { ['n'.repeat(65)]: 'v' },
-      { pg_token: '𠀋'.repeat(2049) },
-      { pg_token: 'v'.repeat(2049) },
-      { pg_token: 123 },
+      { return_token: '𠀋'.repeat(2049) },
+      { return_token: 'v'.repeat(2049) },
+      { return_token: 123 },
       { nested: { a: 'b' } },
-      ['pg_token', 'abc'],
-      'pg_token=abc',
+      ['return_token', 'abc'],
+      'return_token=abc',
     ]) {
       expect(issuesOf(() => parseProviderReturn(value))).toEqual(refused);
     }

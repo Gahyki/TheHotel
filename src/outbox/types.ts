@@ -1,5 +1,13 @@
 import type { HotelDeps } from '../core/deps.ts';
-import type { BookingStatus, IsoDate, Locale, LocalTime, Yen } from '../core/types.ts';
+import type {
+  BookingStatus,
+  CurrencyCode,
+  IsoDate,
+  Locale,
+  LocalTime,
+  Money,
+  TimeZone,
+} from '../core/types.ts';
 import type { PriceLineKind } from '../pricing/types.ts';
 
 export type MessageKind = 'booking_confirmation' | 'booking_cancellation';
@@ -8,47 +16,57 @@ export type MessageStatus = 'pending' | 'sending' | 'sent' | 'failed' | 'cancell
 
 /** Everything a template needs, already in the guest's language where it is text. */
 export interface BookingMessagePayload {
-  version: 1;
+  /** 2: amounts in minor units of currency, any zone and currency. */
+  version: 2;
   bookingId: string;
   reference: string;
   status: BookingStatus;
   locale: Locale;
   guestName: string;
   propertyName: string;
+  /**
+   * The address on one line: the property's form for the guest's locale (addressForms) when it has
+   * one, else formatAddress of the address as the country writes it. The structured address is on
+   * the property (PropertyDetail.address) for a site that formats it its own way.
+   */
   propertyAddress: string;
   roomTypeName: string;
   checkIn: IsoDate;
   checkOut: IsoDate;
   checkInTime: LocalTime;
   checkOutTime: LocalTime;
-  timezone: 'Asia/Tokyo';
+  /** The property's IANA zone: the dates and times above are local to it. */
+  timezone: TimeZone;
   nights: number;
   rooms: number;
   adults: number;
   children: number;
-  currency: 'JPY';
+  /** ISO 4217: every amount below is in its minor unit (formatMoney). */
+  currency: CurrencyCode;
   /** The booking's price lines in quote order. */
   lines: BookingMessageLine[];
-  roomSubtotalYen: Yen;
-  feesYen: Yen;
-  taxYen: Yen;
-  /** Tax-inclusive. */
-  totalYen: Yen;
+  roomSubtotal: Money;
+  feeTotal: Money;
+  taxAmount: Money;
+  /** True when the room and fee lines include the tax (taxAmount is then part of total). */
+  taxIncluded: boolean;
+  /** What the guest pays. */
+  total: Money;
   policyText: string;
-  cancellationFeeYen: Yen | null;
-  refundYen: Yen | null;
+  cancellationFee: Money | null;
+  refundAmount: Money | null;
 }
 
 /** A PriceLine with its name already in the guest's language. */
 export interface BookingMessageLine {
   kind: PriceLineKind;
   code: string;
-  /** The fee's name on fee lines; null on room nights and tax, which the template labels. */
+  /** The fee's or tax's name; null on room nights, which the template labels. */
   name: string | null;
   date: IsoDate | null;
   quantity: number;
-  unitYen: Yen;
-  amountYen: Yen;
+  unitAmount: Money;
+  amount: Money;
 }
 
 export interface OutboundMessageView {

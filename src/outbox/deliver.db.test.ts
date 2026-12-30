@@ -2,7 +2,7 @@ import { beforeEach, expect, it } from 'vitest';
 import { createHotelDeps } from '../core/deps.ts';
 import { HotelError } from '../core/errors.ts';
 import type { IsoDate, PolicySnapshot } from '../core/types.ts';
-import { hotelLocalToInstant } from '../dates/calendar.ts';
+import { localToInstant } from '../dates/calendar.ts';
 import type { HotelDb } from '../db/client.ts';
 import { toJsonColumn } from '../db/json.ts';
 import type { PriceQuote } from '../pricing/types.ts';
@@ -10,9 +10,12 @@ import { insertBookingFixture } from '../testing/bookings.ts';
 import { createTestClock, FIXED_NOW, type TestClock } from '../testing/clock.ts';
 import {
   buildPropertyFixture,
+  FIXTURE_CURRENCY,
+  FIXTURE_TIME_ZONE,
   insertInventory,
   insertPropertyFixture,
 } from '../testing/fixtures.ts';
+import { TEST_SETTINGS } from '../testing/settings.ts';
 import { describeDb } from '../testing/vitest.ts';
 import { deliverPendingMessages, STALE_CLAIM_MINUTES } from './deliver.ts';
 import type {
@@ -28,15 +31,15 @@ const MINUTE = 60_000;
 
 function payload(bookingId: string, reference: string): BookingMessagePayload {
   return {
-    version: 1,
+    version: 2,
     bookingId,
     reference,
     status: 'confirmed',
     locale: 'ja',
     guestName: '山田 花子',
-    propertyName: '北谷ショアレジデンス',
-    propertyAddress: '沖縄県中頭郡北谷町美浜0-4-7',
-    roomTypeName: 'ダブルキング',
+    propertyName: '見本ベイハウス',
+    propertyAddress: '見本県見本町1-2-3',
+    roomTypeName: 'ツイン',
     checkIn: d('2028-02-28'),
     checkOut: d('2028-03-01'),
     checkInTime: '15:00',
@@ -48,13 +51,14 @@ function payload(bookingId: string, reference: string): BookingMessagePayload {
     children: 0,
     currency: 'JPY',
     lines: [],
-    roomSubtotalYen: 60_000,
-    feesYen: 0,
-    taxYen: 6_000,
-    totalYen: 66_000,
+    roomSubtotal: 60_000,
+    feeTotal: 0,
+    taxAmount: 6_000,
+    taxIncluded: false,
+    total: 66_000,
     policyText: 'チェックイン48時間前までキャンセル無料',
-    cancellationFeeYen: null,
-    refundYen: null,
+    cancellationFee: null,
+    refundAmount: null,
   };
 }
 
@@ -112,7 +116,11 @@ function delivery(
   transport: MailTransport,
   renderer = render,
 ): DeliveryDeps {
-  return { ...createHotelDeps({ db, clock }), transport, render: renderer };
+  return {
+    ...createHotelDeps({ db, clock, settings: TEST_SETTINGS }),
+    transport,
+    render: renderer,
+  };
 }
 
 describeDb('deliverPendingMessages', (database) => {
@@ -263,17 +271,19 @@ describeDb('deliverPendingMessages', (database) => {
       total: 2,
     });
     const quote: PriceQuote = {
-      version: 1,
-      currency: 'JPY',
+      version: 2,
+      currency: FIXTURE_CURRENCY,
       nights: 2,
       rooms: 1,
       lines: [],
-      roomSubtotalYen: 60_000,
-      feesYen: 0,
-      taxableYen: 60_000,
-      taxYen: 6_000,
-      totalYen: 66_000,
+      roomSubtotal: 60_000,
+      feeTotal: 0,
+      taxableAmount: 60_000,
+      taxAmount: 6_000,
+      total: 66_000,
+      taxName: { en: 'Tax' },
       taxBasisPoints: 1000,
+      taxIncluded: false,
       taxRounding: 'floor',
     };
     const snapshot: PolicySnapshot = {
@@ -281,10 +291,10 @@ describeDb('deliverPendingMessages', (database) => {
       refundable: true,
       policyCode: 'flex48',
       rules: fixture.policy.rules,
-      timezone: 'Asia/Tokyo',
+      timezone: FIXTURE_TIME_ZONE,
       checkIn: d('2028-02-28'),
       checkInTime: '15:00',
-      checkInAt: hotelLocalToInstant(d('2028-02-28'), '15:00').toISOString(),
+      checkInAt: localToInstant(d('2028-02-28'), '15:00', FIXTURE_TIME_ZONE).toISOString(),
     };
     const { bookingId } = await insertBookingFixture(db, {
       n: 7011,

@@ -3,11 +3,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AdminGuard } from '../admin/types.ts';
 import type { BookingView, PlaceBookingResult } from '../booking/types.ts';
 import { createHotelDeps } from '../core/deps.ts';
+import type { ErrorCode } from '../core/errors.ts';
 import { HotelError } from '../core/errors.ts';
 import type { HotelDb } from '../db/client.ts';
-import { errorMessage } from '../i18n/messages.ts';
+import { i18nFor } from '../i18n/i18n.ts';
 import type { PaymentPort } from '../payments/port.ts';
 import { createTestClock } from '../testing/clock.ts';
+import { TEST_SETTINGS } from '../testing/settings.ts';
 import { createBookingApi } from './api.ts';
 import { createRoutes, isAdminRoute, type Method } from './routes.ts';
 import type { BookingApiEvent, BookingApiOptions } from './types.ts';
@@ -50,9 +52,6 @@ vi.mock('../admin/services.ts', () => ({
   listPropertiesForAdmin: vi.fn(),
   setInventory: vi.fn(),
 }));
-vi.mock('../i18n/messages.ts', () => ({
-  errorMessage: (code: string, locale: string) => `${locale}:${code}`,
-}));
 
 const admin = await import('../admin/services.ts');
 const lifecycle = await import('../booking/lifecycle.ts');
@@ -77,8 +76,10 @@ const fakeDb = {
 const deps = createHotelDeps({
   db: fakeDb,
   clock: createTestClock(),
-  settings: { clientIpHeader: 'x-client-ip', clientKeySecret: SECRET },
+  settings: { ...TEST_SETTINGS, clientIpHeader: 'x-client-ip', clientKeySecret: SECRET },
 });
+const errorMessage = (code: ErrorCode, locale: string) =>
+  i18nFor(deps.settings).errorMessage(code, locale);
 const port = { name: 'port' } as unknown as PaymentPort;
 const allowAll: AdminGuard = () => ({ id: 'staff-1', displayName: 'Staff' });
 
@@ -97,7 +98,7 @@ const bookingView = {
     phoneE164: '+886912345678',
   },
   specialRequests: 'Late arrival',
-  payment: { method: 'card', paidYen: 50_000, refundedYen: 0, declines: 0, attempts: [] },
+  payment: { method: 'card', paidAmount: 50_000, refundedAmount: 0, declines: 0, attempts: [] },
 } as unknown as BookingView;
 
 function api(options: Partial<BookingApiOptions> = {}) {
@@ -144,11 +145,14 @@ describe('routing and envelopes', () => {
   it('is a plain function and answers reads with the data envelope', async () => {
     vi.mocked(list.listProperties).mockResolvedValue({ properties: [], rating: null });
     const { handle } = api();
-    const response = await handle(get('/properties?region=okinawa&area=chatan'));
+    const response = await handle(get('/properties?region=example-coast&area=example-bay'));
     expect(response.status).toBe(200);
     expect(response.headers.get('cache-control')).toBe('no-store');
     expect(await json(response)).toEqual({ data: { properties: [], rating: null } });
-    expect(list.listProperties).toHaveBeenCalledWith(deps, { region: 'okinawa', area: 'chatan' });
+    expect(list.listProperties).toHaveBeenCalledWith(deps, {
+      region: 'example-coast',
+      area: 'example-bay',
+    });
   });
 
   it('serves health from the database', async () => {
@@ -222,11 +226,13 @@ describe('routing and envelopes', () => {
     const TIER = '00000000-0000-4000-8002-000000001001';
     vi.mocked(search.searchProperties).mockResolvedValue({ hits: [] } as never);
     const response = await api().handle(
-      get(`/search?region=okinawa&checkIn=2028-02-28&checkOut=2028-03-01&adults=3&minTier=${TIER}`),
+      get(
+        `/search?region=example-coast&checkIn=2028-02-28&checkOut=2028-03-01&adults=3&minTier=${TIER}`,
+      ),
     );
     expect(response.status).toBe(200);
     expect(search.searchProperties).toHaveBeenCalledWith(deps, {
-      region: 'okinawa',
+      region: 'example-coast',
       area: undefined,
       stay: { checkIn: '2028-02-28', checkOut: '2028-03-01' },
       occupancy: { adults: 3, children: 0, rooms: 1 },
@@ -246,46 +252,48 @@ describe('routing and envelopes', () => {
   it('gives a property page live offers only when dates are asked for', async () => {
     vi.mocked(property.getPropertyDetail).mockResolvedValue({ slug: 'a' } as never);
     const { handle } = api();
-    await handle(get('/properties/chatan-shore'));
+    await handle(get('/properties/example-bay-suites'));
     expect(property.getPropertyDetail).toHaveBeenLastCalledWith(
       deps,
-      { slug: 'chatan-shore' },
+      { slug: 'example-bay-suites' },
       { stay: undefined, occupancy: { adults: 2, children: 0, rooms: 1 } },
     );
     await handle(
-      get('/properties/chatan-shore?checkIn=2028-02-28&checkOut=2028-03-01&rooms=2&children=1'),
+      get(
+        '/properties/example-bay-suites?checkIn=2028-02-28&checkOut=2028-03-01&rooms=2&children=1',
+      ),
     );
     expect(property.getPropertyDetail).toHaveBeenLastCalledWith(
       deps,
-      { slug: 'chatan-shore' },
+      { slug: 'example-bay-suites' },
       {
         stay: { checkIn: '2028-02-28', checkOut: '2028-03-01' },
         occupancy: { adults: 2, children: 1, rooms: 2 },
       },
     );
-    const half = await handle(get('/properties/chatan-shore?checkIn=2028-02-28'));
+    const half = await handle(get('/properties/example-bay-suites?checkIn=2028-02-28'));
     expect(half.status).toBe(400);
   });
 
   it('serves reviews and the calendar of the property the slug names', async () => {
     vi.mocked(property.listReviews).mockResolvedValue([]);
     vi.mocked(calendar.getPropertyCalendar).mockResolvedValue([
-      { date: '2028-02-29', roomTypeIds: ['r1'], fromNightlyYen: 33_000 } as never,
+      { date: '2028-02-29', roomTypeIds: ['r1'], fromNightly: 33_000 } as never,
     ]);
     const { handle } = api();
-    const reviews = await handle(get('/properties/chatan-shore/reviews?limit=5&order=top'));
+    const reviews = await handle(get('/properties/example-bay-suites/reviews?limit=5&order=top'));
     expect(await json(reviews)).toEqual({ data: [] });
-    expect(views.findActiveProperty).toHaveBeenCalledWith(deps, { slug: 'chatan-shore' });
+    expect(views.findActiveProperty).toHaveBeenCalledWith(deps, { slug: 'example-bay-suites' });
     expect(property.listReviews).toHaveBeenCalledWith(deps, PROPERTY_ID, {
       limit: 5,
       order: 'top',
     });
     const nights = await handle(
-      get('/properties/chatan-shore/calendar?from=2028-02-01&to=2028-03-01&adults=1'),
+      get('/properties/example-bay-suites/calendar?from=2028-02-01&to=2028-03-01&adults=1'),
     );
     expect(nights.status).toBe(200);
     expect(await json(nights)).toEqual({
-      data: [{ date: '2028-02-29', roomTypeIds: ['r1'], fromNightlyYen: 33_000 }],
+      data: [{ date: '2028-02-29', roomTypeIds: ['r1'], fromNightly: 33_000 }],
     });
     expect(calendar.getPropertyCalendar).toHaveBeenCalledWith(deps, {
       propertyId: PROPERTY_ID,
@@ -336,15 +344,20 @@ describe('locale', () => {
     const message = async (path: string, headers: Record<string, string> = {}) =>
       (await json(await handle(get(path, headers)))).error?.message;
     expect(await message(`/holds/${HOLD_ID}?locale=ja`, { 'accept-language': 'ko' })).toBe(
-      'ja:HOLD_NOT_FOUND',
+      errorMessage('HOLD_NOT_FOUND', 'ja'),
     );
     expect(await message(`/holds/${HOLD_ID}`, { 'accept-language': 'zh-Hant-TW,en;q=0.5' })).toBe(
-      'zh-TW:HOLD_NOT_FOUND',
+      errorMessage('HOLD_NOT_FOUND', 'zh-TW'),
     );
-    expect(await message(`/holds/${HOLD_ID}?locale=fr`, { 'accept-language': 'ko' })).toBe(
-      'ko:HOLD_NOT_FOUND',
+    // A locale the site does not offer is ignored; one it offers without a catalog falls back.
+    expect(await message(`/holds/${HOLD_ID}?locale=de`, { 'accept-language': 'ko' })).toBe(
+      errorMessage('HOLD_NOT_FOUND', 'ko'),
     );
-    expect(await message(`/holds/${HOLD_ID}`)).toBe('en:HOLD_NOT_FOUND');
+    expect(await message(`/holds/${HOLD_ID}?locale=fr`)).toBe(errorMessage('HOLD_NOT_FOUND', 'en'));
+    expect(await message(`/holds/${HOLD_ID}`)).toBe(errorMessage('HOLD_NOT_FOUND', 'en'));
+    expect(
+      new Set(['ja', 'zh-TW', 'ko', 'en'].map((l) => errorMessage('HOLD_NOT_FOUND', l))).size,
+    ).toBe(4);
   });
 
   it('keeps an error code and details when it translates the message', async () => {
@@ -363,7 +376,7 @@ describe('locale', () => {
     expect(response.status).toBe(400);
     expect((await json(response)).error).toEqual({
       code: 'OCCUPANCY_INVALID',
-      message: 'ko:OCCUPANCY_INVALID',
+      message: errorMessage('OCCUPANCY_INVALID', 'ko'),
       details: { issues },
     });
   });
@@ -456,7 +469,7 @@ describe('request bodies', () => {
     const booking = await handle(
       send('POST', '/bookings', {
         holdId: HOLD_ID,
-        guest: guestBody({ email: 7, locale: 'fr' }),
+        guest: guestBody({ email: 7, locale: 7 }),
         payment: { method: 7 },
         acceptTerms: 'yes',
       }),
@@ -697,7 +710,7 @@ describe('guestAccess', () => {
   };
   const payment = (body: object) => () =>
     send('POST', `/bookings/${BOOKING_ID.toUpperCase()}/payment`, body);
-  const providerReturn = { pg_token: 'pg_1' };
+  const providerReturn = { return_token: 'pg_1' };
   const guarded = (): Array<[string, () => Request, string, string, string]> => [
     ['GET hold', () => get(`/holds/${HOLD_ID}`), 'hold', 'read', 'HOLD_NOT_FOUND'],
     [
@@ -718,7 +731,7 @@ describe('guestAccess', () => {
     ],
     [
       'POST payment with a return',
-      payment({ payment: { method: 'kakao_pay' }, providerReturn }),
+      payment({ payment: { method: 'redirect_wallet' }, providerReturn }),
       'booking',
       'pay',
       'BOOKING_NOT_FOUND',
@@ -895,7 +908,7 @@ describe('holds and bookings', () => {
         {
           holdId: HOLD_ID,
           guest: guestBody({ locale: 'zh-TW' }),
-          payment: { method: 'alipay' },
+          payment: { method: 'qr_wallet' },
           acceptTerms: true,
         },
         { 'x-client-ip': '203.0.113.9' },
@@ -926,7 +939,7 @@ describe('holds and bookings', () => {
         marketingEmailConsent: false,
         specialRequests: null,
       },
-      payment: { method: 'alipay', token: null },
+      payment: { method: 'qr_wallet', token: null },
       acceptTerms: true,
       clientIp: '203.0.113.9',
     });
@@ -990,14 +1003,14 @@ describe('holds and bookings', () => {
         ]),
       );
       const response = await retry({
-        payment: { method: 'kakao_pay', token: 't' },
+        payment: { method: 'redirect_wallet', token: 't' },
         providerReturn,
       });
       expect(response.status).toBe(200);
       const input = vi.mocked(place.retryPayment).mock.calls[0]?.[1];
       expect(input).toEqual({
         bookingId: BOOKING_ID,
-        payment: { method: 'kakao_pay', token: 't' },
+        payment: { method: 'redirect_wallet', token: 't' },
         providerReturn,
         clientIp: null,
       });
@@ -1007,15 +1020,15 @@ describe('holds and bookings', () => {
       expect(text).not.toContain('+886912345678');
     });
 
-    it('passes pg_token style returns and nothing when the body is empty', async () => {
+    it('passes return_token style returns and nothing when the body is empty', async () => {
       vi.mocked(place.retryPayment).mockResolvedValue({
         outcome: 'confirmed',
         booking: bookingView,
       });
-      await retry({ providerReturn: { pg_token: 'abc123' } });
+      await retry({ providerReturn: { return_token: 'abc123' } });
       expect(vi.mocked(place.retryPayment).mock.calls[0]?.[1]).toEqual({
         bookingId: BOOKING_ID,
-        providerReturn: { pg_token: 'abc123' },
+        providerReturn: { return_token: 'abc123' },
         clientIp: null,
       });
       await retry({});
@@ -1030,7 +1043,7 @@ describe('holds and bookings', () => {
         outcome: 'confirmed',
         booking: bookingView,
       });
-      const providerReturn = { pg_token: 'a\u0000b', ['n'.repeat(65)]: 'v' };
+      const providerReturn = { return_token: 'a\u0000b', ['n'.repeat(65)]: 'v' };
       expect((await retry({ providerReturn })).status).toBe(200);
       expect(vi.mocked(place.retryPayment).mock.calls[0]?.[1].providerReturn).toEqual(
         providerReturn,
@@ -1041,11 +1054,11 @@ describe('holds and bookings', () => {
 
     it('refuses a providerReturn that is not string pairs', async () => {
       for (const providerReturn of [
-        { pg_token: 123 },
-        { pg_token: null },
+        { return_token: 123 },
+        { return_token: null },
         { nested: { a: 'b' } },
-        ['pg_token', 'abc'],
-        'pg_token=abc',
+        ['return_token', 'abc'],
+        'return_token=abc',
       ]) {
         const response = await retry({ providerReturn });
         expect(response.status).toBe(400);

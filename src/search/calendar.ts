@@ -7,11 +7,11 @@ import {
   eachNight,
   nightsBetween,
   parseIsoDate,
-  todayInHotelZone,
+  todayInZone,
 } from '../dates/calendar.ts';
 import { getAvailability } from '../inventory/availability.ts';
 import { fitsOccupancy } from '../inventory/occupancy.ts';
-import { consumptionTax } from '../pricing/quote.ts';
+import { computeTax } from '../pricing/quote.ts';
 import { validateOccupancy } from './occupancy.ts';
 import type { PropertyCalendarNight, PropertyCalendarQuery } from './types.ts';
 import { compareText, findActiveProperty } from './views.ts';
@@ -20,9 +20,10 @@ const MAX_CALENDAR_NIGHTS = 92;
 
 /**
  * One entry per night of [from, to): the room types open for the occupancy and the lowest nightly
- * "from" price. Read-only, like getAvailability (expired holds do not count). Throws
- * PROPERTY_NOT_FOUND, OCCUPANCY_INVALID, and VALIDATION_FAILED (issue on `to`) when to is not after
- * from or the range exceeds 92 nights.
+ * "from" price, in the property's currency. Today and the horizon are the property's own (its
+ * zone). Read-only, like getAvailability (expired holds do not count). Throws PROPERTY_NOT_FOUND,
+ * OCCUPANCY_INVALID, and VALIDATION_FAILED (issue on `to`) when to is not after from or the range
+ * exceeds 92 nights.
  */
 export async function getPropertyCalendar(
   deps: HotelDeps,
@@ -64,11 +65,16 @@ export async function getPropertyCalendar(
       new Map(entry.nights.map((night) => [night.date, night.available])),
     ]),
   );
-  const today = todayInHotelZone(deps.clock.now());
+  const today = todayInZone(deps.clock.now(), property.timezone);
+  const tax = {
+    basisPoints: property.taxBasisPoints,
+    included: property.pricesIncludeTax,
+    rounding: property.taxRounding,
+  };
   const lastCheckIn = addDays(today, deps.settings.bookingHorizonDays);
   return eachNight(range).map((date): PropertyCalendarNight => {
     if (compareIsoDates(date, today) < 0 || compareIsoDates(date, lastCheckIn) > 0) {
-      return { date, roomTypeIds: [], fromNightlyYen: null };
+      return { date, roomTypeIds: [], fromNightly: null };
     }
     const open = roomTypes.filter(
       (room) => (freeByRoom.get(room.id)?.get(date) ?? 0) >= occupancy.rooms,
@@ -76,23 +82,23 @@ export async function getPropertyCalendar(
     const prices = open.flatMap((room) =>
       room.ratePlans.map((plan) => {
         const rate = nightlyRate(plan, date);
-        return rate + consumptionTax(rate, property.consumptionTaxBasisPoints);
+        return tax.included ? rate : rate + computeTax(rate, tax);
       }),
     );
     return {
       date,
       roomTypeIds: open.map((room) => room.id),
-      fromNightlyYen: prices.length > 0 ? Math.min(...prices) : null,
+      fromNightly: prices.length > 0 ? Math.min(...prices) : null,
     };
   });
 }
 
 function nightlyRate(
   plan: {
-    nightlyRateYen: number;
-    rateDays: ReadonlyArray<{ date: string; nightlyRateYen: number }>;
+    nightlyRate: number;
+    rateDays: ReadonlyArray<{ date: string; nightlyRate: number }>;
   },
   date: IsoDate,
 ): number {
-  return plan.rateDays.find((day) => day.date === date)?.nightlyRateYen ?? plan.nightlyRateYen;
+  return plan.rateDays.find((day) => day.date === date)?.nightlyRate ?? plan.nightlyRate;
 }

@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { createHotelDeps, type HotelDeps } from '../core/deps.ts';
 import { HotelError } from '../core/errors.ts';
 import type { IsoDate, PolicySnapshot, Stay } from '../core/types.ts';
-import { addDays, eachNight, hotelLocalToInstant } from '../dates/calendar.ts';
+import { addDays, eachNight, localToInstant } from '../dates/calendar.ts';
 import type { HotelDb } from '../db/client.ts';
 import { DEADLOCK_DETECTED, sqlStateOf } from '../db/errors.ts';
 import { createHold } from '../inventory/holds.ts';
@@ -18,12 +18,15 @@ import {
 import { createTestClock, FIXED_NOW } from '../testing/clock.ts';
 import {
   buildPropertyFixture,
+  FIXTURE_CURRENCY,
+  FIXTURE_TIME_ZONE,
   insertInventory,
   insertPropertyFixture,
   type PropertyFixture,
 } from '../testing/fixtures.ts';
 import { expireHoldNow } from '../testing/holds.ts';
 import { fixtureId } from '../testing/ids.ts';
+import { TEST_SETTINGS } from '../testing/settings.ts';
 import { describeDb } from '../testing/vitest.ts';
 import {
   getInventoryCalendar,
@@ -50,7 +53,7 @@ const stayOf = (checkIn: string, checkOut: string): Stay => ({
 });
 
 function depsFor(db: HotelDb, now: string = FIXED_NOW): HotelDeps {
-  return createHotelDeps({ db, clock: createTestClock(now) });
+  return createHotelDeps({ db, clock: createTestClock(now), settings: TEST_SETTINGS });
 }
 
 async function codeOf(run: () => Promise<unknown>): Promise<string | null> {
@@ -99,20 +102,22 @@ async function book(
   );
   if (!ratePlan) throw new Error('fixture shape');
   const nights = eachNight(stay).length;
-  const roomSubtotalYen = ratePlan.nightlyRateYen * nights * rooms;
-  const taxYen = Math.floor(roomSubtotalYen / 10);
+  const roomSubtotal = ratePlan.nightlyRate * nights * rooms;
+  const taxAmount = Math.floor(roomSubtotal / 10);
   const quote: PriceQuote = {
-    version: 1,
-    currency: 'JPY',
+    version: 2,
+    currency: FIXTURE_CURRENCY,
     nights,
     rooms,
     lines: [],
-    roomSubtotalYen,
-    feesYen: 0,
-    taxableYen: roomSubtotalYen,
-    taxYen,
-    totalYen: roomSubtotalYen + taxYen,
+    roomSubtotal,
+    feeTotal: 0,
+    taxableAmount: roomSubtotal,
+    taxAmount,
+    total: roomSubtotal + taxAmount,
+    taxName: { en: 'Tax' },
     taxBasisPoints: 1000,
+    taxIncluded: false,
     taxRounding: 'floor',
   };
   const snapshot: PolicySnapshot = {
@@ -120,10 +125,10 @@ async function book(
     refundable: true,
     policyCode: fixture.policy.code,
     rules: fixture.policy.rules,
-    timezone: 'Asia/Tokyo',
+    timezone: FIXTURE_TIME_ZONE,
     checkIn: stay.checkIn,
     checkInTime: '15:00',
-    checkInAt: hotelLocalToInstant(stay.checkIn, '15:00').toISOString(),
+    checkInAt: localToInstant(stay.checkIn, '15:00', FIXTURE_TIME_ZONE).toISOString(),
   };
   return insertBookingFixture(db, {
     n,
@@ -651,7 +656,7 @@ describeDb('admin lists', (database) => {
     expect(rows.get('REF0006012')?.guestName).toBe('Emma Wilson');
     expect(rows.get('REF0006015')).toMatchObject({ guestName: null, guestEmail: null });
     const row = rows.get('REF0006012');
-    expect(row?.totalYen).toBe(row?.paidYen);
+    expect(row?.total).toBe(row?.paidAmount);
   });
 
   it('flags money out of step with nothing left to settle it, and an undecided authorize', async () => {
@@ -661,7 +666,7 @@ describeDb('admin lists', (database) => {
       new Map(
         (await listBookingsForAdmin(deps, admin, {})).items.map((item) => [
           item.reference,
-          [item.paidYen - item.refundedYen, item.paymentAttention],
+          [item.paidAmount - item.refundedAmount, item.paymentAttention],
         ]),
       );
     const before = await flags();
@@ -670,8 +675,8 @@ describeDb('admin lists', (database) => {
       'REF0006014',
     ]);
     const unpaid = ids[6012] as string;
-    const total = (await db.orm.public.Booking.where({ id: unpaid }).first())?.paidYen ?? 0;
-    await db.orm.public.Booking.where({ id: unpaid }).updateFirst({ paidYen: 0 });
+    const total = (await db.orm.public.Booking.where({ id: unpaid }).first())?.paidAmount ?? 0;
+    await db.orm.public.Booking.where({ id: unpaid }).updateFirst({ paidAmount: 0 });
     expect((await flags()).get('REF0006012')).toEqual([0, true]);
     const capture = await db.orm.public.PaymentAttempt.create({
       bookingId: unpaid,
@@ -679,14 +684,15 @@ describeDb('admin lists', (database) => {
       attemptNo: 2,
       method: 'card',
       status: 'timed_out',
-      amountYen: total,
+      amount: total,
+      currency: FIXTURE_CURRENCY,
       idempotencyKey: `test:${unpaid}:capture:2`,
       requestedAt: new Date(FIXED_NOW),
     });
     expect((await flags()).get('REF0006012')).toEqual([0, false]);
     const cancelled = ids[6014] as string;
-    const paid = (await db.orm.public.Booking.where({ id: cancelled }).first())?.paidYen ?? 0;
-    await db.orm.public.Booking.where({ id: cancelled }).updateFirst({ cancellationFeeYen: paid });
+    const paid = (await db.orm.public.Booking.where({ id: cancelled }).first())?.paidAmount ?? 0;
+    await db.orm.public.Booking.where({ id: cancelled }).updateFirst({ cancellationFee: paid });
     expect((await flags()).get('REF0006014')).toEqual([paid, false]);
     const undecided = await db.orm.public.PaymentAttempt.create({
       bookingId: cancelled,
@@ -694,15 +700,16 @@ describeDb('admin lists', (database) => {
       attemptNo: 9,
       method: 'card',
       status: 'timed_out',
-      amountYen: paid,
+      amount: paid,
+      currency: FIXTURE_CURRENCY,
       idempotencyKey: `test:${cancelled}:authorize:9`,
       requestedAt: new Date(FIXED_NOW),
     });
     expect((await flags()).get('REF0006014')).toEqual([paid, true]);
     await db.orm.public.PaymentAttempt.where({ id: undecided.id }).deleteFirst();
     await db.orm.public.PaymentAttempt.where({ id: capture.id }).deleteFirst();
-    await db.orm.public.Booking.where({ id: unpaid }).updateFirst({ paidYen: total });
-    await db.orm.public.Booking.where({ id: cancelled }).updateFirst({ cancellationFeeYen: null });
+    await db.orm.public.Booking.where({ id: unpaid }).updateFirst({ paidAmount: total });
+    await db.orm.public.Booking.where({ id: cancelled }).updateFirst({ cancellationFee: null });
   });
 
   it('refuses a bad filter', async () => {

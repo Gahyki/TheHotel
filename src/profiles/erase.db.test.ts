@@ -4,7 +4,8 @@ import type { HotelDb, HotelTx } from '../db/client.ts';
 import { runTransaction } from '../db/tx.ts';
 import { paymentIdempotencyKey } from '../payments/port.ts';
 import { createTestClock } from '../testing/clock.ts';
-import { insertInventory, insertPropertyFixture } from '../testing/fixtures.ts';
+import { FIXTURE_CURRENCY, insertInventory, insertPropertyFixture } from '../testing/fixtures.ts';
+import { TEST_SETTINGS } from '../testing/settings.ts';
 import { describeDb } from '../testing/vitest.ts';
 import {
   d,
@@ -112,7 +113,7 @@ function leaks(rows: string[], needles: string[]): string[] {
 
 describeDb('eraseProfile', (database) => {
   const clock = createTestClock();
-  const deps = () => ({ db: database().db, clock, settings: resolveSettings() });
+  const deps = () => ({ db: database().db, clock, settings: resolveSettings(TEST_SETTINGS) });
 
   beforeAll(async () => {
     const { db } = database();
@@ -164,7 +165,7 @@ describeDb('eraseProfile', (database) => {
       cancelledBy: 'admin',
       cancellationCode: 'staff_cancelled',
       cancellationReason: 'Wang Xiaoming phoned to cancel',
-      cancellationFeeYen: 0,
+      cancellationFee: 0,
     });
     await message(db, first.bookingId, who, 'pending', { status: 'pending' });
     await message(db, first.bookingId, who, 'sent', { status: 'sent' });
@@ -178,14 +179,15 @@ describeDb('eraseProfile', (database) => {
       bookingId: second.bookingId,
       operation: 'authorize',
       attemptNo: 2,
-      method: 'kakao_pay',
+      method: 'redirect_wallet',
       status: 'declined',
-      amountYen: 33_000,
+      amount: 33_000,
+      currency: FIXTURE_CURRENCY,
       idempotencyKey: paymentIdempotencyKey(second.bookingId, 'authorize', 2),
       declineCode: 'wallet_cancelled',
       errorMessage: `${who.givenNameLatin} cancelled at the wallet`,
       providerResponse: { buyer: who.email },
-      providerReturn: { pg_token: 'token', partner_user_id: who.email },
+      providerReturn: { return_token: 'token', partner_user_id: who.email },
       action: { type: 'redirect', url: `https://pay.example.test/?tel=${who.phoneE164}` },
       requestedAt: confirmedAt,
       completedAt: confirmedAt,
@@ -242,8 +244,8 @@ describeDb('eraseProfile', (database) => {
       bookings.map((b) => [
         b.status,
         b.anonymizedAt,
-        b.totalYen,
-        b.paidYen,
+        b.total,
+        b.paidAmount,
         b.checkIn,
         b.cancellationCode,
       ]),
@@ -278,7 +280,7 @@ describeDb('eraseProfile', (database) => {
     }
     const attempts = await withClient(url, (client) =>
       client.query(
-        `SELECT "status", "amountYen", "declineCode", "errorMessage", "action",
+        `SELECT "status", "amount", "declineCode", "errorMessage", "action",
                 "providerResponse" IS NULL AS "noResponse", "providerReturn" IS NULL AS "noReturn"
          FROM "public"."PaymentAttempt" WHERE "bookingId" = ANY($1::uuid[]) ORDER BY "idempotencyKey"`,
         [[first.bookingId, second.bookingId]],
@@ -378,7 +380,8 @@ describeDb('eraseProfile', (database) => {
       attemptNo: 2,
       method: 'card',
       status: 'declined',
-      amountYen: 33_000,
+      amount: 33_000,
+      currency: FIXTURE_CURRENCY,
       idempotencyKey: paymentIdempotencyKey(booked.bookingId, 'authorize', 2),
       requestedAt: clock.now(),
     });

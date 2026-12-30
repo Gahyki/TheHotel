@@ -2,7 +2,7 @@ import { hasActivePayment } from '../booking/attempts.ts';
 import { cancelBookingRow } from '../booking/records.ts';
 import type { HotelDeps } from '../core/deps.ts';
 import { HotelError } from '../core/errors.ts';
-import { assertBookableStay, eachNight, parseStay } from '../dates/calendar.ts';
+import { assertBookableStay, assertStayLength, eachNight, parseStay } from '../dates/calendar.ts';
 import type { HotelTx } from '../db/client.ts';
 import { toJsonColumn } from '../db/json.ts';
 import { runTransaction } from '../db/tx.ts';
@@ -49,13 +49,14 @@ export async function createHold(deps: HotelDeps, input: CreateHoldInput): Promi
   assertHoldOccupancy(occupancy, settings);
   const stay = parseStay(input.stay);
   const now = deps.clock.now();
-  assertBookableStay(stay, { now, settings });
+  assertStayLength(stay, settings);
   const offer = await loadOffer(deps.db, input.ratePlanId);
   if (!offer || !isBookable(offer)) {
     throw new HotelError('RATE_PLAN_NOT_FOUND', 'Rate plan not found', {
       ratePlanId: input.ratePlanId,
     });
   }
+  assertBookableStay(stay, { now, timeZone: offer.roomType.property.timezone, settings });
   assertOccupancyFits(occupancy, offer.roomType.maxGuests);
   const quote = await quoteRatePlan(deps.db, { ratePlanId: offer.id, stay, occupancy });
   const policy = policyFor(offer, stay.checkIn);
@@ -77,7 +78,7 @@ export async function createHold(deps: HotelDeps, input: CreateHoldInput): Promi
       rooms: occupancy.rooms,
       adults: occupancy.adults,
       children: occupancy.children,
-      quotedTotalYen: quote.totalYen,
+      quotedTotal: quote.total,
       policySnapshot: toJsonColumn(policy),
       clientKey,
       status: 'active',

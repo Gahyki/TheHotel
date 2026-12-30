@@ -1,18 +1,26 @@
 import { describe, expect, it } from 'vitest';
 import type { IsoDate, LocalizedText } from '../core/types.ts';
+import { createI18n } from '../i18n/i18n.ts';
 import type { PriceQuote } from '../pricing/types.ts';
-import { buildBookingMessagePayload, greetingName, type MessageSource } from './enqueue.ts';
+import {
+  addressFor,
+  buildBookingMessagePayload,
+  greetingName,
+  type MessageSource,
+} from './enqueue.ts';
 
-const text = (en: string, ja: string, zhCN: string, zhTW: string, ko: string): LocalizedText => ({
+const text = (en: string, ja: string, hans: string, hant: string, ko: string): LocalizedText => ({
   en,
   ja,
-  zhCN,
-  zhTW,
+  'zh-CN': hans,
+  'zh-TW': hant,
   ko,
 });
+const i18n = createI18n({ locales: ['en', 'ja', 'zh-CN', 'zh-TW', 'ko'], defaultLocale: 'ja' });
+const TAX = text('Tax', '税', '税', '稅', '세금');
 
 const quote: PriceQuote = {
-  version: 1,
+  version: 2,
   currency: 'JPY',
   nights: 2,
   rooms: 1,
@@ -23,8 +31,8 @@ const quote: PriceQuote = {
       name: null,
       date: '2028-02-28' as IsoDate,
       quantity: 1,
-      unitYen: 30_000,
-      amountYen: 30_000,
+      unitAmount: 30_000,
+      amount: 30_000,
       taxable: true,
     },
     {
@@ -33,8 +41,8 @@ const quote: PriceQuote = {
       name: null,
       date: '2028-02-29' as IsoDate,
       quantity: 1,
-      unitYen: 30_000,
-      amountYen: 30_000,
+      unitAmount: 30_000,
+      amount: 30_000,
       taxable: true,
     },
     {
@@ -43,27 +51,29 @@ const quote: PriceQuote = {
       name: text('Cleaning fee', '清掃料', '清洁费', '清潔費', '청소비'),
       date: null,
       quantity: 1,
-      unitYen: 3_000,
-      amountYen: 3_000,
+      unitAmount: 3_000,
+      amount: 3_000,
       taxable: true,
     },
     {
-      kind: 'consumption_tax',
-      code: 'consumption_tax',
-      name: null,
+      kind: 'tax',
+      code: 'tax',
+      name: TAX,
       date: null,
       quantity: 1,
-      unitYen: 6_300,
-      amountYen: 6_300,
+      unitAmount: 6_300,
+      amount: 6_300,
       taxable: false,
     },
   ],
-  roomSubtotalYen: 60_000,
-  feesYen: 3_000,
-  taxableYen: 63_000,
-  taxYen: 6_300,
-  totalYen: 69_300,
+  roomSubtotal: 60_000,
+  feeTotal: 3_000,
+  taxableAmount: 63_000,
+  taxAmount: 6_300,
+  total: 69_300,
+  taxName: TAX,
   taxBasisPoints: 1000,
+  taxIncluded: false,
   taxRounding: 'floor',
 };
 
@@ -86,48 +96,52 @@ function source(overrides: Partial<MessageSource['booking']> = {}): MessageSourc
       children: 1,
       quote,
       policyText: '정책',
-      paidYen: 69_300,
-      cancellationFeeYen: null,
+      paidAmount: 69_300,
+      cancellationFee: null,
       ...overrides,
     },
     property: {
       name: text('Sea House', 'シーハウス', '海之屋', '海之屋', '씨 하우스'),
-      postalCode: '904-0115',
-      prefecture: '沖縄県',
-      municipality: '中頭郡北谷町',
-      streetAddress: '美浜1-1',
-      building: 'A棟',
-      romanizedAddress: '1-1 Mihama, Chatan, Okinawa',
+      address: {
+        countryCode: 'JP',
+        postalCode: '000-0000',
+        administrativeArea: '見本県',
+        locality: '見本市',
+        addressLine1: '見本1-1',
+        addressLine2: 'A棟',
+        forms: { en: '1-1 Mihon, Example City, Example Prefecture 000-0000' },
+      },
+      timezone: 'Asia/Tokyo',
       checkInTime: '15:00',
       checkOutTime: '11:00',
     },
-    roomTypeName: text('Double King', 'ダブルキング', '双大床', '雙大床', '더블 킹'),
+    roomTypeName: text('Garden Room', 'ガーデンルーム', '花园房', '花園房', '가든 룸'),
   };
 }
 
 describe('buildBookingMessagePayload', () => {
   it('names each fee, the property and the room in the booking locale and keeps the totals', () => {
-    const payload = buildBookingMessagePayload('booking_confirmation', source());
-    expect(payload.lines.map((line) => line.name)).toEqual([null, null, '청소비', null]);
+    const payload = buildBookingMessagePayload('booking_confirmation', source(), i18n);
+    expect(payload.lines.map((line) => line.name)).toEqual([null, null, '청소비', '세금']);
     expect(payload.lines[2]).toEqual({
       kind: 'fee',
       code: 'cleaning',
       name: '청소비',
       date: null,
       quantity: 1,
-      unitYen: 3_000,
-      amountYen: 3_000,
+      unitAmount: 3_000,
+      amount: 3_000,
     });
     expect(payload).toMatchObject({
-      version: 1,
+      version: 2,
       bookingId: 'b1',
       reference: 'ABCDE12345',
       status: 'confirmed',
       locale: 'ko',
       guestName: '김민준',
       propertyName: '씨 하우스',
-      propertyAddress: '1-1 Mihama, Chatan, Okinawa',
-      roomTypeName: '더블 킹',
+      propertyAddress: '見本1-1, A棟, 見本市, 見本県, 000-0000',
+      roomTypeName: '가든 룸',
       checkIn: '2028-02-28',
       checkOut: '2028-03-01',
       checkInTime: '15:00',
@@ -138,42 +152,49 @@ describe('buildBookingMessagePayload', () => {
       adults: 2,
       children: 1,
       currency: 'JPY',
-      roomSubtotalYen: 60_000,
-      feesYen: 3_000,
-      taxYen: 6_300,
-      totalYen: 69_300,
+      roomSubtotal: 60_000,
+      feeTotal: 3_000,
+      taxAmount: 6_300,
+      taxIncluded: false,
+      total: 69_300,
       policyText: '정책',
-      cancellationFeeYen: null,
-      refundYen: null,
+      cancellationFee: null,
+      refundAmount: null,
     });
   });
 
-  it('gives Japanese and Chinese readers the Japanese address', () => {
-    const ja = buildBookingMessagePayload('booking_confirmation', source({ locale: 'ja' }));
-    expect(ja.propertyAddress).toBe('〒904-0115 沖縄県中頭郡北谷町美浜1-1 A棟');
-    expect(ja.lines[2]?.name).toBe('清掃料');
-    expect(
-      buildBookingMessagePayload('booking_confirmation', source({ locale: 'zh-TW' })),
-    ).toMatchObject({ propertyName: '海之屋', roomTypeName: '雙大床' });
-    expect(
-      buildBookingMessagePayload('booking_confirmation', source({ locale: 'zh-CN' })).lines[2]
-        ?.name,
-    ).toBe('清洁费');
+  it("gives a reader the property's form of the address in their language, else the address", () => {
+    const build = (locale: string) =>
+      buildBookingMessagePayload('booking_confirmation', source({ locale }), i18n);
+    expect(build('en').propertyAddress).toBe(
+      '1-1 Mihon, Example City, Example Prefecture 000-0000',
+    );
+    expect(build('ja').propertyAddress).toBe('見本1-1, A棟, 見本市, 見本県, 000-0000');
+    expect(build('ja').lines[2]?.name).toBe('清掃料');
+    expect(build('zh-TW')).toMatchObject({ propertyName: '海之屋', roomTypeName: '花園房' });
+    expect(build('zh-CN').lines[2]?.name).toBe('清洁费');
+    const address = source().property.address;
+    expect(addressFor(address, 'en-GB', i18n)).toBe(addressFor(address, 'en', i18n));
+    expect(addressFor({ ...address, forms: null }, 'en', i18n)).toBe(
+      '見本1-1, A棟, 見本市, 見本県, 000-0000',
+    );
   });
 
   it('states the fee kept and the refund on a cancellation', () => {
     const payload = buildBookingMessagePayload(
       'booking_cancellation',
-      source({ status: 'cancelled', cancellationFeeYen: 34_650, locale: 'en' }),
+      source({ status: 'cancelled', cancellationFee: 34_650, locale: 'en' }),
+      i18n,
     );
-    expect(payload.cancellationFeeYen).toBe(34_650);
-    expect(payload.refundYen).toBe(34_650);
+    expect(payload.cancellationFee).toBe(34_650);
+    expect(payload.refundAmount).toBe(34_650);
     expect(payload.lines[2]?.name).toBe('Cleaning fee');
     const unpaid = buildBookingMessagePayload(
       'booking_cancellation',
-      source({ status: 'cancelled', cancellationFeeYen: 0, paidYen: 0 }),
+      source({ status: 'cancelled', cancellationFee: 0, paidAmount: 0 }),
+      i18n,
     );
-    expect(unpaid).toMatchObject({ cancellationFeeYen: 0, refundYen: 0 });
+    expect(unpaid).toMatchObject({ cancellationFee: 0, refundAmount: 0 });
   });
 });
 

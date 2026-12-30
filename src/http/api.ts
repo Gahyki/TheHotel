@@ -1,8 +1,7 @@
 import { requireAdmin } from '../admin/guard.ts';
 import { HotelError, isHotelError } from '../core/errors.ts';
 import type { Locale } from '../core/types.ts';
-import { isLocale, negotiateLocale } from '../i18n/locale.ts';
-import { errorMessage } from '../i18n/messages.ts';
+import { type I18n, i18nFor } from '../i18n/i18n.ts';
 import { isJsonRequest, readJsonObject } from './parse.ts';
 import { errorResponse, jsonResponse } from './respond.ts';
 import { createRoutes, isAdminRoute, type Method, matchRoute } from './routes.ts';
@@ -16,10 +15,11 @@ export function createBookingApi(options: BookingApiOptions): BookingApi {
   const basePath = options.basePath.split('/').filter(Boolean).join('/');
   const prefix = basePath === '' ? '' : `/${basePath}`;
   const routes = createRoutes(deps);
+  const i18n = i18nFor(deps.settings);
 
   const handle = async (request: Request): Promise<Response> => {
     const url = new URL(request.url);
-    const locale = requestLocale(url, request);
+    const locale = requestLocale(i18n, url, request);
     try {
       const path = relativePath(url.pathname, prefix);
       const match = path === null ? null : matchRoute(routes, path);
@@ -63,17 +63,19 @@ export function createBookingApi(options: BookingApiOptions): BookingApi {
       }
       return jsonResponse(outcome.data, { status: outcome.status ?? 200 });
     } catch (error) {
-      return errorResponse(localized(error, locale), locale);
+      return errorResponse(localized(i18n, error, locale), locale, i18n);
     }
   };
 
   return { handle };
 }
 
-/** ?locale= when it names a supported locale, else Accept-Language. */
-function requestLocale(url: URL, request: Request): Locale {
-  const asked = url.searchParams.get('locale');
-  return isLocale(asked) ? asked : negotiateLocale(request.headers.get('accept-language'));
+/** ?locale= when it means one of the site's locales (i18n.match), else Accept-Language. */
+function requestLocale(i18n: I18n, url: URL, request: Request): Locale {
+  return (
+    i18n.match(url.searchParams.get('locale')) ??
+    i18n.negotiate(request.headers.get('accept-language'))
+  );
 }
 
 /** The path below the prefix, or null outside it. */
@@ -81,9 +83,9 @@ function relativePath(pathname: string, prefix: string): string | null {
   return pathname.startsWith(`${prefix}/`) ? pathname.slice(prefix.length) : null;
 }
 
-function localized(error: unknown, locale: Locale): unknown {
+function localized(i18n: I18n, error: unknown, locale: Locale): unknown {
   if (!isHotelError(error) || error.code === 'INTERNAL') return error;
-  return new HotelError(error.code, errorMessage(error.code, locale), error.details, {
+  return new HotelError(error.code, i18n.errorMessage(error.code, locale), error.details, {
     cause: error,
   });
 }

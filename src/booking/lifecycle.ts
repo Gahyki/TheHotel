@@ -4,7 +4,7 @@ import type { CancellationEvaluation } from '../cancellation/types.ts';
 import type { HotelDeps } from '../core/deps.ts';
 import { HotelError } from '../core/errors.ts';
 import type { BookingStatus, IsoDate, PolicySnapshot } from '../core/types.ts';
-import { compareIsoDates, todayInHotelZone } from '../dates/calendar.ts';
+import { compareIsoDates, todayInZone } from '../dates/calendar.ts';
 import type { HotelTx } from '../db/client.ts';
 import { enqueueBookingMessage } from '../outbox/enqueue.ts';
 import type { PaymentResult } from '../payments/port.ts';
@@ -44,12 +44,12 @@ export async function findBookingByReference(
 function evaluate(booking: BookingRow, at: Date): CancellationEvaluation {
   return evaluateCancellation(booking.policySnapshot as unknown as PolicySnapshot, {
     at,
-    totalYen: booking.totalYen,
-    paidYen: booking.paidYen - booking.refundedYen,
+    total: booking.total,
+    paid: booking.paidAmount - booking.refundedAmount,
   });
 }
 
-/** What cancelling now would cost, from the stored snapshot, in Asia/Tokyo. */
+/** What cancelling now would cost, from the stored snapshot (its check-in instant). */
 export async function previewCancellation(
   deps: HotelDeps,
   bookingId: string,
@@ -77,13 +77,18 @@ async function writeMoneyBack(
   now: Date,
 ): Promise<AttemptRow | null> {
   const attempts = await listAttempts(tx, booking.id);
-  const base = { bookingId: booking.id, method: booking.paymentMethod, now };
-  if (booking.paidYen > 0) {
-    if (evaluation.refundYen <= 0) return null;
+  const base = {
+    bookingId: booking.id,
+    method: booking.paymentMethod,
+    currency: booking.currency,
+    now,
+  };
+  if (booking.paidAmount > 0) {
+    if (evaluation.refund <= 0) return null;
     return insertAttempt(tx, {
       ...base,
       operation: 'refund',
-      amountYen: evaluation.refundYen,
+      amount: evaluation.refund,
       providerReference: chargedReference(attempts),
     });
   }
@@ -92,7 +97,7 @@ async function writeMoneyBack(
   return insertAttempt(tx, {
     ...base,
     operation: 'cancel_authorization',
-    amountYen: authorized.amountYen,
+    amount: authorized.amount,
     providerReference: authorized.providerReference,
   });
 }
@@ -102,12 +107,12 @@ async function writeMoneyBack(
  * unsettled, BOOKING_STATE_INVALID from other states. One transaction (Hold, then InventoryDay
  * locks): status cancelled (actor admin, code staff_cancelled, reason as staff's note), the stored
  * policy evaluated at clock.now(), nights released, a 'pending'
- * refund attempt (key paymentIdempotencyKey(id, 'refund', n), amount evaluation.refundYen) when
+ * refund attempt (key paymentIdempotencyKey(id, 'refund', n), amount evaluation.refund) when
  * money is owed back, or a 'pending' cancel_authorization when an authorization was never captured,
  * and the cancellation email queued for a booking that was confirmed (none for a pending one, as
  * for every pending booking that ends, and none once the guest was erased; their booking also keeps
  * no note). Then the port call; its result settles the attempt, and
- * refundedYen moves only on success. A timeout, retryable error or rejected call (recorded as
+ * refundedAmount moves only on success. A timeout, retryable error or rejected call (recorded as
  * adapter_rejected) is left to resolvePendingPayments; a non-retryable error stays visible on the
  * booking's attempts. Throws VALIDATION_FAILED for a reason over 1,000 characters or not storable.
  */
@@ -131,14 +136,18 @@ export async function cancelBooking(
       code: 'staff_cancelled',
       // An erased guest's booking keeps no new free text.
       reason: booking.anonymizedAt ? null : reason,
-      feeYen: evaluation.feeYen,
+      fee: evaluation.fee,
       holdReason: 'admin',
       now,
     });
     const moneyBack = await writeMoneyBack(tx, booking, evaluation, now);
     // A pending booking was never confirmed to the guest, so nothing is cancelled for them either.
     if (booking.status !== 'pending') {
-      await enqueueBookingMessage(tx, { kind: 'booking_cancellation', bookingId, now });
+      await enqueueBookingMessage(
+        tx,
+        { kind: 'booking_cancellation', bookingId, now },
+        deps.settings,
+      );
     }
     return { evaluation, moneyBack };
   });
@@ -165,7 +174,9 @@ async function moveBooking(
   const now = deps.clock.now();
   await withBookingLocked(deps.db, bookingId, async (tx, _hold, booking) => {
     assertTransition(booking.status, to);
-    const today = todayInHotelZone(now);
+    // The day in the property's zone, as the booking's policy snapshot recorded it.
+    const { timezone } = booking.policySnapshot as unknown as PolicySnapshot;
+    const today = todayInZone(now, timezone);
     const sinceCheckIn = compareIsoDates(today, booking.checkIn as IsoDate);
     // a no-show cannot be undone, so it waits until the arrival day is over
     if ((to === 'checked_in' && sinceCheckIn < 0) || (to === 'no_show' && sinceCheckIn <= 0)) {
@@ -181,7 +192,7 @@ async function moveBooking(
   return getBooking(deps, bookingId);
 }
 
-/** From the check-in date (Asia/Tokyo) onward. */
+/** From the check-in date (in the property's time zone) onward. */
 export async function checkInBooking(
   deps: HotelDeps,
   _admin: VerifiedAdmin,
@@ -198,7 +209,10 @@ export async function checkOutBooking(
   return moveBooking(deps, bookingId, 'checked_out', 'checkedOutAt');
 }
 
-/** Allowed from the day after the check-in date (Asia/Tokyo). The rooms are not released and nothing is refunded. */
+/**
+ * Allowed from the day after the check-in date (in the property's time zone). The rooms are not
+ * released and nothing is refunded.
+ */
 export async function markNoShow(
   deps: HotelDeps,
   _admin: VerifiedAdmin,

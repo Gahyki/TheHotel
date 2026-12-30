@@ -1,18 +1,20 @@
 import type { HotelDeps } from '../core/deps.ts';
 import { isHotelError } from '../core/errors.ts';
 import { type TierPlace, tierAtLeast } from '../core/tiers.ts';
-import type { LocalizedText, LocalTime, Occupancy, Stay } from '../core/types.ts';
+import type { LocalTime, Occupancy, Stay, TimeZone } from '../core/types.ts';
+import { type JsonValue, textOf } from '../db/json.ts';
 import { getAvailability } from '../inventory/availability.ts';
 import { type PlanWithPolicy, planPolicy } from '../inventory/hold-view.ts';
 import { fitsOccupancy } from '../inventory/occupancy.ts';
-import { quoteInputFrom } from '../pricing/load.ts';
+import { PRICING_FIELDS, type PricedProperty, quoteInputFrom } from '../pricing/load.ts';
 import { quoteStay } from '../pricing/quote.ts';
-import type { FeeRule, PriceQuote } from '../pricing/types.ts';
+import type { PriceQuote } from '../pricing/types.ts';
 import type { RatePlanOffer, RoomOffer } from './types.ts';
 import { compareText, tierView } from './views.ts';
 
 export interface OfferRequest {
-  properties: ReadonlyArray<{ id: string; checkInTime: string }>;
+  /** Properties the stay is bookable at (assertBookableStay in each one's zone). */
+  properties: ReadonlyArray<PropertyClock>;
   stay: Stay;
   occupancy: Occupancy;
   minTier?: TierPlace;
@@ -31,8 +33,8 @@ export async function findOffers(
   const offers = new Map<string, RoomOffer[]>();
   if (request.properties.length === 0) return offers;
   const { stay } = request;
-  const checkInTimes = new Map(request.properties.map((p) => [p.id, p.checkInTime]));
-  const propertyIds = [...checkInTimes.keys()];
+  const clocks = new Map(request.properties.map((p) => [p.id, p]));
+  const propertyIds = [...clocks.keys()];
   const roomTypes = (
     await deps.db.orm.public.RoomType.where((room) => room.propertyId.in(propertyIds))
       .where({ active: true })
@@ -45,7 +47,7 @@ export async function findOffers(
             days
               .where((day) => day.date.gte(stay.checkIn))
               .where((day) => day.date.lt(stay.checkOut))
-              .select('date', 'nightlyRateYen'),
+              .select('date', 'nightlyRate'),
           ),
       )
       .all()
@@ -73,10 +75,10 @@ export async function findOffers(
       : await deps.db.orm.public.Property.where((p) =>
           p.id.in([...new Set(open.map((room) => room.propertyId))]),
         )
-          .select('id', 'consumptionTaxBasisPoints')
+          .select('id', ...PRICING_FIELDS)
           .include('fees', (fees) =>
             fees
-              .select('code', 'name', 'kind', 'amountYen', 'taxable')
+              .select('code', 'name', 'kind', 'amount', 'taxable')
               .orderBy((fee) => fee.code.asc()),
           )
           .all()
@@ -85,18 +87,18 @@ export async function findOffers(
   for (const room of open) {
     const property = pricing.get(room.propertyId);
     if (!property) continue;
-    const checkInTime = checkInTimes.get(room.propertyId) as LocalTime;
+    const clock = clocks.get(room.propertyId) as PropertyClock;
     const ratePlans = room.ratePlans
-      .map((plan) => quotePlan(request, plan, property, checkInTime))
+      .map((plan) => quotePlan(request, plan, property, clock))
       .filter((offer): offer is RatePlanOffer => offer !== null)
-      .sort((a, b) => a.quote.totalYen - b.quote.totalYen || compareText(a.code, b.code));
+      .sort((a, b) => a.quote.total - b.quote.total || compareText(a.code, b.code));
     if (ratePlans.length === 0) continue;
     const availableRooms = free.get(room.id) ?? 0;
     const list = offers.get(room.propertyId) ?? [];
     list.push({
       roomTypeId: room.id,
       code: room.code,
-      name: room.name,
+      name: textOf(room.name),
       tier: tierView(room.tier),
       maxGuests: room.maxGuests,
       availableRooms,
@@ -113,12 +115,19 @@ export async function findOffers(
   return offers;
 }
 
+/** What a property's offers need of it: its zone and check-in time for the policy. */
+interface PropertyClock {
+  id: string;
+  timezone: TimeZone;
+  checkInTime: LocalTime;
+}
+
 interface PlanRow extends PlanWithPolicy {
   id: string;
   code: string;
-  name: LocalizedText;
-  nightlyRateYen: number;
-  rateDays: ReadonlyArray<{ date: string; nightlyRateYen: number }>;
+  name: JsonValue;
+  nightlyRate: number;
+  rateDays: ReadonlyArray<{ date: string; nightlyRate: number }>;
 }
 
 /**
@@ -128,10 +137,10 @@ interface PlanRow extends PlanWithPolicy {
 function quotePlan(
   request: OfferRequest,
   plan: PlanRow,
-  property: { consumptionTaxBasisPoints: number; fees: readonly FeeRule[] },
-  checkInTime: LocalTime,
+  property: PricedProperty,
+  clock: PropertyClock,
 ): RatePlanOffer | null {
-  const policy = planPolicy(plan, request.stay.checkIn, checkInTime);
+  const policy = planPolicy(plan, request.stay.checkIn, clock);
   if (!policy) return null;
   let quote: PriceQuote;
   try {
@@ -143,7 +152,7 @@ function quotePlan(
   return {
     ratePlanId: plan.id,
     code: plan.code,
-    name: plan.name,
+    name: textOf(plan.name),
     refundable: plan.refundable,
     quote,
     policy,

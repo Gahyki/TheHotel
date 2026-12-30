@@ -1,6 +1,5 @@
 import { type FieldIssue, validationError } from '../core/errors.ts';
 import {
-  PAYMENT_METHODS,
   PAYMENT_TOKEN_MAX_LENGTH,
   type PaymentMethod,
   type ProviderReturn,
@@ -13,13 +12,19 @@ const MAX_PROVIDER_RETURN_NAME = 64;
 const MAX_PROVIDER_RETURN_VALUE = 2_048;
 const MAX_CANCEL_REASON = 1_000;
 
-/** A known method, and a token of at most PAYMENT_TOKEN_MAX_LENGTH characters Postgres stores. */
-export function parsePayment(payment: PaymentInput | undefined): {
+/**
+ * A method the site registered (settings.paymentMethods), and a token of at most
+ * PAYMENT_TOKEN_MAX_LENGTH characters Postgres stores.
+ */
+export function parsePayment(
+  payment: PaymentInput | undefined,
+  methods: readonly PaymentMethod[],
+): {
   method: PaymentMethod;
   token: string | null;
 } {
   const issues: FieldIssue[] = [];
-  if (!(PAYMENT_METHODS as readonly unknown[]).includes(payment?.method)) {
+  if (!(methods as readonly unknown[]).includes(payment?.method)) {
     issues.push({ path: 'payment.method', code: 'VALIDATION_FAILED' });
   }
   const token = payment?.token ?? null;

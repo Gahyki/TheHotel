@@ -1,3 +1,4 @@
+import type { HotelSettings } from '../core/settings.ts';
 import type { IsoDate } from '../core/types.ts';
 import type { HotelTx } from '../db/client.ts';
 import {
@@ -33,7 +34,13 @@ export class InventoryLost extends Error {
  */
 export async function convertHold(
   tx: HotelTx,
-  input: { hold: HoldRow; booking: BookingRow; guest: ValidGuest | null; now: Date },
+  input: {
+    hold: HoldRow;
+    booking: BookingRow;
+    guest: ValidGuest | null;
+    now: Date;
+    settings: Pick<HotelSettings, 'i18n'>;
+  },
 ): Promise<void> {
   const { hold, booking, now } = input;
   const days = await lockHoldDays(tx, hold);
@@ -72,5 +79,9 @@ export async function convertHold(
       now,
     });
   }
-  await enqueueBookingMessage(tx, { kind: 'booking_confirmation', bookingId: booking.id, now });
+  await enqueueBookingMessage(
+    tx,
+    { kind: 'booking_confirmation', bookingId: booking.id, now },
+    input.settings,
+  );
 }

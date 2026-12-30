@@ -1,5 +1,6 @@
 import { optionalFilters } from '@prisma/orm-postgres/orm-client';
 import type { HotelDeps } from '../core/deps.ts';
+import { textOf } from '../db/json.ts';
 import type { PropertyList, PropertyListQuery } from './types.ts';
 import {
   assertPlaceFilter,
@@ -36,11 +37,13 @@ export async function listProperties(
     properties: properties.sort(byPlaceThenSlug(places)).map((property) => ({
       id: property.id,
       slug: property.slug,
-      name: property.name,
-      tagline: property.tagline,
+      name: textOf(property.name),
+      tagline: textOf(property.tagline),
       region: placeView(places.region(property.region)),
       area: placeView(places.area(property.region, property.area)),
       location: { latitude: property.latitude, longitude: property.longitude },
+      timezone: property.timezone,
+      currency: property.currency,
       photo: covers.get(property.id) ?? null,
       rating: ratingSummary(stats.get(property.id)),
     })),

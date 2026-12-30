@@ -14,18 +14,18 @@ it("drops staff's cancellation note and keeps the rest of the cancellation", () 
       givenNameLatin: 'Meiling',
       familyNameLatin: 'Chen',
     },
-    payment: { method: 'card', paidYen: 36_300, refundedYen: 0, declines: 0, attempts: [] },
+    payment: { method: 'card', paidAmount: 36_300, refundedAmount: 0, declines: 0, attempts: [] },
     cancellation: {
       by: 'admin',
       code: 'staff_cancelled',
       reason: 'Flagged by staff',
-      feeYen: 0,
+      fee: 0,
       at,
     },
   } as unknown as BookingView;
   const shown = toPublicBookingView(view);
   expect(JSON.stringify(shown)).not.toContain('Flagged by staff');
-  expect(shown.cancellation).toEqual({ by: 'admin', code: 'staff_cancelled', feeYen: 0, at });
+  expect(shown.cancellation).toEqual({ by: 'admin', code: 'staff_cancelled', fee: 0, at });
   expect(toPublicBookingView({ ...view, cancellation: null }).cancellation).toBeNull();
 });
 
@@ -46,9 +46,9 @@ it('drops contact details, special requests, the profile id and payment attempts
     specialRequests: 'Arriving late',
     stay: { checkIn: d('2028-02-28'), checkOut: d('2028-03-01') },
     payment: {
-      method: 'kakao_pay',
-      paidYen: 66_000,
-      refundedYen: 0,
+      method: 'redirect_wallet',
+      paidAmount: 66_000,
+      refundedAmount: 0,
       declines: 0,
       attempts: [{ operation: 'authorize', attemptNo: 1 }],
     },
@@ -65,9 +65,9 @@ it('drops contact details, special requests, the profile id and payment attempts
     familyNameLatin: 'Kim',
   });
   expect(shown.payment).toEqual({
-    method: 'kakao_pay',
-    paidYen: 66_000,
-    refundedYen: 0,
+    method: 'redirect_wallet',
+    paidAmount: 66_000,
+    refundedAmount: 0,
     declines: 0,
   });
   expect(shown.reference).toBe('ABCDE12345');

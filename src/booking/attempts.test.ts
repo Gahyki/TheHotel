@@ -69,7 +69,7 @@ describe('patchFor', () => {
           operation: 'authorize',
           status: 'authorized',
           providerReference: 'pi_1',
-          amountYen: 1000,
+          amount: 1000,
           currency: 'JPY',
           method: 'card',
           processedAt: now,
@@ -154,9 +154,9 @@ describe('retrieveRequestFor', () => {
     idempotencyKey: 'thehotel:b:authorize:1',
     operation: 'authorize',
     providerReference: 'tid_1',
-    method: 'kakao_pay',
-    amountYen: 36_300,
-    providerReturn: { pg_token: 'p' },
+    method: 'redirect_wallet',
+    amount: 36_300,
+    providerReturn: { return_token: 'p' },
   } as unknown as AttemptRow;
 
   it('passes the stored provider return for an authorize only', () => {
@@ -164,9 +164,9 @@ describe('retrieveRequestFor', () => {
       idempotencyKey: 'thehotel:b:authorize:1',
       operation: 'authorize',
       providerReference: 'tid_1',
-      method: 'kakao_pay',
-      amountYen: 36_300,
-      providerReturn: { pg_token: 'p' },
+      method: 'redirect_wallet',
+      amount: 36_300,
+      providerReturn: { return_token: 'p' },
     });
     expect(retrieveRequestFor({ ...attempt, operation: 'refund' }).providerReturn).toBeNull();
     expect(retrieveRequestFor({ ...attempt, providerReturn: null }).providerReturn).toBeNull();

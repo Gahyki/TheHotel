@@ -20,14 +20,14 @@ export function toPublicBookingView(view: BookingView): PublicBookingView {
     },
     payment: {
       method: payment.method,
-      paidYen: payment.paidYen,
-      refundedYen: payment.refundedYen,
+      paidAmount: payment.paidAmount,
+      refundedAmount: payment.refundedAmount,
       declines: payment.declines,
     },
     cancellation: cancellation && {
       by: cancellation.by,
       code: cancellation.code,
-      feeYen: cancellation.feeYen,
+      fee: cancellation.fee,
       at: cancellation.at,
     },
   };

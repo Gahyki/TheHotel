@@ -43,17 +43,17 @@ export function staffGuestName(guest: {
 export function needsPaymentAttention(
   row: {
     status: BookingStatus;
-    totalYen: number;
-    paidYen: number;
-    refundedYen: number;
-    cancellationFeeYen: number | null;
+    total: number;
+    paidAmount: number;
+    refundedAmount: number;
+    cancellationFee: number | null;
   },
   active: ReadonlyArray<{ operation: PaymentOperation }>,
 ): boolean {
   if (row.status === 'pending') return false;
   if (active.length > 0) return active.some((attempt) => attempt.operation === 'authorize');
   if (row.status === 'cancelled') {
-    return row.refundedYen < row.paidYen - (row.cancellationFeeYen ?? 0);
+    return row.refundedAmount < row.paidAmount - (row.cancellationFee ?? 0);
   }
-  return row.paidYen < row.totalYen;
+  return row.paidAmount < row.total;
 }

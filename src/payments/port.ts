@@ -1,7 +1,11 @@
-import type { Yen } from '../core/types.ts';
+import type { CurrencyCode, Money } from '../core/types.ts';
 
-export const PAYMENT_METHODS = ['card', 'alipay', 'wechat_pay', 'kakao_pay'] as const;
-export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
+/**
+ * A payment method id the site registered in settings.paymentMethods (its adapters' names, e.g.
+ * 'card' or 'bank_redirect'). The library stores it with the booking and each attempt and passes
+ * it to the port; what it means is the adapter's business.
+ */
+export type PaymentMethod = string;
 /** Characters a payment token may have; it is stored with its attempt. */
 export const PAYMENT_TOKEN_MAX_LENGTH = 2_048;
 
@@ -23,12 +27,14 @@ interface BaseRequest {
   /**
    * The same key always means the same operation: a provider that sees a key again must
    * return the original result and never move money twice. Every send of a key carries the same
-   * fields as the first (amount, method, token, reference, description, customer name, email and
-   * phone, metadata), except customer.ip.
+   * fields as the first (amount, currency, method, token, reference, description, customer name,
+   * email and phone, metadata), except customer.ip.
    */
   idempotencyKey: string;
-  amountYen: Yen;
-  currency: 'JPY';
+  /** In minor units of currency (minorUnitDigits): 12345 is $123.45 in USD, ¥12,345 in JPY. */
+  amount: Money;
+  /** ISO 4217: the booking's currency. One currency per booking; nothing is converted. */
+  currency: CurrencyCode;
 }
 
 export interface AuthorizeRequest extends BaseRequest {
@@ -59,7 +65,10 @@ export interface RefundRequest extends BaseRequest {
   reason: 'guest_cancellation' | 'admin_cancellation' | 'inventory_lost' | 'other';
 }
 
-/** The query string the provider sent the guest back with, as name/value pairs (e.g. Kakao Pay's pg_token). */
+/**
+ * The query string the provider sent the guest back with, as name/value pairs (e.g. a wallet's
+ * approval token).
+ */
 export type ProviderReturn = Readonly<Record<string, string>>;
 
 export interface RetrieveRequest {
@@ -72,10 +81,12 @@ export interface RetrieveRequest {
    */
   providerReference: string | null;
   method: PaymentMethod;
-  amountYen: Yen;
+  amount: Money;
+  currency: CurrencyCode;
   /**
    * Authorize only: the provider's return parameters, once the guest came back. A redirect flow that
-   * needs an approval call (e.g. Kakao Pay approve with tid and pg_token) makes it here, idempotently.
+   * needs an approval call (a wallet that approves with its session id and a return token) makes it
+   * here, idempotently.
    * The library stores them on the attempt, so the background resolver passes them too.
    */
   providerReturn: ProviderReturn | null;
@@ -104,8 +115,8 @@ export interface PaymentSucceeded {
   status: 'authorized' | 'captured' | 'cancelled' | 'refunded';
   /** The provider's id for the payment (e.g. a payment intent or trade number). */
   providerReference: string;
-  amountYen: Yen;
-  currency: 'JPY';
+  amount: Money;
+  currency: CurrencyCode;
   method: PaymentMethod;
   processedAt: Date;
   providerResponse: Readonly<Record<string, unknown>>;
@@ -162,7 +173,7 @@ export type PaymentResult =
   PaymentSucceeded | PaymentActionRequired | PaymentDeclined | PaymentTimedOut | PaymentFailed;
 
 /**
- * Implemented by the consumer (card, Alipay, WeChat Pay, Kakao Pay adapters).
+ * Implemented by the consumer, one adapter per payment method it registers.
  * Methods resolve with a result; they reject only on programming errors. The resolver counts and
  * reports those and goes on with the other attempts; in a guest or staff request a rejection counts
  * as a retryable error (adapter_rejected).

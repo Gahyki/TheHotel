@@ -42,7 +42,7 @@ describeDb('getAvailability', (database) => {
       rooms: 2,
       adults: 2,
       children: 0,
-      quotedTotalYen: 1,
+      quotedTotal: 1,
       status: 'active',
       expiresAt: new Date(clock.now().getTime() + 15 * 60_000),
     });

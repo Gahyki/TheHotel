@@ -5,11 +5,12 @@ import type {
   BookingCancellationCode,
   BookingStatus,
   CancellationActor,
+  CurrencyCode,
   Locale,
+  Money,
   Occupancy,
   PolicySnapshot,
   Stay,
-  Yen,
 } from '../core/types.ts';
 import type {
   DeclineCode,
@@ -28,6 +29,7 @@ export interface PaymentDeps extends HotelDeps {
 }
 
 export interface PaymentInput {
+  /** One of settings.paymentMethods (else VALIDATION_FAILED at payment.method). */
   method: PaymentMethod;
   /**
    * Kept on the attempt: each resend of its key carries it; the same token again is a replay. At
@@ -81,7 +83,8 @@ export interface PaymentAttemptView {
   attemptNo: number;
   method: PaymentMethod;
   status: PaymentAttemptStatus;
-  amountYen: Yen;
+  amount: Money;
+  currency: CurrencyCode;
   declineCode: string | null;
   errorCode: string | null;
   /** Only on a failed attempt: true while the same request may still succeed (unsettled). */
@@ -97,8 +100,8 @@ export interface PaymentAttemptView {
 
 export interface BookingPaymentSummary {
   method: PaymentMethod;
-  paidYen: Yen;
-  refundedYen: Yen;
+  paidAmount: Money;
+  refundedAmount: Money;
   declines: number;
   attempts: PaymentAttemptView[];
 }
@@ -119,7 +122,10 @@ export interface BookingView {
   locale: Locale;
   guest: BookingGuest;
   specialRequests: string | null;
+  /** ISO 4217: every amount of the booking (quote, payment, cancellation) is in its minor unit. */
+  currency: CurrencyCode;
   quote: PriceQuote;
+  /** locale: the language text is written in (i18n.policyLocale of the guest's locale). */
   policy: { text: string; locale: Locale; snapshot: PolicySnapshot };
   checkInAt: Date;
   holdExpiresAt: Date | null;
@@ -129,7 +135,7 @@ export interface BookingView {
     code: BookingCancellationCode;
     /** Staff's note, when one was given. */
     reason: string | null;
-    feeYen: Yen | null;
+    fee: Money | null;
     at: Date;
   } | null;
   createdAt: Date;
@@ -148,7 +154,7 @@ export type PublicBookingView = Omit<
   'guest' | 'guestProfileId' | 'specialRequests' | 'payment' | 'cancellation'
 > & {
   guest: Pick<BookingGuest, 'givenName' | 'familyName' | 'givenNameLatin' | 'familyNameLatin'>;
-  payment: Pick<BookingPaymentSummary, 'method' | 'paidYen' | 'refundedYen' | 'declines'>;
+  payment: Pick<BookingPaymentSummary, 'method' | 'paidAmount' | 'refundedAmount' | 'declines'>;
   cancellation: Omit<NonNullable<BookingView['cancellation']>, 'reason'> | null;
 };
 

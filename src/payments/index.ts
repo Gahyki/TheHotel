@@ -4,7 +4,6 @@ export {
   type CaptureRequest,
   DECLINE_CODES,
   type DeclineCode,
-  PAYMENT_METHODS,
   type PaymentAction,
   type PaymentActionRequired,
   type PaymentCustomer,

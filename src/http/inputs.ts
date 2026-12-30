@@ -2,7 +2,6 @@ import type { SetInventoryInput } from '../admin/types.ts';
 import type { PaymentInput } from '../booking/types.ts';
 import type { Locale, Occupancy, Stay } from '../core/types.ts';
 import { parseStay } from '../dates/calendar.ts';
-import { isLocale } from '../i18n/locale.ts';
 import type { ProviderReturn } from '../payments/port.ts';
 import type { GuestInput } from '../profiles/types.ts';
 import { Fields, type JsonObject } from './parse.ts';
@@ -84,11 +83,13 @@ export function inventoryInput(body: JsonObject): SetInventoryInput {
   };
 }
 
-/** Types only here and below; the services check the values (validateGuestInput, booking/inputs). */
+/**
+ * Types only here and below; the services check the values (validateGuestInput, booking/inputs),
+ * the guest's locale included: one the site does not offer is VALIDATION_FAILED at guest.locale.
+ */
 function guestInput(parent: Fields, body: JsonObject, locale: Locale): GuestInput {
   const fields = parent.nested('guest', body);
   const guestLocale = fields.string('locale');
-  if (guestLocale !== undefined && !isLocale(guestLocale)) fields.issue('locale');
   return {
     givenName: fields.string('givenName', true),
     familyName: fields.string('familyName', true),
@@ -97,7 +98,7 @@ function guestInput(parent: Fields, body: JsonObject, locale: Locale): GuestInpu
     email: fields.string('email', true),
     phone: fields.string('phone', true),
     phoneCountry: fields.nullableString('phoneCountry') ?? null,
-    locale: guestLocale !== undefined && isLocale(guestLocale) ? guestLocale : locale,
+    locale: guestLocale ?? locale,
     marketingEmailConsent: fields.boolean('marketingEmailConsent') ?? false,
     specialRequests: fields.nullableString('specialRequests') ?? null,
   };

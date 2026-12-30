@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { createHotelDeps, type HotelDeps } from '../core/deps.ts';
 import { HotelError } from '../core/errors.ts';
 import type { IsoDate, PolicySnapshot, Stay } from '../core/types.ts';
-import { addDays, eachNight, hotelLocalToInstant } from '../dates/calendar.ts';
+import { addDays, eachNight, localToInstant } from '../dates/calendar.ts';
 import type { HotelDb } from '../db/client.ts';
 import { quoteInputFrom } from '../pricing/load.ts';
 import type { PriceQuote } from '../pricing/types.ts';
@@ -11,6 +11,8 @@ import { createTestClock, FIXED_NOW } from '../testing/clock.ts';
 import { insertAmenities, insertPropertyContent } from '../testing/content.ts';
 import {
   buildPropertyFixture,
+  FIXTURE_CURRENCY,
+  FIXTURE_TIME_ZONE,
   insertInventory,
   insertPropertyFixture,
   type PropertyFixture,
@@ -18,6 +20,7 @@ import {
 } from '../testing/fixtures.ts';
 import { expireHoldNow } from '../testing/holds.ts';
 import { fixtureId } from '../testing/ids.ts';
+import { TEST_SETTINGS } from '../testing/settings.ts';
 import { describeDb } from '../testing/vitest.ts';
 import { getPropertyCalendar } from './calendar.ts';
 import { listProperties } from './list.ts';
@@ -37,26 +40,30 @@ const stayOf = (checkIn: string, checkOut: string): Stay => ({
 });
 const two = { adults: 2, children: 0, rooms: 1 };
 
-const okinawa = {
-  code: 'okinawa',
-  name: { en: 'Okinawa', ja: '沖縄', zhCN: '冲绳', zhTW: '沖繩', ko: '오키나와' },
+const westCoast = {
+  code: 'west-coast',
+  name: { en: 'West Coast', ja: '西海岸', 'zh-CN': '西海岸', 'zh-TW': '西海岸', ko: '서해안' },
   sortOrder: 0,
 };
-const miyako = { code: 'miyako', name: sameText('Miyako'), sortOrder: 1 };
-const chatan = {
-  code: 'chatan',
-  name: { en: 'Chatan', ja: '北谷', zhCN: '北谷', zhTW: '北谷', ko: '차탄' },
+const eastIsles = { code: 'east-isles', name: sameText('East Isles'), sortOrder: 1 };
+const harbor = {
+  code: 'harbor',
+  name: { en: 'Harbor', ja: '港', 'zh-CN': '港湾', 'zh-TW': '港灣', ko: '항구' },
   sortOrder: 1,
 };
-const naha = { code: 'naha', name: sameText('Naha'), sortOrder: 0 };
-const miyakojima = { code: 'miyakojima', name: sameText('Miyakojima'), sortOrder: 0 };
+const oldTown = { code: 'old-town', name: sameText('Old Town'), sortOrder: 0 };
+const eastIsle = { code: 'east-isle', name: sameText('East Isle'), sortOrder: 0 };
 
 function depsFor(
   db: HotelDb,
   now: string = FIXED_NOW,
   settings: Partial<HotelDeps['settings']> = {},
 ): HotelDeps {
-  return createHotelDeps({ db, clock: createTestClock(now), settings });
+  return createHotelDeps({
+    db,
+    clock: createTestClock(now),
+    settings: { ...TEST_SETTINGS, ...settings },
+  });
 }
 
 function roomOf(fixture: PropertyFixture, tierCode: string) {
@@ -80,20 +87,22 @@ async function book(
   );
   if (!ratePlan) throw new Error('fixture shape');
   const nights = eachNight(stay).length;
-  const roomSubtotalYen = ratePlan.nightlyRateYen * nights * rooms;
-  const taxYen = Math.floor(roomSubtotalYen / 10);
+  const roomSubtotal = ratePlan.nightlyRate * nights * rooms;
+  const taxAmount = Math.floor(roomSubtotal / 10);
   const quote: PriceQuote = {
-    version: 1,
-    currency: 'JPY',
+    version: 2,
+    currency: FIXTURE_CURRENCY,
     nights,
     rooms,
     lines: [],
-    roomSubtotalYen,
-    feesYen: 0,
-    taxableYen: roomSubtotalYen,
-    taxYen,
-    totalYen: roomSubtotalYen + taxYen,
+    roomSubtotal,
+    feeTotal: 0,
+    taxableAmount: roomSubtotal,
+    taxAmount,
+    total: roomSubtotal + taxAmount,
+    taxName: { en: 'Tax' },
     taxBasisPoints: 1000,
+    taxIncluded: false,
     taxRounding: 'floor',
   };
   const snapshot: PolicySnapshot = {
@@ -101,10 +110,10 @@ async function book(
     refundable: true,
     policyCode: fixture.policy.code,
     rules: fixture.policy.rules,
-    timezone: 'Asia/Tokyo',
+    timezone: FIXTURE_TIME_ZONE,
     checkIn: stay.checkIn,
     checkInTime: '15:00',
-    checkInAt: hotelLocalToInstant(stay.checkIn, '15:00').toISOString(),
+    checkInAt: localToInstant(stay.checkIn, '15:00', FIXTURE_TIME_ZONE).toISOString(),
   };
   return insertBookingFixture(db, {
     n,
@@ -151,7 +160,7 @@ async function holdRooms(
     rooms,
     adults: rooms,
     children: 0,
-    quotedTotalYen: 1,
+    quotedTotal: 1,
     status: 'active',
     expiresAt,
   });
@@ -180,14 +189,14 @@ async function codeOf(run: () => Promise<unknown>): Promise<string | null> {
 }
 
 describeDb('searchProperties', (database) => {
-  // Each property names its own ladder (class in brackets). Chatan: Penthouse (suite) > suite >
-  // deluxe > standard. Naha: Loft (deluxe) > standard, one room each. Miyako: Villa (suite) > deluxe.
-  // Areas sort Naha before Chatan; regions Okinawa before Miyako.
-  const chatanStay = buildPropertyFixture({
+  // Each property names its own ladder (class in brackets). Harbor: Penthouse (suite) > suite >
+  // deluxe > standard. Old Town: Loft (deluxe) > standard, one room each. Isle: Villa (suite) >
+  // deluxe. Areas sort Old Town before Harbor; regions West Coast before East Isles.
+  const harborStay = buildPropertyFixture({
     n: 101,
-    slug: 'chatan-stay',
-    region: okinawa,
-    area: chatan,
+    slug: 'harbor-stay',
+    region: westCoast,
+    area: harbor,
     tiers: [
       { code: 'penthouse', kind: 'suite', name: sameText('Penthouse') },
       { code: 'suite', kind: 'suite' },
@@ -195,18 +204,18 @@ describeDb('searchProperties', (database) => {
       { code: 'standard', kind: 'standard' },
     ],
   });
-  const nahaStay = buildPropertyFixture({
+  const oldTownStay = buildPropertyFixture({
     n: 102,
-    slug: 'naha-stay',
-    region: okinawa,
-    area: naha,
+    slug: 'old-town-stay',
+    region: westCoast,
+    area: oldTown,
     tiers: [{ code: 'loft', kind: 'deluxe', name: sameText('Loft') }, 'standard'],
   });
-  const miyakoStay = buildPropertyFixture({
+  const isleStay = buildPropertyFixture({
     n: 103,
-    slug: 'miyako-stay',
-    region: miyako,
-    area: miyakojima,
+    slug: 'isle-stay',
+    region: eastIsles,
+    area: eastIsle,
     tiers: [
       { code: 'villa', kind: 'suite', name: sameText('Villa') },
       { code: 'deluxe', kind: 'deluxe' },
@@ -221,21 +230,21 @@ describeDb('searchProperties', (database) => {
   const closed = buildPropertyFixture({
     n: 104,
     slug: 'closed-stay',
-    region: okinawa,
-    area: chatan,
+    region: westCoast,
+    area: harbor,
   });
   const from = d('2026-12-29');
   const to = d('2028-04-01');
 
   beforeAll(async () => {
     const { db } = database();
-    for (const fixture of [chatanStay, nahaStay, miyakoStay, closed])
+    for (const fixture of [harborStay, oldTownStay, isleStay, closed])
       await insertPropertyFixture(db, fixture);
     await db.orm.public.Property.where({ id: closed.property.id }).updateFirst({ active: false });
     const totals: Array<[PropertyFixture, number[]]> = [
-      [chatanStay, [2, 5, 5, 5]],
-      [nahaStay, [1, 1]],
-      [miyakoStay, [3, 3]],
+      [harborStay, [2, 5, 5, 5]],
+      [oldTownStay, [1, 1]],
+      [isleStay, [3, 3]],
       [closed, [5, 5]],
     ];
     await insertInventory(
@@ -249,16 +258,16 @@ describeDb('searchProperties', (database) => {
         })),
       ),
     );
-    // Naha is fully booked on 3 and 4 March 2028.
-    for (const [index, room] of nahaStay.roomTypes.entries()) {
-      await book(db, 1020 + index, nahaStay, room.id, stayOf('2028-03-03', '2028-03-05'), 1);
+    // Old Town is fully booked on 3 and 4 March 2028.
+    for (const [index, room] of oldTownStay.roomTypes.entries()) {
+      await book(db, 1020 + index, oldTownStay, room.id, stayOf('2028-03-03', '2028-03-05'), 1);
     }
     await insertPropertyContent(db, {
-      propertyId: chatanStay.property.id,
+      propertyId: harborStay.property.id,
       photos: [
         {
           id: fixtureId('photo', 1011),
-          roomTypeId: roomOf(chatanStay, 'penthouse').id,
+          roomTypeId: roomOf(harborStay, 'penthouse').id,
           src: '/rooms/dk.jpg',
           width: 800,
           height: 600,
@@ -267,7 +276,7 @@ describeDb('searchProperties', (database) => {
         },
         {
           id: fixtureId('photo', 1012),
-          src: '/chatan/second.jpg',
+          src: '/harbor/second.jpg',
           width: 800,
           height: 600,
           alt: sameText('Second'),
@@ -275,7 +284,7 @@ describeDb('searchProperties', (database) => {
         },
         {
           id: fixtureId('photo', 1013),
-          src: '/chatan/cover.jpg',
+          src: '/harbor/cover.jpg',
           width: 1600,
           height: 900,
           alt: sameText('Cover'),
@@ -311,7 +320,11 @@ describeDb('searchProperties', (database) => {
       stay: stayOf('2028-02-28', '2028-03-01'),
       occupancy: two,
     });
-    expect(result.hits.map((hit) => hit.slug)).toEqual(['naha-stay', 'chatan-stay', 'miyako-stay']);
+    expect(result.hits.map((hit) => hit.slug)).toEqual([
+      'old-town-stay',
+      'harbor-stay',
+      'isle-stay',
+    ]);
     for (const hit of result.hits) {
       for (const offer of hit.offers) {
         expect(offer.ratePlans.length).toBeGreaterThan(0);
@@ -363,41 +376,41 @@ describeDb('searchProperties', (database) => {
           hit.offers.map((offer) => offer.tier.code),
         ]),
       );
-    // Chatan's second tier: Chatan's top two; Miyako's suite-class Villa; nothing of Naha (deluxe).
-    expect(await codes(tierOf(chatanStay, 'suite'))).toEqual({
-      'chatan-stay': ['penthouse', 'suite'],
-      'miyako-stay': ['villa'],
+    // Harbor's second tier: Harbor's top two; Isle's suite-class Villa; nothing of Old Town.
+    expect(await codes(tierOf(harborStay, 'suite'))).toEqual({
+      'harbor-stay': ['penthouse', 'suite'],
+      'isle-stay': ['villa'],
     });
-    // Chatan's top: only the Penthouse there, though the suite tier below shares its class.
-    expect(await codes(tierOf(chatanStay, 'penthouse'))).toEqual({
-      'chatan-stay': ['penthouse'],
-      'miyako-stay': ['villa'],
+    // Harbor's top: only the Penthouse there, though the suite tier below shares its class.
+    expect(await codes(tierOf(harborStay, 'penthouse'))).toEqual({
+      'harbor-stay': ['penthouse'],
+      'isle-stay': ['villa'],
     });
-    // Miyako's deluxe tier, its lowest: all of Miyako, deluxe or better elsewhere.
-    expect(await codes(tierOf(miyakoStay, 'deluxe'))).toEqual({
-      'naha-stay': ['loft'],
-      'chatan-stay': ['penthouse', 'suite', 'deluxe'],
-      'miyako-stay': ['villa', 'deluxe'],
+    // Isle's deluxe tier, its lowest: all of Isle, deluxe or better elsewhere.
+    expect(await codes(tierOf(isleStay, 'deluxe'))).toEqual({
+      'old-town-stay': ['loft'],
+      'harbor-stay': ['penthouse', 'suite', 'deluxe'],
+      'isle-stay': ['villa', 'deluxe'],
     });
-    // Naha's top is a deluxe-class tier: no suite elsewhere is left out for it.
-    expect(await codes(tierOf(nahaStay, 'loft'))).toEqual({
-      'naha-stay': ['loft'],
-      'chatan-stay': ['penthouse', 'suite', 'deluxe'],
-      'miyako-stay': ['villa', 'deluxe'],
+    // Old Town's top is a deluxe-class tier: no suite elsewhere is left out for it.
+    expect(await codes(tierOf(oldTownStay, 'loft'))).toEqual({
+      'old-town-stay': ['loft'],
+      'harbor-stay': ['penthouse', 'suite', 'deluxe'],
+      'isle-stay': ['villa', 'deluxe'],
     });
     const all = await searchProperties(deps, { stay, occupancy: two });
-    const chatanHit = all.hits.find((hit) => hit.slug === 'chatan-stay');
-    expect(chatanHit?.offers.map((offer) => [offer.tier.rank, offer.tier.kind])).toEqual([
+    const harborHit = all.hits.find((hit) => hit.slug === 'harbor-stay');
+    expect(harborHit?.offers.map((offer) => [offer.tier.rank, offer.tier.kind])).toEqual([
       [0, 'suite'],
       [1, 'suite'],
       [2, 'deluxe'],
       [3, 'standard'],
     ]);
-    expect(chatanHit?.offers[0]?.tier.name).toEqual(sameText('Penthouse'));
+    expect(harborHit?.offers[0]?.tier.name).toEqual(sameText('Penthouse'));
     for (const minTier of [
       'suite',
       fixtureId('tier', 999_999),
-      `${tierOf(chatanStay, 'suite')} `,
+      `${tierOf(harborStay, 'suite')} `,
     ]) {
       expect(
         await codeOf(() => searchProperties(deps, { stay, occupancy: two, minTier })),
@@ -414,13 +427,13 @@ describeDb('searchProperties', (database) => {
       stayOf('2028-03-02', '2028-03-04'),
     ]) {
       const result = await searchProperties(deps, { stay, occupancy: two });
-      expect(result.hits.map((hit) => hit.slug)).toEqual(['chatan-stay', 'miyako-stay']);
+      expect(result.hits.map((hit) => hit.slug)).toEqual(['harbor-stay', 'isle-stay']);
     }
     const after = await searchProperties(deps, {
       stay: stayOf('2028-03-05', '2028-03-06'),
       occupancy: two,
     });
-    expect(after.hits.map((hit) => hit.slug)).toContain('naha-stay');
+    expect(after.hits.map((hit) => hit.slug)).toContain('old-town-stay');
     const beyondInventory = await searchProperties(deps, {
       stay: stayOf('2028-03-31', '2028-04-02'),
       occupancy: two,
@@ -439,48 +452,51 @@ describeDb('searchProperties', (database) => {
         .find((hit) => hit.slug === slug)
         ?.offers.find((offer) => offer.tier.code === tier);
     // Nothing taken: two of two, or a property's only room, is no scarcity.
-    expect(await offerOf('chatan-stay', 'penthouse')).toMatchObject({
+    expect(await offerOf('harbor-stay', 'penthouse')).toMatchObject({
       availableRooms: 2,
       scarce: false,
     });
-    expect(await offerOf('naha-stay', 'loft')).toMatchObject({ availableRooms: 1, scarce: false });
+    expect(await offerOf('old-town-stay', 'loft')).toMatchObject({
+      availableRooms: 1,
+      scarce: false,
+    });
     // Nor is a night put on sale with fewer rooms.
-    const villa = roomOf(miyakoStay, 'villa').id;
+    const villa = roomOf(isleStay, 'villa').id;
     const setVilla = (total: number) =>
       db.orm.public.InventoryDay.where({ roomTypeId: villa, date: '2028-03-16' }).updateFirst({
         total,
       });
     await setVilla(1);
-    expect(await offerOf('miyako-stay', 'villa')).toMatchObject({
+    expect(await offerOf('isle-stay', 'villa')).toMatchObject({
       availableRooms: 1,
       scarce: false,
     });
     await setVilla(3);
 
-    const suite = roomOf(chatanStay, 'suite').id;
-    expect(await offerOf('chatan-stay', 'suite')).toMatchObject({
+    const suite = roomOf(harborStay, 'suite').id;
+    expect(await offerOf('harbor-stay', 'suite')).toMatchObject({
       availableRooms: 5,
       scarce: false,
     });
-    const suiteHold = await holdRooms(db, chatanStay, suite, [d('2028-03-16')], 3, later);
-    expect(await offerOf('chatan-stay', 'suite')).toMatchObject({
+    const suiteHold = await holdRooms(db, harborStay, suite, [d('2028-03-16')], 3, later);
+    expect(await offerOf('harbor-stay', 'suite')).toMatchObject({
       availableRooms: 2,
       scarce: true,
     });
-    expect(await offerOf('chatan-stay', 'suite', strict)).toMatchObject({
+    expect(await offerOf('harbor-stay', 'suite', strict)).toMatchObject({
       availableRooms: 2,
       scarce: false,
     });
-    const penthouse = roomOf(chatanStay, 'penthouse').id;
-    const penthouseHold = await holdRooms(db, chatanStay, penthouse, [d('2028-03-15')], 1, later);
-    expect(await offerOf('chatan-stay', 'penthouse', strict)).toMatchObject({
+    const penthouse = roomOf(harborStay, 'penthouse').id;
+    const penthouseHold = await holdRooms(db, harborStay, penthouse, [d('2028-03-15')], 1, later);
+    expect(await offerOf('harbor-stay', 'penthouse', strict)).toMatchObject({
       availableRooms: 1,
       scarce: true,
     });
     for (const holdId of [suiteHold, penthouseHold]) {
       await expireHoldNow(db, holdId, new Date(FIXED_NOW));
     }
-    expect(await offerOf('chatan-stay', 'suite')).toMatchObject({
+    expect(await offerOf('harbor-stay', 'suite')).toMatchObject({
       availableRooms: 5,
       scarce: false,
     });
@@ -510,8 +526,8 @@ describeDb('searchProperties', (database) => {
     expect(
       twoRooms.hits.map((hit) => [hit.slug, hit.offers.map((offer) => offer.tier.code)]),
     ).toEqual([
-      ['chatan-stay', ['penthouse']],
-      ['miyako-stay', ['villa']],
+      ['harbor-stay', ['penthouse']],
+      ['isle-stay', ['villa']],
     ]);
     expect(
       await codeOf(() =>
@@ -542,25 +558,29 @@ describeDb('searchProperties', (database) => {
   it('filters by region and area and names them from the Region and Area tables', async () => {
     const deps = depsFor(database().db);
     const stay = stayOf('2028-03-10', '2028-03-11');
-    const inMiyako = await searchProperties(deps, { region: 'miyako', stay, occupancy: two });
-    expect(inMiyako.hits.map((hit) => hit.slug)).toEqual(['miyako-stay']);
-    const inNaha = await searchProperties(deps, {
-      region: 'okinawa',
-      area: 'naha',
+    const inEastIsles = await searchProperties(deps, {
+      region: 'east-isles',
       stay,
       occupancy: two,
     });
-    expect(inNaha.hits.map((hit) => hit.slug)).toEqual(['naha-stay']);
+    expect(inEastIsles.hits.map((hit) => hit.slug)).toEqual(['isle-stay']);
+    const inOldTown = await searchProperties(deps, {
+      region: 'west-coast',
+      area: 'old-town',
+      stay,
+      occupancy: two,
+    });
+    expect(inOldTown.hits.map((hit) => hit.slug)).toEqual(['old-town-stay']);
     const hit = (
-      await searchProperties(deps, { region: 'okinawa', area: 'chatan', stay, occupancy: two })
+      await searchProperties(deps, { region: 'west-coast', area: 'harbor', stay, occupancy: two })
     ).hits[0];
-    expect(hit?.region).toEqual({ code: 'okinawa', name: okinawa.name });
-    expect(hit?.area).toEqual({ code: 'chatan', name: chatan.name });
-    expect(hit?.slug).toBe('chatan-stay');
+    expect(hit?.region).toEqual({ code: 'west-coast', name: westCoast.name });
+    expect(hit?.area).toEqual({ code: 'harbor', name: harbor.name });
+    expect(hit?.slug).toBe('harbor-stay');
     expect(
-      await searchProperties(deps, { region: 'miyako', area: 'chatan', stay, occupancy: two }),
+      await searchProperties(deps, { region: 'east-isles', area: 'harbor', stay, occupancy: two }),
     ).toMatchObject({ hits: [] });
-    const areaAlone = await searchProperties(deps, { area: 'chatan', stay, occupancy: two }).catch(
+    const areaAlone = await searchProperties(deps, { area: 'harbor', stay, occupancy: two }).catch(
       (error: unknown) => error,
     );
     expect(areaAlone).toMatchObject({
@@ -592,40 +612,38 @@ describeDb('searchProperties', (database) => {
       occupancy: two,
     });
     for (const hit of result.hits) {
-      const totals = hit.offers.flatMap((offer) =>
-        offer.ratePlans.map((plan) => plan.quote.totalYen),
-      );
-      expect(hit.fromTotalYen).toBe(Math.min(...totals));
+      const totals = hit.offers.flatMap((offer) => offer.ratePlans.map((plan) => plan.quote.total));
+      expect(hit.fromTotal).toBe(Math.min(...totals));
       for (const offer of hit.offers) {
-        const sorted = [...offer.ratePlans].sort((a, b) => a.quote.totalYen - b.quote.totalYen);
+        const sorted = [...offer.ratePlans].sort((a, b) => a.quote.total - b.quote.total);
         expect(offer.ratePlans.map((plan) => plan.code)).toEqual(sorted.map((plan) => plan.code));
       }
     }
-    const chatanHit = result.hits.find((hit) => hit.slug === 'chatan-stay');
-    expect(chatanHit?.photo).toEqual({
-      src: '/chatan/cover.jpg',
+    const harborHit = result.hits.find((hit) => hit.slug === 'harbor-stay');
+    expect(harborHit?.photo).toEqual({
+      src: '/harbor/cover.jpg',
       width: 1600,
       height: 900,
       alt: sameText('Cover'),
     });
-    expect(chatanHit?.rating).toEqual({ average: 8.5, count: 2, includesSamples: true });
-    expect(result.hits.find((hit) => hit.slug === 'naha-stay')).toMatchObject({
+    expect(harborHit?.rating).toEqual({ average: 8.5, count: 2, includesSamples: true });
+    expect(result.hits.find((hit) => hit.slug === 'old-town-stay')).toMatchObject({
       photo: null,
       rating: null,
     });
-    const policy = chatanHit?.offers[0]?.ratePlans.find((plan) => plan.refundable)?.policy;
+    const policy = harborHit?.offers[0]?.ratePlans.find((plan) => plan.refundable)?.policy;
     expect(policy).toMatchObject({ refundable: true, policyCode: 'flex48', checkInTime: '15:00' });
-    const nonref = chatanHit?.offers[0]?.ratePlans.find((plan) => !plan.refundable)?.policy;
+    const nonref = harborHit?.offers[0]?.ratePlans.find((plan) => !plan.refundable)?.policy;
     expect(nonref).toMatchObject({ refundable: false, policyCode: null, rules: [] });
   });
 
   it('drops a rate plan whose nights have no rate, and a room type left with none', async () => {
     const deps = depsFor(database().db);
-    const flexSuite = chatanStay.ratePlans.find(
-      (plan) => plan.roomTypeId === roomOf(chatanStay, 'suite').id && plan.refundable,
+    const flexSuite = harborStay.ratePlans.find(
+      (plan) => plan.roomTypeId === roomOf(harborStay, 'suite').id && plan.refundable,
     );
-    const suiteIds = chatanStay.ratePlans
-      .filter((plan) => plan.roomTypeId === roomOf(chatanStay, 'suite').id)
+    const suiteIds = harborStay.ratePlans
+      .filter((plan) => plan.roomTypeId === roomOf(harborStay, 'suite').id)
       .map((plan) => plan.id);
     const { quoteInputFrom: defaultInput } =
       await vi.importActual<typeof import('../pricing/load.ts')>('../pricing/load.ts');
@@ -637,18 +655,18 @@ describeDb('searchProperties', (database) => {
       });
     unpriced([flexSuite?.id]);
     try {
-      const chatanHit = (
+      const harborHit = (
         await searchProperties(deps, { stay: stayOf('2028-03-10', '2028-03-11'), occupancy: two })
-      ).hits.find((hit) => hit.slug === 'chatan-stay');
+      ).hits.find((hit) => hit.slug === 'harbor-stay');
       expect(
-        chatanHit?.offers
+        harborHit?.offers
           .find((offer) => offer.tier.code === 'suite')
           ?.ratePlans.map((plan) => plan.code),
       ).toEqual(['nonref']);
       unpriced(suiteIds);
       const without = (
         await searchProperties(deps, { stay: stayOf('2028-03-10', '2028-03-11'), occupancy: two })
-      ).hits.find((hit) => hit.slug === 'chatan-stay');
+      ).hits.find((hit) => hit.slug === 'harbor-stay');
       expect(without?.offers.map((offer) => offer.tier.code)).toEqual([
         'penthouse',
         'deluxe',
@@ -694,13 +712,13 @@ describeDb('searchProperties', (database) => {
         },
       ]);
       await insertPropertyContent(db, {
-        propertyId: miyakoStay.property.id,
+        propertyId: isleStay.property.id,
         amenityCodes: ['wifi', 'kitchen', 'balcony'],
-        roomTypeAmenityCodes: { [roomOf(miyakoStay, 'villa').id]: ['wifi', 'kitchen'] },
+        roomTypeAmenityCodes: { [roomOf(isleStay, 'villa').id]: ['wifi', 'kitchen'] },
         photos: [
           {
             id: fixtureId('photo', 1031),
-            src: '/miyako/b.jpg',
+            src: '/isle/b.jpg',
             width: 10,
             height: 10,
             alt: sameText('B'),
@@ -708,7 +726,7 @@ describeDb('searchProperties', (database) => {
           },
           {
             id: fixtureId('photo', 1032),
-            src: '/miyako/a.jpg',
+            src: '/isle/a.jpg',
             width: 10,
             height: 10,
             alt: sameText('A'),
@@ -716,8 +734,8 @@ describeDb('searchProperties', (database) => {
           },
           {
             id: fixtureId('photo', 1033),
-            roomTypeId: roomOf(miyakoStay, 'deluxe').id,
-            src: '/miyako/room.jpg',
+            roomTypeId: roomOf(isleStay, 'deluxe').id,
+            src: '/isle/room.jpg',
             width: 10,
             height: 10,
             alt: sameText('Room'),
@@ -730,8 +748,8 @@ describeDb('searchProperties', (database) => {
             code: 'airport',
             kind: 'airport',
             name: sameText('Airport'),
-            latitude: 24.78,
-            longitude: 125.29,
+            latitude: 10.78,
+            longitude: 20.29,
             minutes: 12,
             mode: 'drive',
             sortOrder: 2,
@@ -741,8 +759,8 @@ describeDb('searchProperties', (database) => {
             code: 'beach',
             kind: 'beach',
             name: sameText('Beach'),
-            latitude: 24.73,
-            longitude: 125.26,
+            latitude: 10.73,
+            longitude: 20.26,
             minutes: 9,
             mode: 'on_foot',
             sortOrder: 0,
@@ -752,8 +770,8 @@ describeDb('searchProperties', (database) => {
             code: 'market',
             kind: 'supermarket',
             name: sameText('Market'),
-            latitude: 24.8,
-            longitude: 125.28,
+            latitude: 10.8,
+            longitude: 20.28,
             minutes: 4,
             mode: 'on_foot',
             sortOrder: 1,
@@ -764,9 +782,9 @@ describeDb('searchProperties', (database) => {
 
     it('has the property, its places, tiers top first, room types, amenities, photos and nearby places in order', async () => {
       const deps = depsFor(database().db);
-      const detail = await getPropertyDetail(deps, { slug: 'miyako-stay' });
-      expect(detail.region).toEqual({ code: 'miyako', name: miyako.name });
-      expect(detail.area).toEqual({ code: 'miyakojima', name: miyakojima.name });
+      const detail = await getPropertyDetail(deps, { slug: 'isle-stay' });
+      expect(detail.region).toEqual({ code: 'east-isles', name: eastIsles.name });
+      expect(detail.area).toEqual({ code: 'east-isle', name: eastIsle.name });
       expect(detail.tiers.map((tier) => [tier.rank, tier.kind, tier.name.en])).toEqual([
         [0, 'suite', 'Villa'],
         [1, 'deluxe', 'deluxe'],
@@ -783,19 +801,19 @@ describeDb('searchProperties', (database) => {
         'kitchen',
         'wifi',
       ]);
-      expect(detail.roomTypes[1]?.photos.map((photo) => photo.src)).toEqual(['/miyako/room.jpg']);
+      expect(detail.roomTypes[1]?.photos.map((photo) => photo.src)).toEqual(['/isle/room.jpg']);
       expect(detail.amenities.map((amenity) => amenity.code)).toEqual([
         'balcony',
         'kitchen',
         'wifi',
       ]);
-      expect(detail.photos.map((photo) => photo.src)).toEqual(['/miyako/a.jpg', '/miyako/b.jpg']);
+      expect(detail.photos.map((photo) => photo.src)).toEqual(['/isle/a.jpg', '/isle/b.jpg']);
       expect(detail.nearby).toEqual([
         {
           code: 'beach',
           kind: 'beach',
           name: sameText('Beach'),
-          location: { latitude: 24.73, longitude: 125.26 },
+          location: { latitude: 10.73, longitude: 20.26 },
           minutes: 9,
           mode: 'on_foot',
         },
@@ -803,7 +821,7 @@ describeDb('searchProperties', (database) => {
           code: 'market',
           kind: 'supermarket',
           name: sameText('Market'),
-          location: { latitude: 24.8, longitude: 125.28 },
+          location: { latitude: 10.8, longitude: 20.28 },
           minutes: 4,
           mode: 'on_foot',
         },
@@ -811,19 +829,29 @@ describeDb('searchProperties', (database) => {
           code: 'airport',
           kind: 'airport',
           name: sameText('Airport'),
-          location: { latitude: 24.78, longitude: 125.29 },
+          location: { latitude: 10.78, longitude: 20.29 },
           minutes: 12,
           mode: 'drive',
         },
       ]);
       expect(detail).toMatchObject({
-        timezone: 'Asia/Tokyo',
+        timezone: FIXTURE_TIME_ZONE,
+        currency: FIXTURE_CURRENCY,
+        tax: { name: { en: 'Tax' }, basisPoints: 1000, included: false },
         checkInTime: '15:00',
         checkOutTime: '11:00',
         offers: null,
         rating: null,
       });
-      expect(detail.address.postalCode).toBe('904-0000');
+      expect(detail.address).toEqual({
+        countryCode: 'US',
+        postalCode: '00000',
+        administrativeArea: 'Example State',
+        locality: 'Example Bay',
+        addressLine1: '103 Example Street',
+        addressLine2: null,
+        forms: null,
+      });
     });
 
     it('adds the same live offers as search when a stay is given', async () => {
@@ -831,25 +859,25 @@ describeDb('searchProperties', (database) => {
       const stay = stayOf('2028-02-28', '2028-03-01');
       const detail = await getPropertyDetail(
         deps,
-        { id: chatanStay.property.id },
+        { id: harborStay.property.id },
         { stay, occupancy: two },
       );
       const hit = (await searchProperties(deps, { stay, occupancy: two })).hits.find(
-        (entry) => entry.slug === 'chatan-stay',
+        (entry) => entry.slug === 'harbor-stay',
       );
       expect(detail.offers).toEqual(hit?.offers);
       expect(detail.rating).toEqual({ average: 8.5, count: 2, includesSamples: true });
-      const naha = await getPropertyDetail(
+      const oldTown = await getPropertyDetail(
         deps,
-        { slug: 'naha-stay' },
+        { slug: 'old-town-stay' },
         { stay: stayOf('2028-03-03', '2028-03-04') },
       );
-      expect(naha.offers).toEqual([]);
+      expect(oldTown.offers).toEqual([]);
       expect(
         await codeOf(() =>
           getPropertyDetail(
             deps,
-            { slug: 'naha-stay' },
+            { slug: 'old-town-stay' },
             {
               stay: stayOf('2028-03-03', '2028-03-04'),
               occupancy: { adults: 1, children: 0, rooms: 2 },
@@ -861,7 +889,7 @@ describeDb('searchProperties', (database) => {
         await codeOf(() =>
           getPropertyDetail(
             deps,
-            { slug: 'naha-stay' },
+            { slug: 'old-town-stay' },
             { stay: stayOf('2028-02-20', '2028-02-21') },
           ),
         ),
@@ -875,7 +903,7 @@ describeDb('searchProperties', (database) => {
         { id: 'not-a-uuid' },
         { id: fixtureId('property', 999) },
         { slug: 'closed-stay' },
-        { slug: 'miyako\u0000stay' },
+        { slug: 'isle\u0000stay' },
         { id: closed.property.id },
       ]) {
         expect(await codeOf(() => getPropertyDetail(deps, key))).toBe('PROPERTY_NOT_FOUND');
@@ -886,7 +914,7 @@ describeDb('searchProperties', (database) => {
   describe('ratings and reviews', () => {
     beforeAll(async () => {
       await insertPropertyContent(database().db, {
-        propertyId: nahaStay.property.id,
+        propertyId: oldTownStay.property.id,
         reviews: [
           {
             id: fixtureId('review', 1021),
@@ -922,28 +950,28 @@ describeDb('searchProperties', (database) => {
 
     it('computes the rating from stored reviews', async () => {
       const deps = depsFor(database().db);
-      expect(await getRatingSummary(deps, nahaStay.property.id)).toEqual({
+      expect(await getRatingSummary(deps, oldTownStay.property.id)).toEqual({
         average: 7.7,
         count: 3,
         includesSamples: false,
       });
-      expect(await getRatingSummary(deps, chatanStay.property.id)).toEqual({
+      expect(await getRatingSummary(deps, harborStay.property.id)).toEqual({
         average: 8.5,
         count: 2,
         includesSamples: true,
       });
-      expect(await getRatingSummary(deps, miyakoStay.property.id)).toBeNull();
+      expect(await getRatingSummary(deps, isleStay.property.id)).toBeNull();
       expect(await getRatingSummary(deps, 'nope')).toBeNull();
     });
 
     it('lists reviews newest first, or highest rated first, up to the limit', async () => {
       const deps = depsFor(database().db);
       const bodies = async (options?: Parameters<typeof listReviews>[2]) =>
-        (await listReviews(deps, nahaStay.property.id, options)).map((review) => review.body);
+        (await listReviews(deps, oldTownStay.property.id, options)).map((review) => review.body);
       expect(await bodies()).toEqual(['new', 'mid', 'old']);
       expect(await bodies({ order: 'top' })).toEqual(['new', 'old', 'mid']);
       expect(await bodies({ limit: 2 })).toEqual(['new', 'mid']);
-      const [oldest] = await listReviews(deps, nahaStay.property.id, {
+      const [oldest] = await listReviews(deps, oldTownStay.property.id, {
         order: 'top',
         limit: 3,
       }).then((list) => list.slice(1));
@@ -957,12 +985,14 @@ describeDb('searchProperties', (database) => {
       });
       expect(oldest?.publishedAt).toEqual(new Date('2027-05-01T00:00:00Z'));
       for (const limit of [0, 101, 1.5]) {
-        expect(await codeOf(() => listReviews(deps, nahaStay.property.id, { limit }))).toBe(
+        expect(await codeOf(() => listReviews(deps, oldTownStay.property.id, { limit }))).toBe(
           'VALIDATION_FAILED',
         );
       }
       expect(
-        await codeOf(() => listReviews(deps, nahaStay.property.id, { order: 'oldest' as never })),
+        await codeOf(() =>
+          listReviews(deps, oldTownStay.property.id, { order: 'oldest' as never }),
+        ),
       ).toBe('VALIDATION_FAILED');
     });
   });
@@ -1073,7 +1103,7 @@ describeDb('listProperties', (database) => {
       id: c.property.id,
       region: { code: 'north', name: sameText('North') },
       area: { code: 'coast', name: sameText('Coast') },
-      location: { latitude: 26.31, longitude: 127.76 },
+      location: { latitude: 10.5, longitude: 20.5 },
       name: c.property.name,
       tagline: c.property.tagline,
     });
@@ -1188,9 +1218,7 @@ describeDb('getPropertyCalendar', (database) => {
     );
     await insertPropertyContent(db, {
       propertyId: fixture.property.id,
-      rateDays: [
-        { ratePlanId: nonrefTwin?.id ?? '', date: d('2028-02-28'), nightlyRateYen: 10_000 },
-      ],
+      rateDays: [{ ratePlanId: nonrefTwin?.id ?? '', date: d('2028-02-28'), nightlyRate: 10_000 }],
     });
     // 1 March: every room booked. 2 March: both room types stopped. 4 March: only the suite booked.
     await book(db, 4011, fixture, suite.id, stayOf('2028-03-01', '2028-03-02'), 1);
@@ -1224,7 +1252,7 @@ describeDb('getPropertyCalendar', (database) => {
     expect(february2027.every((entry) => entry.roomTypeIds.length === 2)).toBe(true);
   });
 
-  it('prices one room for one night with its consumption tax, before fees; a RateDay override sets it', async () => {
+  it('prices one room for one night with its tax, before fees; a RateDay override sets it', async () => {
     const nights = byDate(
       await getPropertyCalendar(depsFor(database().db), query('2028-02-25', '2028-03-06')),
     );
@@ -1232,13 +1260,13 @@ describeDb('getPropertyCalendar', (database) => {
     expect(nights.get('2028-02-29')).toEqual({
       date: '2028-02-29',
       roomTypeIds: [suite?.id, twin?.id],
-      fromNightlyYen: 25_740,
+      fromNightly: 25_740,
     });
-    expect(nights.get('2028-02-28')?.fromNightlyYen).toBe(11_000);
+    expect(nights.get('2028-02-28')?.fromNightly).toBe(11_000);
     expect(nights.get('2028-03-04')).toEqual({
       date: '2028-03-04',
       roomTypeIds: [twin?.id],
-      fromNightlyYen: 25_740,
+      fromNightly: 25_740,
     });
     const suiteOnly = byDate(
       await getPropertyCalendar(
@@ -1250,7 +1278,7 @@ describeDb('getPropertyCalendar', (database) => {
     expect(suiteOnly.get('2028-02-29')).toEqual({
       date: '2028-02-29',
       roomTypeIds: [suite?.id],
-      fromNightlyYen: 29_700,
+      fromNightly: 29_700,
     });
   });
 
@@ -1261,12 +1289,12 @@ describeDb('getPropertyCalendar', (database) => {
     expect(nights.get('2028-03-01')).toEqual({
       date: '2028-03-01',
       roomTypeIds: [],
-      fromNightlyYen: null,
+      fromNightly: null,
     });
     expect(nights.get('2028-03-02')).toEqual({
       date: '2028-03-02',
       roomTypeIds: [],
-      fromNightlyYen: null,
+      fromNightly: null,
     });
     expect(nights.get('2028-03-03')?.roomTypeIds).toHaveLength(2);
   });
@@ -1288,7 +1316,7 @@ describeDb('getPropertyCalendar', (database) => {
     expect(crowd.get('2028-02-29')).toEqual({
       date: '2028-02-29',
       roomTypeIds: [],
-      fromNightlyYen: null,
+      fromNightly: null,
     });
   });
 
@@ -1311,9 +1339,9 @@ describeDb('getPropertyCalendar', (database) => {
     ).toEqual([suite.id, twin.id]);
   });
 
-  it('leaves nights before today (Asia/Tokyo) and past the booking horizon empty', async () => {
+  it("leaves nights before the property's today (UTC+9) and past the booking horizon empty", async () => {
     const { db } = database();
-    // 2028-02-24 23:30 JST is still the 24th in Tokyo.
+    // 2028-02-24 23:30 at UTC+9 is still the 24th there.
     const nights = await getPropertyCalendar(
       depsFor(db, '2028-02-24T14:30:00.000Z', { bookingHorizonDays: 3 }),
       query('2028-02-22', '2028-03-01'),
@@ -1331,14 +1359,14 @@ describeDb('getPropertyCalendar', (database) => {
     expect(
       nights
         .filter((entry) => entry.roomTypeIds.length === 0)
-        .every((entry) => entry.fromNightlyYen === null),
+        .every((entry) => entry.fromNightly === null),
     ).toBe(true);
-    // 15:30 UTC on the 24th is already 00:30 on the 25th in Tokyo: the 24th is in the past.
-    const tokyoTomorrow = await getPropertyCalendar(
+    // 15:30 UTC on the 24th is already 00:30 on the 25th there: the 24th is in the past.
+    const nextDay = await getPropertyCalendar(
       depsFor(db, '2028-02-24T15:30:00.000Z', { bookingHorizonDays: 3 }),
       query('2028-02-24', '2028-03-01'),
     );
-    expect(tokyoTomorrow.map((entry) => [entry.date, entry.roomTypeIds.length])).toEqual([
+    expect(nextDay.map((entry) => [entry.date, entry.roomTypeIds.length])).toEqual([
       ['2028-02-24', 0],
       ['2028-02-25', 2],
       ['2028-02-26', 2],
@@ -1456,7 +1484,7 @@ describeDb('inactive room types and rate plans', (database) => {
     });
     // The standard flexible plan: 22,000 + 2,200 tax. Its cheaper non-refundable plan is retired.
     expect(nights).toEqual([
-      { date: '2028-03-10', roomTypeIds: [standard.id], fromNightlyYen: 24_200 },
+      { date: '2028-03-10', roomTypeIds: [standard.id], fromNightly: 24_200 },
     ]);
   });
 });

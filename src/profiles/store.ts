@@ -117,7 +117,7 @@ export async function updateProfile(
 ): Promise<GuestProfileView> {
   return runTransaction(deps.db, async (tx) => {
     const current = await lockLiveProfile(tx, profileId);
-    const changes = validateProfilePatch(current, patch);
+    const changes = validateProfilePatch(current, patch, deps.settings.i18n);
     if (Object.keys(changes).length === 0) return current;
     const row = await tx.orm.public.GuestProfile.where({ id: profileId }).updateFirst(changes);
     return toProfileView(required(row));
@@ -153,7 +153,17 @@ export async function getStayHistory(
   const rows = await deps.db.orm.public.Booking.where({ guestProfileId: profileId })
     .where((b) => b.confirmedAt.isNotNull())
     .orderBy([(b) => b.checkIn.desc(), (b) => b.createdAt.desc(), (b) => b.id.desc()])
-    .select('id', 'reference', 'propertyId', 'checkIn', 'checkOut', 'nights', 'status', 'totalYen')
+    .select(
+      'id',
+      'reference',
+      'propertyId',
+      'checkIn',
+      'checkOut',
+      'nights',
+      'status',
+      'currency',
+      'total',
+    )
     .all();
   return rows.map((row) => ({
     bookingId: row.id,
@@ -163,7 +173,8 @@ export async function getStayHistory(
     checkOut: row.checkOut as IsoDate,
     nights: row.nights,
     status: row.status,
-    totalYen: row.totalYen,
+    currency: row.currency,
+    total: row.total,
   }));
 }
 

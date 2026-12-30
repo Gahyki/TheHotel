@@ -5,6 +5,7 @@ import { type FieldIssue, HotelError, validationError } from '../core/errors.ts'
 import { BOOKING_STATUSES, type IsoDate, type Page, type Stay } from '../core/types.ts';
 import { eachNight, isIsoDate, nightsBetween } from '../dates/calendar.ts';
 import { violatesConstraint } from '../db/errors.ts';
+import { textOf } from '../db/json.ts';
 import { runTransaction } from '../db/tx.ts';
 import { lockInventoryDays, releaseExpiredOnDays } from '../inventory/locking.ts';
 import { normalizeEmail } from '../profiles/validation.ts';
@@ -113,9 +114,10 @@ export async function listBookingsForAdmin(
       rooms: row.rooms,
       guestName: staffGuestName(row),
       guestEmail: row.guestEmail,
-      totalYen: row.totalYen,
-      paidYen: row.paidYen,
-      refundedYen: row.refundedYen,
+      currency: row.currency,
+      total: row.total,
+      paidAmount: row.paidAmount,
+      refundedAmount: row.refundedAmount,
       paymentAttention: needsPaymentAttention(row, row.payments),
       createdAt: row.createdAt,
     }),
@@ -138,13 +140,15 @@ export async function listPropertiesForAdmin(
   return properties.map((property) => ({
     id: property.id,
     slug: property.slug,
-    name: property.name,
+    name: textOf(property.name),
+    timezone: property.timezone,
+    currency: property.currency,
     roomTypes: property.roomTypes
       .sort((a, b) => a.tier.rank - b.tier.rank || compareText(a.code, b.code))
       .map((room) => ({
         id: room.id,
         code: room.code,
-        name: room.name,
+        name: textOf(room.name),
         tierKind: room.tier.kind,
         tierRank: room.tier.rank,
       })),

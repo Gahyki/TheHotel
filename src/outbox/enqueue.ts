@@ -1,3 +1,4 @@
+import type { HotelSettings } from '../core/settings.ts';
 import type {
   BookingStatus,
   IsoDate,
@@ -5,10 +6,14 @@ import type {
   LocalizedText,
   LocalTime,
   PolicySnapshot,
+  PropertyAddress,
+  TimeZone,
 } from '../core/types.ts';
+import { addressOf } from '../db/address.ts';
 import type { HotelTx } from '../db/client.ts';
-import { toJsonColumn } from '../db/json.ts';
-import { localize } from '../i18n/locale.ts';
+import { textOf, toJsonColumn } from '../db/json.ts';
+import { formatAddress } from '../i18n/format.ts';
+import { type I18n, i18nFor } from '../i18n/i18n.ts';
 import type { PriceQuote } from '../pricing/types.ts';
 import { writesFamilyNameFirst } from '../profiles/validation.ts';
 import type { BookingMessageLine, BookingMessagePayload, MessageKind } from './types.ts';
@@ -31,17 +36,13 @@ export interface MessageSource {
     children: number;
     quote: PriceQuote;
     policyText: string;
-    paidYen: number;
-    cancellationFeeYen: number | null;
+    paidAmount: number;
+    cancellationFee: number | null;
   };
   property: {
     name: LocalizedText;
-    postalCode: string;
-    prefecture: string;
-    municipality: string;
-    streetAddress: string;
-    building: string | null;
-    romanizedAddress: string;
+    address: PropertyAddress;
+    timezone: TimeZone;
     checkInTime: LocalTime;
     checkOutTime: LocalTime;
   };
@@ -58,68 +59,76 @@ export function greetingName(booking: MessageSource['booking']): string {
   return writesFamilyNameFirst(family, given) ? `${family}${given}` : `${given} ${family}`.trim();
 }
 
-/** Readers of Japanese and Chinese get the address in Japanese; everyone else the romanized one. */
-function address(property: MessageSource['property'], locale: Locale): string {
-  if (locale === 'en' || locale === 'ko') return property.romanizedAddress;
-  const building = property.building ? ` ${property.building}` : '';
-  return `〒${property.postalCode} ${property.prefecture}${property.municipality}${property.streetAddress}${building}`;
+/**
+ * The address for a reader of `locale`: the property's own form for that language (addressForms,
+ * e.g. a romanized one under "en"), else the address as the country writes it, on one line.
+ */
+export function addressFor(address: PropertyAddress, locale: Locale, i18n: I18n): string {
+  return i18n.localizeIfPresent(address.forms, locale) ?? formatAddress(address);
 }
 
 export function buildBookingMessagePayload(
   kind: MessageKind,
   source: MessageSource,
+  i18n: I18n,
 ): BookingMessagePayload {
   const { booking, property } = source;
   const { locale, quote } = booking;
+  const localize = (text: LocalizedText) => i18n.localize(text, locale);
   const lines: BookingMessageLine[] = quote.lines.map((line) => ({
     kind: line.kind,
     code: line.code,
-    name: line.name ? localize(line.name, locale) : null,
+    name: line.name ? localize(line.name) : null,
     date: line.date,
     quantity: line.quantity,
-    unitYen: line.unitYen,
-    amountYen: line.amountYen,
+    unitAmount: line.unitAmount,
+    amount: line.amount,
   }));
   const cancelled = kind === 'booking_cancellation';
   return {
-    version: 1,
+    version: 2,
     bookingId: booking.id,
     reference: booking.reference,
     status: booking.status,
     locale,
     guestName: greetingName(booking),
-    propertyName: localize(property.name, locale),
-    propertyAddress: address(property, locale),
-    roomTypeName: localize(source.roomTypeName, locale),
+    propertyName: localize(property.name),
+    propertyAddress: addressFor(property.address, locale, i18n),
+    roomTypeName: localize(source.roomTypeName),
     checkIn: booking.checkIn,
     checkOut: booking.checkOut,
     checkInTime: property.checkInTime,
     checkOutTime: property.checkOutTime,
-    timezone: 'Asia/Tokyo',
+    timezone: property.timezone,
     nights: booking.nights,
     rooms: booking.rooms,
     adults: booking.adults,
     children: booking.children,
-    currency: 'JPY',
+    currency: quote.currency,
     lines,
-    roomSubtotalYen: quote.roomSubtotalYen,
-    feesYen: quote.feesYen,
-    taxYen: quote.taxYen,
-    totalYen: quote.totalYen,
+    roomSubtotal: quote.roomSubtotal,
+    feeTotal: quote.feeTotal,
+    taxAmount: quote.taxAmount,
+    taxIncluded: quote.taxIncluded,
+    total: quote.total,
     policyText: booking.policyText,
-    cancellationFeeYen: cancelled ? (booking.cancellationFeeYen ?? 0) : null,
-    refundYen: cancelled ? Math.max(0, booking.paidYen - (booking.cancellationFeeYen ?? 0)) : null,
+    cancellationFee: cancelled ? (booking.cancellationFee ?? 0) : null,
+    refundAmount: cancelled
+      ? Math.max(0, booking.paidAmount - (booking.cancellationFee ?? 0))
+      : null,
   };
 }
 
 /**
  * Inside the booking transaction. Builds the BookingMessagePayload in the booking's locale (names,
- * address, price lines with fee names, policy text, and the check-in time of the booking's policy
- * snapshot). Idempotent: dedupeKey `${kind}:${bookingId}`. Skips bookings with no guest email.
+ * address, price lines with fee and tax names, policy text, and the zone and check-in time of the
+ * booking's policy snapshot). Idempotent: dedupeKey `${kind}:${bookingId}`. Skips bookings with no
+ * guest email.
  */
 export async function enqueueBookingMessage(
   tx: HotelTx,
   input: { kind: MessageKind; bookingId: string; now: Date },
+  settings: Pick<HotelSettings, 'i18n'>,
 ): Promise<void> {
   const orm = tx.orm.public;
   const booking = await orm.Booking.where({ id: input.bookingId }).first();
@@ -130,18 +139,28 @@ export async function enqueueBookingMessage(
   if (!property || !roomType) throw new Error(`booking ${booking.id} lost its property`);
   const locale = booking.locale as Locale;
   const policy = booking.policySnapshot as unknown as PolicySnapshot;
-  const payload = buildBookingMessagePayload(input.kind, {
-    booking: {
-      ...booking,
-      locale,
-      checkIn: booking.checkIn as IsoDate,
-      checkOut: booking.checkOut as IsoDate,
-      quote: booking.priceBreakdown as unknown as PriceQuote,
+  const payload = buildBookingMessagePayload(
+    input.kind,
+    {
+      booking: {
+        ...booking,
+        locale,
+        checkIn: booking.checkIn as IsoDate,
+        checkOut: booking.checkOut as IsoDate,
+        quote: booking.priceBreakdown as unknown as PriceQuote,
+      },
+      // The zone and check-in time the booking was made for, as its policy text names them.
+      property: {
+        name: textOf(property.name),
+        address: addressOf(property),
+        timezone: policy.timezone,
+        checkInTime: policy.checkInTime,
+        checkOutTime: property.checkOutTime,
+      },
+      roomTypeName: textOf(roomType.name),
     },
-    // The check-in time the booking was made for, as its policy text names it.
-    property: { ...property, checkInTime: policy.checkInTime },
-    roomTypeName: roomType.name,
-  });
+    i18nFor(settings),
+  );
   await orm.OutboundMessage.createAndCount(
     [
       {

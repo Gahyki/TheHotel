@@ -1,7 +1,8 @@
 import type { HotelDeps } from '../core/deps.ts';
 import { type FieldIssue, HotelError, validationError } from '../core/errors.ts';
-import type { LocalizedText, TierKind } from '../core/types.ts';
+import type { TierKind } from '../core/types.ts';
 import type { HotelQueryable } from '../db/client.ts';
+import { type JsonValue, textOf } from '../db/json.ts';
 import type { PhotoView, PlaceView, RatingSummary, TierView } from './types.ts';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -43,18 +44,24 @@ export function tierView(tier: {
   kind: TierKind;
   rank: number;
   code: string;
-  name: LocalizedText;
+  name: JsonValue;
 }): TierView {
-  return { id: tier.id, kind: tier.kind, rank: tier.rank, code: tier.code, name: tier.name };
+  return {
+    id: tier.id,
+    kind: tier.kind,
+    rank: tier.rank,
+    code: tier.code,
+    name: textOf(tier.name),
+  };
 }
 
 export function photoView(photo: {
   src: string;
   width: number;
   height: number;
-  alt: LocalizedText;
+  alt: JsonValue;
 }): PhotoView {
-  return { src: photo.src, width: photo.width, height: photo.height, alt: photo.alt };
+  return { src: photo.src, width: photo.width, height: photo.height, alt: textOf(photo.alt) };
 }
 
 export interface Places {
@@ -70,12 +77,12 @@ export async function loadPlaces(db: HotelQueryable): Promise<Places> {
   ]);
   const regionByCode = new Map(regions.map((region) => [region.code, region]));
   const areaByKey = new Map(areas.map((area) => [`${area.regionCode}/${area.code}`, area]));
-  const found = <T extends { code: string; name: LocalizedText; sortOrder: number }>(
+  const found = <T extends { code: string; name: JsonValue; sortOrder: number }>(
     row: T | undefined,
     what: string,
   ) => {
     if (!row) throw new Error(`missing ${what}`);
-    return { code: row.code, name: row.name, sortOrder: row.sortOrder };
+    return { code: row.code, name: textOf(row.name), sortOrder: row.sortOrder };
   };
   return {
     region: (code) => found(regionByCode.get(code), `region ${code}`),

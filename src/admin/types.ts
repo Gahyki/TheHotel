@@ -1,5 +1,13 @@
 import type { HeaderSource } from '../core/client.ts';
-import type { BookingStatus, IsoDate, LocalizedText, TierKind, Yen } from '../core/types.ts';
+import type {
+  BookingStatus,
+  CurrencyCode,
+  IsoDate,
+  LocalizedText,
+  Money,
+  TierKind,
+  TimeZone,
+} from '../core/types.ts';
 
 export interface AdminPrincipal {
   id: string;
@@ -53,9 +61,11 @@ export interface AdminBookingRow {
   rooms: number;
   guestName: string | null;
   guestEmail: string | null;
-  totalYen: Yen;
-  paidYen: Yen;
-  refundedYen: Yen;
+  /** The booking's currency: total, paidAmount and refundedAmount are in its minor unit. */
+  currency: CurrencyCode;
+  total: Money;
+  paidAmount: Money;
+  refundedAmount: Money;
   /**
    * Staff settle it at the provider: no payment is open or unsettled, yet a kept booking is paid
    * less than its total (its capture failed) or a cancelled one got back less than it is owed (its
@@ -70,6 +80,8 @@ export interface AdminPropertyRow {
   id: string;
   slug: string;
   name: LocalizedText;
+  timezone: TimeZone;
+  currency: CurrencyCode;
   roomTypes: Array<{
     id: string;
     code: string;

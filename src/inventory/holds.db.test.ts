@@ -111,15 +111,15 @@ describeDb('holds', (database) => {
       policy: { refundable: true, checkIn: '2028-02-28', checkInAt: '2028-02-28T06:00:00.000Z' },
       quote: {
         nights: 2,
-        roomSubtotalYen: 60_000,
-        feesYen: 3_000,
-        taxYen: 6_300,
-        totalYen: 69_300,
+        roomSubtotal: 60_000,
+        feeTotal: 3_000,
+        taxAmount: 6_300,
+        total: 69_300,
       },
     });
     expect(hold.expiresAt.getTime()).toBe(clock.now().getTime() + 15 * 60_000);
     const row = await db.orm.public.Hold.where({ id: hold.id }).first();
-    expect(row).toMatchObject({ clientKey: KEY_A, quotedTotalYen: 69_300 });
+    expect(row).toMatchObject({ clientKey: KEY_A, quotedTotal: 69_300 });
     const rows = await db.orm.public.NightAllocation.where({ holdId: hold.id })
       .orderBy((a) => a.date.asc())
       .all();

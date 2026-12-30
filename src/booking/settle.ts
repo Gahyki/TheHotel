@@ -1,5 +1,6 @@
+import type { LocalizedText } from '../core/types.ts';
 import type { HotelTx } from '../db/client.ts';
-import { localize } from '../i18n/locale.ts';
+import { i18nFor } from '../i18n/i18n.ts';
 import { extendHoldForPayment } from '../inventory/hold-rows.ts';
 import type {
   AuthorizeRequest,
@@ -101,14 +102,15 @@ async function authorizeRequest(
     .select('name')
     .first();
   const name = [booking.guestGivenNameLatin, booking.guestFamilyNameLatin].filter(Boolean);
+  const i18n = i18nFor(ctx.deps.settings);
   return {
     idempotencyKey: attempt.idempotencyKey,
-    amountYen: attempt.amountYen,
-    currency: 'JPY',
+    amount: attempt.amount,
+    currency: attempt.currency,
     method: attempt.method,
     paymentToken: attempt.paymentToken,
     bookingReference: booking.reference,
-    description: `${property ? localize(property.name, 'en') : 'Stay'}, ${booking.checkIn} to ${booking.checkOut}`,
+    description: `${property ? i18n.localize(property.name as LocalizedText, i18n.defaultLocale) : 'Stay'}, ${booking.checkIn} to ${booking.checkOut}`,
     customer: {
       email: booking.guestEmail ?? '',
       name: name.join(' '),
@@ -175,9 +177,9 @@ export async function settleAuthorize(
   if (ended?.cancelled) ctx.tally.cancelled += 1;
 }
 
-async function addPaid(tx: HotelTx, bookingId: string, amountYen: number): Promise<void> {
+async function addPaid(tx: HotelTx, bookingId: string, amount: number): Promise<void> {
   await tx.orm.public.Booking.where({ id: bookingId }).updateAndCount((b, { fns }) => ({
-    paidYen: fns.raw`${b.paidYen} + ${amountYen}`.returns('pg/int4@1'),
+    paidAmount: fns.raw`${b.paidAmount} + ${amount}`.returns('pg/int8number@1'),
   }));
 }
 
@@ -196,11 +198,12 @@ async function onAuthorized(
   const captured = result.status === 'captured';
   const next = await withBookingLocked(ctx.deps.db, bookingId, async (tx, hold, booking) => {
     if (!(await casAttempt(tx, attempt, patchFor(result, now)))) return null;
-    if (captured) await addPaid(tx, bookingId, attempt.amountYen);
+    if (captured) await addPaid(tx, bookingId, attempt.amount);
     const payment = {
       bookingId,
       method: attempt.method,
-      amountYen: attempt.amountYen,
+      amount: attempt.amount,
+      currency: attempt.currency,
       providerReference: result.providerReference,
       now,
     };
@@ -208,7 +211,9 @@ async function onAuthorized(
       insertAttempt(tx, { ...payment, operation: captured ? 'refund' : 'cancel_authorization' });
     if (booking.status !== 'pending') return { undo: await undo(), cancelled: false };
     try {
-      await tx.transaction((inner) => convertHold(inner, { hold, booking, guest: ctx.guest, now }));
+      await tx.transaction((inner) =>
+        convertHold(inner, { hold, booking, guest: ctx.guest, now, settings: ctx.deps.settings }),
+      );
     } catch (error) {
       if (!(error instanceof InventoryLost)) throw error;
       await releaseAndCancel(tx, hold, booking, {
@@ -329,7 +334,8 @@ async function abandonAction(
         bookingId: attempt.bookingId,
         operation: 'cancel_authorization',
         method: attempt.method,
-        amountYen: attempt.amountYen,
+        amount: attempt.amount,
+        currency: attempt.currency,
         providerReference,
         now,
       });
@@ -416,7 +422,8 @@ export async function startNewAttempt(
       bookingId,
       operation: 'authorize',
       method,
-      amountYen: booking.totalYen,
+      amount: booking.total,
+      currency: booking.currency,
       providerReference: null,
       paymentToken: payment.token ?? null,
       now,
@@ -448,14 +455,14 @@ export async function sendFollowUp(ctx: PayContext, attempt: AttemptRow): Promis
   };
   let call: () => Promise<PaymentResult>;
   if (attempt.operation === 'capture') {
-    call = () => payments.capture({ ...base, amountYen: attempt.amountYen, currency: 'JPY' });
+    call = () => payments.capture({ ...base, amount: attempt.amount, currency: attempt.currency });
   } else if (attempt.operation === 'refund') {
     const booking = await ctx.deps.db.orm.public.Booking.where({ id: attempt.bookingId })
       .select('cancellationCode')
       .first();
     const reason = booking ? refundReason(booking) : 'other';
     call = () =>
-      payments.refund({ ...base, amountYen: attempt.amountYen, currency: 'JPY', reason });
+      payments.refund({ ...base, amount: attempt.amount, currency: attempt.currency, reason });
   } else {
     call = () => payments.cancelAuthorization(base);
   }
@@ -476,9 +483,10 @@ async function reopenAbandonedAuthorize(
 }
 
 /**
- * Applies a capture, refund or cancel_authorization answer. paidYen and refundedYen move only on a
- * success. When the cancel_authorization of an abandoned action fails, the same transaction makes
- * the authorize unsettled again, and retrieve on its key decides whether the guest paid after all.
+ * Applies a capture, refund or cancel_authorization answer. paidAmount and refundedAmount move
+ * only on a success. When the cancel_authorization of an abandoned action fails, the same
+ * transaction makes the authorize unsettled again, and retrieve on its key decides whether the
+ * guest paid after all.
  */
 export async function settleFollowUp(
   ctx: PayContext,
@@ -504,11 +512,13 @@ export async function settleFollowUp(
         return { end: 'failed' as const, abandoned };
       }
       if (attempt.operation === 'capture') {
-        await addPaid(tx, attempt.bookingId, attempt.amountYen);
+        await addPaid(tx, attempt.bookingId, attempt.amount);
       } else if (attempt.operation === 'refund') {
         await tx.orm.public.Booking.where({ id: attempt.bookingId }).updateAndCount(
           (b, { fns }) => ({
-            refundedYen: fns.raw`${b.refundedYen} + ${attempt.amountYen}`.returns('pg/int4@1'),
+            refundedAmount: fns.raw`${b.refundedAmount} + ${attempt.amount}`.returns(
+              'pg/int8number@1',
+            ),
           }),
         );
       }

@@ -6,6 +6,7 @@ import type { HotelTx } from '../db/client.ts';
 import { sqlStateOf, UNIQUE_VIOLATION, violatesConstraint } from '../db/errors.ts';
 import { toJsonColumn } from '../db/json.ts';
 import { runTransaction } from '../db/tx.ts';
+import { i18nFor } from '../i18n/i18n.ts';
 import { renderPolicyText } from '../i18n/policy-text.ts';
 import {
   extendHoldForPayment,
@@ -121,15 +122,15 @@ async function openBooking(
   payment: { method: PaymentMethod; token: string | null },
   now: Date,
 ): Promise<
-  { booking: BookingRow; attempt: AttemptRow } | { priceChanged: Record<string, number> }
+  { booking: BookingRow; attempt: AttemptRow } | { priceChanged: Record<string, number | string> }
 > {
   const stay = { checkIn: hold.checkIn as IsoDate, checkOut: hold.checkOut as IsoDate };
   const occupancy = { adults: hold.adults, children: hold.children, rooms: hold.rooms };
   const requote = () => quoteRatePlan(tx, { ratePlanId: hold.ratePlanId, stay, occupancy });
-  const changed = (totalYen: number) => ({
-    priceChanged: { quotedTotalYen: hold.quotedTotalYen, totalYen },
+  const changed = ({ total, currency }: { total: number; currency: string }) => ({
+    priceChanged: { quotedTotal: hold.quotedTotal, total, currency },
   });
-  if (hold.releaseReason === 'price_changed') return changed((await requote()).totalYen);
+  if (hold.releaseReason === 'price_changed') return changed(await requote());
   if (hold.status !== 'active' || hold.expiresAt <= now) {
     const expired = hold.status === 'active' || hold.releaseReason === 'expired';
     throw new HotelError(
@@ -143,11 +144,12 @@ async function openBooking(
   const offer = await loadOffer(tx, hold.ratePlanId);
   if (!offer) throw new HotelError('RATE_PLAN_NOT_FOUND', 'Rate plan not found');
   const quote = await requote();
-  if (quote.totalYen !== hold.quotedTotalYen) {
+  if (quote.total !== hold.quotedTotal) {
     await releaseHoldRooms(tx, hold, 'price_changed', now);
-    return changed(quote.totalYen);
+    return changed(quote);
   }
   const policy = holdPolicy(hold, offer);
+  const i18n = i18nFor(deps.settings);
   const profile = await ensureProfileForBooking(tx, guest);
   const booking = await insertBooking(tx, (inner, reference) =>
     inner.orm.public.Booking.create({
@@ -174,13 +176,15 @@ async function openBooking(
       guestPhoneE164: guest.phoneE164,
       specialRequests: guest.specialRequests,
       marketingEmailConsent: guest.marketingEmailConsent,
-      roomSubtotalYen: quote.roomSubtotalYen,
-      feesYen: quote.feesYen,
-      taxYen: quote.taxYen,
-      totalYen: quote.totalYen,
+      currency: quote.currency,
+      roomSubtotal: quote.roomSubtotal,
+      feeTotal: quote.feeTotal,
+      taxAmount: quote.taxAmount,
+      total: quote.total,
+      taxIncluded: quote.taxIncluded,
       priceBreakdown: toJsonColumn(quote),
-      policyText: renderPolicyText(policy, guest.locale),
-      policyLocale: guest.locale,
+      policyText: renderPolicyText(policy, guest.locale, i18n),
+      policyLocale: i18n.policyLocale(guest.locale),
       policySnapshot: toJsonColumn(policy),
       paymentMethod: payment.method,
     }),
@@ -189,7 +193,8 @@ async function openBooking(
     bookingId: booking.id,
     operation: 'authorize',
     method: payment.method,
-    amountYen: quote.totalYen,
+    amount: quote.total,
+    currency: quote.currency,
     providerReference: null,
     paymentToken: payment.token,
     now,
@@ -232,8 +237,8 @@ export async function placeBooking(
       'Terms not accepted',
     );
   }
-  const guest = validateGuestInput(input.guest);
-  const payment = parsePayment(input.payment);
+  const guest = validateGuestInput(input.guest, i18nFor(deps.settings));
+  const payment = parsePayment(input.payment, deps.settings.paymentMethods);
   const now = deps.clock.now();
   const opened = await runTransaction(deps.db, async (tx) => {
     const hold = await lockHold(tx, input.holdId);
@@ -307,7 +312,7 @@ export async function retryPayment(
   input: RetryPaymentInput,
 ): Promise<PlaceBookingResult> {
   const providerReturn = parseProviderReturn(input.providerReturn);
-  const payment = input.payment ? parsePayment(input.payment) : null;
+  const payment = input.payment ? parsePayment(input.payment, deps.settings.paymentMethods) : null;
   const booking = await loadBookingRow(deps.db, input.bookingId);
   if (!booking) {
     throw new HotelError('BOOKING_NOT_FOUND', 'Booking not found', { bookingId: input.bookingId });
@@ -367,7 +372,7 @@ async function deferAttempt(deps: PaymentDeps, attempt: AttemptRow): Promise<voi
  * session. When that cancel does not succeed, the authorize becomes unsettled again until retrieve
  * on its key gives a final answer: a success is a late success on a cancelled booking and is undone
  * (refund when captured, a new cancel_authorization otherwise).
- * refundedYen and paidYen change only on a success. `bookingId` limits it to one booking. An
+ * refundedAmount and paidAmount change only on a success. `bookingId` limits it to one booking. An
  * attempt whose settling throws (an adapter that rejects, a bug) is counted in `failed`, moves
  * behind the others (requestedAt) and is reported to options.onError, and the others still run; for
  * a rejected port call that is the attempt the call was for.

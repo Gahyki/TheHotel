@@ -46,7 +46,7 @@ type StatusColumns = Partial<
     | 'cancelledBy'
     | 'cancellationCode'
     | 'cancellationReason'
-    | 'cancellationFeeYen'
+    | 'cancellationFee'
     | 'checkedInAt'
     | 'checkedOutAt'
     | 'noShowAt'
@@ -81,7 +81,7 @@ export interface Cancellation {
   code: BookingCancellationCode;
   now: Date;
   reason?: string | null;
-  feeYen?: number | null;
+  fee?: number | null;
 }
 
 export async function cancelBookingRow(
@@ -94,7 +94,7 @@ export async function cancelBookingRow(
     cancelledBy: cancellation.by,
     cancellationCode: cancellation.code,
     cancellationReason: cancellation.reason ?? null,
-    cancellationFeeYen: cancellation.feeYen ?? null,
+    cancellationFee: cancellation.fee ?? null,
   });
 }
 

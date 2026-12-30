@@ -18,7 +18,8 @@ export function toAttemptView(attempt: AttemptRow): PaymentAttemptView {
     attemptNo: attempt.attemptNo,
     method: attempt.method,
     status: attempt.status,
-    amountYen: attempt.amountYen,
+    amount: attempt.amount,
+    currency: attempt.currency,
     declineCode: attempt.declineCode,
     errorCode: attempt.errorCode,
     retryable: attempt.retryable,
@@ -56,6 +57,7 @@ export function toBookingView(
       phoneE164: booking.guestPhoneE164,
     },
     specialRequests: booking.specialRequests,
+    currency: booking.currency,
     quote: booking.priceBreakdown as unknown as PriceQuote,
     policy: {
       text: booking.policyText,
@@ -66,8 +68,8 @@ export function toBookingView(
     holdExpiresAt: booking.status === 'pending' ? hold.expiresAt : null,
     payment: {
       method: booking.paymentMethod,
-      paidYen: booking.paidYen,
-      refundedYen: booking.refundedYen,
+      paidAmount: booking.paidAmount,
+      refundedAmount: booking.refundedAmount,
       declines: attempts.filter((a) => a.operation === 'authorize' && a.status === 'declined')
         .length,
       attempts: sorted.map(toAttemptView),
@@ -78,7 +80,7 @@ export function toBookingView(
             by: booking.cancelledBy as CancellationActor,
             code: booking.cancellationCode as BookingCancellationCode,
             reason: booking.cancellationReason,
-            feeYen: booking.cancellationFeeYen,
+            fee: booking.cancellationFee,
             at: booking.cancelledAt,
           }
         : null,

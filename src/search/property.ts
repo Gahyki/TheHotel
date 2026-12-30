@@ -1,7 +1,9 @@
 import type { HotelDeps } from '../core/deps.ts';
 import { type FieldIssue, validationError } from '../core/errors.ts';
 import type { IsoDate, Occupancy, Stay } from '../core/types.ts';
-import { assertBookableStay, parseStay } from '../dates/calendar.ts';
+import { assertBookableStay, assertStayLength, parseStay } from '../dates/calendar.ts';
+import { addressOf } from '../db/address.ts';
+import { type JsonValue, textOf, textOrNull } from '../db/json.ts';
 import { DEFAULT_OCCUPANCY, validateOccupancy } from './occupancy.ts';
 import { findOffers } from './offers.ts';
 import type {
@@ -26,7 +28,10 @@ import {
 const MAX_REVIEWS = 100;
 const DEFAULT_REVIEWS = 20;
 
-/** Throws PROPERTY_NOT_FOUND. Always includes nearby places; with a stay, live offers too. */
+/**
+ * Throws PROPERTY_NOT_FOUND. Always includes nearby places; with a stay, live offers too, once the
+ * stay is bookable in the property's zone (assertBookableStay).
+ */
 export async function getPropertyDetail(
   deps: HotelDeps,
   key: { slug: string } | { id: string },
@@ -35,13 +40,20 @@ export async function getPropertyDetail(
   let live: { stay: Stay; occupancy: Occupancy } | null = null;
   if (options.stay) {
     const stay = parseStay(options.stay);
-    assertBookableStay(stay, { now: deps.clock.now(), settings: deps.settings });
+    assertStayLength(stay, deps.settings);
     live = {
       stay,
       occupancy: validateOccupancy(options.occupancy ?? DEFAULT_OCCUPANCY, deps.settings),
     };
   }
   const property = await findActiveProperty(deps, key);
+  if (live) {
+    assertBookableStay(live.stay, {
+      now: deps.clock.now(),
+      timeZone: property.timezone,
+      settings: deps.settings,
+    });
+  }
   const orm = deps.db.orm.public;
   const [places, tiers, roomTypes, amenityLinks, photos, nearby, stats, offers] = await Promise.all(
     [
@@ -73,8 +85,8 @@ export async function getPropertyDetail(
       (room): RoomTypeView => ({
         id: room.id,
         code: room.code,
-        name: room.name,
-        description: room.description,
+        name: textOf(room.name),
+        description: textOf(room.description),
         tier: tierView(room.tier),
         maxGuests: room.maxGuests,
         sizeSqm: room.sizeSqm,
@@ -92,23 +104,22 @@ export async function getPropertyDetail(
   return {
     id: property.id,
     slug: property.slug,
-    name: property.name,
-    tagline: property.tagline,
-    description: property.description,
+    name: textOf(property.name),
+    tagline: textOf(property.tagline),
+    description: textOf(property.description),
     region: placeView(places.region(property.region)),
     area: placeView(places.area(property.region, property.area)),
-    address: {
-      postalCode: property.postalCode,
-      prefecture: property.prefecture,
-      municipality: property.municipality,
-      streetAddress: property.streetAddress,
-      building: property.building,
-      romanized: property.romanizedAddress,
-    },
+    address: addressOf(property),
     location: { latitude: property.latitude, longitude: property.longitude },
-    timezone: 'Asia/Tokyo',
+    timezone: property.timezone,
     checkInTime: property.checkInTime,
     checkOutTime: property.checkOutTime,
+    currency: property.currency,
+    tax: {
+      name: textOf(property.taxName),
+      basisPoints: property.taxBasisPoints,
+      included: property.pricesIncludeTax,
+    },
     tiers: tiers.map(tierView),
     roomTypes: roomTypeViews,
     amenities: amenityViews(amenityLinks.map((link) => link.amenity)),
@@ -116,7 +127,7 @@ export async function getPropertyDetail(
     nearby: nearby.map((place) => ({
       code: place.code,
       kind: place.kind,
-      name: place.name,
+      name: textOf(place.name),
       location: { latitude: place.latitude, longitude: place.longitude },
       minutes: place.minutes,
       mode: place.mode,
@@ -171,7 +182,7 @@ export async function listReviews(
     locale: review.locale,
     title: review.title,
     body: review.body,
-    bodyTranslations: review.bodyTranslations,
+    bodyTranslations: textOrNull(review.bodyTranslations),
     authorDisplayName: review.authorDisplayName,
     authorCountry: review.authorCountry,
     stayedOn: review.stayedOn as IsoDate | null,
@@ -180,14 +191,9 @@ export async function listReviews(
 }
 
 function amenityViews(
-  amenities: ReadonlyArray<{
-    code: string;
-    icon: string;
-    name: AmenityView['name'];
-    sortOrder: number;
-  }>,
+  amenities: ReadonlyArray<{ code: string; icon: string; name: JsonValue; sortOrder: number }>,
 ): AmenityView[] {
   return [...amenities]
     .sort((a, b) => a.sortOrder - b.sortOrder || compareText(a.code, b.code))
-    .map((amenity) => ({ code: amenity.code, icon: amenity.icon, name: amenity.name }));
+    .map((amenity) => ({ code: amenity.code, icon: amenity.icon, name: textOf(amenity.name) }));
 }

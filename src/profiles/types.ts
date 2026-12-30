@@ -1,4 +1,11 @@
-import type { BookingStatus, IsoDate, Locale, NameScript, Yen } from '../core/types.ts';
+import type {
+  BookingStatus,
+  CurrencyCode,
+  IsoDate,
+  Locale,
+  Money,
+  NameScript,
+} from '../core/types.ts';
 
 /** What a guest types at checkout. Names may be in any script. */
 export interface GuestInput {
@@ -8,10 +15,13 @@ export interface GuestInput {
   givenNameLatin?: string | null;
   familyNameLatin?: string | null;
   email: string;
-  /** Any common format; "+81 90-1234-5678", "090-1234-5678" with country JP, "+886 912 345 678"... */
+  /**
+   * Any common format: "+44 20 7946 0958", "020 7946 0958" with country GB, "+1 415 555 0123"...
+   */
   phone: string;
   /** ISO 3166-1 alpha-2 used to read a national-format phone number. */
   phoneCountry?: string | null;
+  /** One of the site's locales (settings.i18n.locales). */
   locale: Locale;
   marketingEmailConsent?: boolean;
   specialRequests?: string | null;
@@ -69,7 +79,8 @@ export interface StayHistoryEntry {
   checkOut: IsoDate;
   nights: number;
   status: BookingStatus;
-  totalYen: Yen;
+  currency: CurrencyCode;
+  total: Money;
 }
 
 export type EraseOutcome = 'deleted' | 'anonymized';

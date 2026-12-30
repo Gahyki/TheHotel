@@ -6,6 +6,7 @@ import { runTransaction } from '../db/tx.ts';
 import { createTestClock } from '../testing/clock.ts';
 import { insertInventory, insertPropertyFixture } from '../testing/fixtures.ts';
 import { fixtureId } from '../testing/ids.ts';
+import { TEST_SETTINGS } from '../testing/settings.ts';
 import { describeDb } from '../testing/vitest.ts';
 import {
   d,
@@ -35,7 +36,7 @@ async function profileRows(db: HotelDb, email: string) {
 
 describeDb('guest profiles', (database) => {
   const clock = createTestClock();
-  const deps = () => ({ db: database().db, clock, settings: resolveSettings() });
+  const deps = () => ({ db: database().db, clock, settings: resolveSettings(TEST_SETTINGS) });
   const ensure = (who: ValidGuest) =>
     runTransaction(database().db, (tx) => ensureProfileForBooking(tx, who));
   const refresh = (input: Parameters<typeof refreshProfileFromBooking>[1]) =>
@@ -316,14 +317,15 @@ describeDb('guest profiles', (database) => {
           checkOut: '2028-04-06',
           nights: 1,
           status: 'cancelled',
-          totalYen: 33_000,
+          currency: 'USD',
+          total: 33_000,
         },
         expect.objectContaining({ bookingId: sameDay.bookingId, nights: 1 }),
         expect.objectContaining({
           bookingId: march.bookingId,
           nights: 3,
           status: 'confirmed',
-          totalYen: 99_000,
+          total: 99_000,
         }),
         expect.objectContaining({
           bookingId: leap.bookingId,
