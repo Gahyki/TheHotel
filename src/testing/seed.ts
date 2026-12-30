@@ -126,7 +126,10 @@ const AMENITIES: AmenityFixture[] = [
   sortOrder: index,
 }));
 
+// Each property names its own top tier.
 const DOUBLE_KING = t('Double King', 'ダブルキング', '双王床', '雙王床', '더블 킹');
+const GRAND_LOFT = t('Grand Loft', 'グランドロフト', '大阁楼', '大閣樓', '그랜드 로프트');
+const REEF_VILLA = t('Reef Villa', 'リーフヴィラ', '珊瑚礁别墅', '珊瑚礁別墅', '리프 빌라');
 const FLEXIBLE = t('Flexible', 'フレキシブル', '灵活取消', '彈性取消', '유연한 요금');
 const NON_REFUNDABLE = t('Non-refundable', '返金不可', '不可退款', '不可退款', '환불 불가');
 const CLEANING = t('Cleaning fee', '清掃料', '清洁费', '清潔費', '청소비');
@@ -158,8 +161,9 @@ interface PropertyPlan {
   region: PlaceFixture;
   area: PlaceFixture;
   property: NonNullable<Parameters<typeof buildPropertyFixture>[0]>['property'];
-  lowerTiers: TierOption[];
-  /** By tier code; 'double_king' is the top tier. */
+  /** The property's own ladder, top first. */
+  tiers: TierOption[];
+  /** By tier code. */
   rooms: Record<string, RoomPlan>;
   policy: { code: string; name: LocalizedText; rules: CancellationRule[] };
   fees: Array<{
@@ -215,7 +219,8 @@ const PLANS: PropertyPlan[] = [
       checkInTime: '15:00',
       checkOutTime: '11:00',
     },
-    lowerTiers: [
+    tiers: [
+      { code: 'double_king', kind: 'suite', name: DOUBLE_KING },
       {
         code: 'family_suite',
         kind: 'suite',
@@ -537,7 +542,8 @@ const PLANS: PropertyPlan[] = [
       checkInTime: '16:00',
       checkOutTime: '10:00',
     },
-    lowerTiers: [
+    tiers: [
+      { code: 'grand_loft', kind: 'deluxe', name: GRAND_LOFT },
       {
         code: 'superior_queen',
         kind: 'superior',
@@ -550,13 +556,13 @@ const PLANS: PropertyPlan[] = [
       },
     ],
     rooms: {
-      double_king: {
+      grand_loft: {
         name: t(
-          'Double King Loft',
-          'ダブルキング ロフト',
-          '双王床阁楼',
-          '雙王床閣樓',
-          '더블 킹 로프트',
+          'Grand Loft with Mezzanine',
+          '中二階付きグランドロフト',
+          '带夹层的大阁楼',
+          '附夾層的大閣樓',
+          '복층 그랜드 로프트',
         ),
         description: t(
           'Two king-size beds on a mezzanine above a living room with a long table.',
@@ -573,7 +579,7 @@ const PLANS: PropertyPlan[] = [
         total: 1,
         amenityCodes: ['kitchen', 'washer_dryer', 'bathtub'],
         photo: {
-          file: 'double-king.jpg',
+          file: 'grand-loft.jpg',
           alt: t(
             'Mezzanine with two king beds',
             'キングベッド2台のロフト',
@@ -804,7 +810,8 @@ const PLANS: PropertyPlan[] = [
       checkInTime: '15:00',
       checkOutTime: '11:00',
     },
-    lowerTiers: [
+    tiers: [
+      { code: 'reef_villa', kind: 'suite', name: REEF_VILLA },
       {
         code: 'ocean_suite',
         kind: 'suite',
@@ -817,13 +824,13 @@ const PLANS: PropertyPlan[] = [
       },
     ],
     rooms: {
-      double_king: {
+      reef_villa: {
         name: t(
-          'Double King Terrace Suite',
-          'ダブルキング テラススイート',
-          '双王床露台套房',
-          '雙王床露台套房',
-          '더블 킹 테라스 스위트',
+          'Reef Villa with Terrace',
+          'テラス付きリーフヴィラ',
+          '带露台的珊瑚礁别墅',
+          '附露台的珊瑚礁別墅',
+          '테라스 리프 빌라',
         ),
         description: t(
           'Two king-size beds and a terrace with an outdoor table above the reef.',
@@ -840,7 +847,7 @@ const PLANS: PropertyPlan[] = [
         total: 1,
         amenityCodes: ['kitchen', 'washer_dryer', 'balcony', 'ocean_view', 'bathtub'],
         photo: {
-          file: 'double-king.jpg',
+          file: 'reef-villa.jpg',
           alt: t(
             'Terrace above turquoise water',
             'エメラルドの海を望むテラス',
@@ -1096,8 +1103,7 @@ function buildProperty(plan: PropertyPlan): PropertyFixture {
     slug: plan.slug,
     region: plan.region,
     area: plan.area,
-    lowerTiers: plan.lowerTiers,
-    topTierName: DOUBLE_KING,
+    tiers: plan.tiers,
     rules: plan.policy.rules,
     property: plan.property,
     roomTypes: Object.fromEntries(
@@ -1131,10 +1137,10 @@ interface Booked {
 }
 
 /**
- * Deterministic demo data relative to today (Asia/Tokyo): several properties with different tier
- * ladders (Double King on top of each) in more than one region and area, amenities, photo metadata,
- * nearby places, SAMPLE reviews, inventory that includes same-day rooms, fully booked nights and
- * stays across the next 29 February inside the booking horizon. Built only from the /testing
+ * Deterministic demo data relative to today (Asia/Tokyo): several properties, each with its own tier
+ * ladder and top tier (Double King, Grand Loft, Reef Villa), in more than one region and area,
+ * amenities, photo metadata, nearby places, SAMPLE reviews, inventory that includes same-day rooms,
+ * fully booked nights and stays across the next 29 February inside the booking horizon. Built only from the /testing
  * fixture builders and inserters, which a site's own seed uses the same way.
  */
 export function buildDemoSeed(options: DemoSeedOptions): DemoSeed {
@@ -1285,7 +1291,7 @@ export function buildDemoSeed(options: DemoSeedOptions): DemoSeed {
     {
       n: 3,
       plan: 2,
-      tier: 'double_king',
+      tier: 'reef_villa',
       refundable: true,
       stay: stay(20, 2),
       occupancy: { adults: 4, children: 0, rooms: 1 },
@@ -1358,7 +1364,7 @@ export function buildDemoSeed(options: DemoSeedOptions): DemoSeed {
   });
   const fullyBooked = [
     { plan: 0, tier: 'double_king', stay: stay(10, 3) },
-    { plan: 2, tier: 'double_king', stay: stay(20, 2) },
+    { plan: 2, tier: 'reef_villa', stay: stay(20, 2) },
     { plan: 2, tier: 'ocean_suite', stay: stay(20, 2) },
     { plan: 2, tier: 'deluxe_twin', stay: stay(20, 2) },
   ].map(({ plan, tier, stay }) => {

@@ -514,7 +514,7 @@ describeDb('admin lists', (database) => {
   const first = buildPropertyFixture({
     n: 601,
     slug: 'b-property',
-    lowerTiers: [{ code: 'suite', kind: 'suite' }, 'twin'],
+    tiers: [{ code: 'penthouse', kind: 'deluxe' }, { code: 'loft', kind: 'superior' }, 'twin'],
   });
   const second = buildPropertyFixture({ n: 602, slug: 'a-property' });
   let admin: VerifiedAdmin;
@@ -536,15 +536,15 @@ describeDb('admin lists', (database) => {
       );
     }
     await db.orm.public.Property.where({ id: second.property.id }).updateFirst({ active: false });
-    const [dk, suite] = first.roomTypes;
+    const [top, loft] = first.roomTypes;
     const [other] = second.roomTypes;
-    if (!dk || !suite || !other) throw new Error('fixture shape');
+    if (!top || !loft || !other) throw new Error('fixture shape');
     const plans: Array<[number, PropertyFixture, string, Stay, BookingFixtureInput['guest']]> = [
-      [6011, first, dk.id, stayOf('2028-03-02', '2028-03-04'), GUESTS.lin],
-      [6012, first, suite.id, stayOf('2028-03-10', '2028-03-12'), GUESTS.emma],
+      [6011, first, top.id, stayOf('2028-03-02', '2028-03-04'), GUESTS.lin],
+      [6012, first, loft.id, stayOf('2028-03-10', '2028-03-12'), GUESTS.emma],
       [6013, second, other.id, stayOf('2028-03-05', '2028-03-06'), GUESTS.emma],
-      [6014, first, dk.id, stayOf('2028-03-20', '2028-03-21'), GUESTS.emma],
-      [6015, first, suite.id, stayOf('2028-03-25', '2028-03-27'), GUESTS.lin],
+      [6014, first, top.id, stayOf('2028-03-20', '2028-03-21'), GUESTS.emma],
+      [6015, first, loft.id, stayOf('2028-03-25', '2028-03-27'), GUESTS.lin],
     ];
     for (const [n, fixture, roomTypeId, stay, guest] of plans) {
       ids[n] = (await book(db, n, fixture, roomTypeId, stay, 1, guest)).bookingId;
@@ -641,7 +641,7 @@ describeDb('admin lists', (database) => {
       guestName: '林 美玲 (Meiling Lin)',
       guestEmail: 'lin.meiling@example.com',
       propertySlug: 'b-property',
-      roomTypeCode: 'double_king_room',
+      roomTypeCode: 'penthouse_room',
       checkIn: '2028-03-02',
       checkOut: '2028-03-04',
       nights: 2,
@@ -727,8 +727,8 @@ describeDb('admin lists', (database) => {
     const list = await listPropertiesForAdmin(depsFor(database().db), admin);
     expect(list.map((row) => row.slug)).toEqual(['a-property', 'b-property']);
     expect(list[1]?.roomTypes.map((room) => [room.tierRank, room.tierKind, room.code])).toEqual([
-      [0, 'double_king', 'double_king_room'],
-      [1, 'suite', 'suite_room'],
+      [0, 'deluxe', 'penthouse_room'],
+      [1, 'superior', 'loft_room'],
       [2, 'standard', 'twin_room'],
     ]);
     expect(list[1]?.name).toEqual(first.property.name);

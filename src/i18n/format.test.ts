@@ -1,13 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { HotelError } from '../core/errors.ts';
-import { type IsoDate, LOCALES, type Locale, TIER_KINDS, type TierKind } from '../core/types.ts';
-import {
-  formatHotelDate,
-  formatHotelDateTime,
-  formatHotelTime,
-  formatYen,
-  tierKindLabel,
-} from './format.ts';
+import { type IsoDate, LOCALES, type Locale } from '../core/types.ts';
+import { formatHotelDate, formatHotelDateTime, formatHotelTime, formatYen } from './format.ts';
 
 const d = (value: string) => value as IsoDate;
 
@@ -54,7 +48,6 @@ describe('unknown locales', () => {
       expect(formatYen(1_000, locale)).toBe('¥1,000');
       expect(formatHotelDate(d('2028-02-29'), locale)).toBe('Tue, Feb 29, 2028');
       expect(formatHotelDateTime(instant, locale)).toBe('Tue, Feb 29, 2028, 00:30 JST');
-      expect(tierKindLabel('double_king', locale)).toBe('Double King');
     }
   });
 });
@@ -119,57 +112,5 @@ describe('formatHotelTime and formatHotelDateTime', () => {
 
   it('refuses an invalid instant', () => {
     expect(() => formatHotelDateTime(new Date('nope'), 'en')).toThrow(RangeError);
-  });
-});
-
-describe('tierKindLabel', () => {
-  it('labels every class in every locale, with Double King translated', () => {
-    const expected: Record<TierKind, Record<Locale, string>> = {
-      double_king: {
-        en: 'Double King',
-        ja: 'ダブルキング',
-        'zh-CN': '双特大床房',
-        'zh-TW': '雙特大床房',
-        ko: '더블 킹',
-      },
-      suite: { en: 'Suite', ja: 'スイート', 'zh-CN': '套房', 'zh-TW': '套房', ko: '스위트' },
-      deluxe: {
-        en: 'Deluxe',
-        ja: 'デラックス',
-        'zh-CN': '豪华房',
-        'zh-TW': '豪華房',
-        ko: '디럭스',
-      },
-      superior: {
-        en: 'Superior',
-        ja: 'スーペリア',
-        'zh-CN': '高级房',
-        'zh-TW': '高級房',
-        ko: '슈페리어',
-      },
-      standard: {
-        en: 'Standard',
-        ja: 'スタンダード',
-        'zh-CN': '标准房',
-        'zh-TW': '標準房',
-        ko: '스탠다드',
-      },
-    };
-    for (const kind of TIER_KINDS) {
-      for (const locale of LOCALES)
-        expect(tierKindLabel(kind, locale)).toBe(expected[kind][locale]);
-    }
-  });
-
-  it('gives each class its own label in each locale', () => {
-    for (const locale of LOCALES) {
-      const labels = TIER_KINDS.map((kind) => tierKindLabel(kind, locale));
-      expect(new Set(labels).size).toBe(TIER_KINDS.length);
-    }
-  });
-
-  it('refuses an unknown class', () => {
-    expect(() => tierKindLabel('penthouse' as TierKind, 'en')).toThrow(RangeError);
-    expect(() => tierKindLabel('toString' as TierKind, 'en')).toThrow(RangeError);
   });
 });

@@ -1,7 +1,7 @@
 import { optionalFilters } from '@prisma/orm-postgres/orm-client';
 import type { HotelDeps } from '../core/deps.ts';
 import { validationError } from '../core/errors.ts';
-import { TIER_KINDS } from '../core/types.ts';
+import type { TierPlace } from '../core/tiers.ts';
 import { assertBookableStay, parseStay } from '../dates/calendar.ts';
 import { validateOccupancy } from './occupancy.ts';
 import { findOffers } from './offers.ts';
@@ -9,6 +9,7 @@ import type { PropertySearchHit, SearchQuery, SearchResult } from './types.ts';
 import {
   assertPlaceFilter,
   byPlaceThenSlug,
+  isUuid,
   loadCoverPhotos,
   loadPlaces,
   loadReviewStats,
@@ -18,7 +19,8 @@ import {
 
 /**
  * Validates the stay (assertBookableStay) and occupancy; uses getAvailability and quoteRatePlan. An
- * area code is unique only within its region, so `area` needs `region` (else VALIDATION_FAILED).
+ * area code is unique only within its region, so `area` needs `region` (else VALIDATION_FAILED), and
+ * minTier must be the id of a tier (else VALIDATION_FAILED).
  */
 export async function searchProperties(deps: HotelDeps, query: SearchQuery): Promise<SearchResult> {
   const stay = parseStay(query.stay ?? {});
@@ -26,13 +28,11 @@ export async function searchProperties(deps: HotelDeps, query: SearchQuery): Pro
   const occupancy = validateOccupancy(query.occupancy, deps.settings);
   const { region, area, minTier } = query;
   assertPlaceFilter({ region, area });
-  if (minTier !== undefined && !(TIER_KINDS as readonly string[]).includes(minTier)) {
-    throw validationError([{ path: 'minTier', code: 'VALIDATION_FAILED' }]);
-  }
+  const min = minTier === undefined ? undefined : await findMinTier(deps, minTier);
   const properties = await deps.db.orm.public.Property.where({ active: true })
     .with(optionalFilters({ region, area }))
     .all();
-  const offers = await findOffers(deps, { properties, stay, occupancy, minTier });
+  const offers = await findOffers(deps, { properties, stay, occupancy, minTier: min });
   const matching = properties.filter((property) => offers.has(property.id));
   const ids = matching.map((property) => property.id);
   const [places, covers, stats] = await Promise.all([
@@ -58,4 +58,13 @@ export async function searchProperties(deps: HotelDeps, query: SearchQuery): Pro
     };
   });
   return { stay, occupancy, hits };
+}
+
+/** The tier minTier names, by id; VALIDATION_FAILED (issue on minTier) for an unknown one. */
+async function findMinTier(deps: HotelDeps, id: unknown): Promise<TierPlace> {
+  const tier = isUuid(id)
+    ? await deps.db.orm.public.RoomTier.where({ id }).select('propertyId', 'rank', 'kind').first()
+    : null;
+  if (!tier) throw validationError([{ path: 'minTier', code: 'VALIDATION_FAILED' }]);
+  return tier;
 }

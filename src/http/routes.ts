@@ -23,7 +23,7 @@ import type {
 import { clientKeyFor, readClientIp } from '../core/client.ts';
 import type { HotelDeps } from '../core/deps.ts';
 import { HotelError } from '../core/errors.ts';
-import type { BookingStatus, IsoDate, Locale, TierKind } from '../core/types.ts';
+import type { BookingStatus, IsoDate, Locale } from '../core/types.ts';
 import { parseStay } from '../dates/calendar.ts';
 import { createHold, getHold, releaseHold } from '../inventory/holds.ts';
 import { getPropertyCalendar } from '../search/calendar.ts';
@@ -130,7 +130,7 @@ export function createRoutes(deps: HotelDeps): Route[] {
               checkOut: queryValue(query, 'checkOut'),
             }),
             occupancy: queryOccupancy(query),
-            minTier: queryValue(query, 'minTier') as TierKind | undefined,
+            minTier: queryValue(query, 'minTier'),
           }),
         ),
     }),

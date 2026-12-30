@@ -23,7 +23,6 @@ export {
   formatHotelDateTime,
   formatHotelTime,
   formatYen,
-  tierKindLabel,
 } from '../i18n/format.ts';
 export { isLocale, localize, negotiateLocale } from '../i18n/locale.ts';
 export { declineMessage, errorMessage, errorMessages } from '../i18n/messages.ts';

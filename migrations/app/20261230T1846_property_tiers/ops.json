@@ -1,0 +1,629 @@
+[
+  {
+    "id": "dropConstraint.RoomType.RoomType_tierId_propertyId_tierKind_fkey",
+    "label": "Drop constraint \"RoomType_tierId_propertyId_tierKind_fkey\" on \"RoomType\"",
+    "operationClass": "widening",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "RoomType_tierId_propertyId_tierKind_fkey",
+        "table": "RoomType"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure constraint \"RoomType_tierId_propertyId_tierKind_fkey\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "RoomType_tierId_propertyId_tierKind_fkey",
+          "public",
+          "\"public\".\"RoomType\""
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "constraint \"RoomType_tierId_propertyId_tierKind_fkey\" on \"RoomType\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "drop constraint \"RoomType_tierId_propertyId_tierKind_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"RoomType\" DROP CONSTRAINT \"RoomType_tierId_propertyId_tierKind_fkey\""
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify constraint \"RoomType_tierId_propertyId_tierKind_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "RoomType_tierId_propertyId_tierKind_fkey",
+          "public",
+          "\"public\".\"RoomType\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "constraint \"RoomType_tierId_propertyId_tierKind_fkey\" on \"RoomType\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "dropConstraint.RoomTier.RoomTier_id_propertyId_kind_key",
+    "label": "Drop constraint \"RoomTier_id_propertyId_kind_key\" on \"RoomTier\"",
+    "operationClass": "widening",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "unique",
+        "name": "RoomTier_id_propertyId_kind_key",
+        "table": "RoomTier"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure constraint \"RoomTier_id_propertyId_kind_key\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "RoomTier_id_propertyId_kind_key",
+          "public",
+          "\"public\".\"RoomTier\""
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "constraint \"RoomTier_id_propertyId_kind_key\" on \"RoomTier\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "drop constraint \"RoomTier_id_propertyId_kind_key\"",
+        "sql": "ALTER TABLE \"public\".\"RoomTier\" DROP CONSTRAINT \"RoomTier_id_propertyId_kind_key\""
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify constraint \"RoomTier_id_propertyId_kind_key\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "RoomTier_id_propertyId_kind_key",
+          "public",
+          "\"public\".\"RoomTier\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "constraint \"RoomTier_id_propertyId_kind_key\" on \"RoomTier\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "dropCheckConstraint.RoomTier.RoomTier_kind_check_6aea347c",
+    "label": "Drop check constraint \"RoomTier_kind_check_6aea347c\" on \"RoomTier\"",
+    "operationClass": "widening",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "checkConstraint",
+        "name": "RoomTier_kind_check_6aea347c",
+        "table": "RoomTier"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure constraint \"RoomTier_kind_check_6aea347c\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "RoomTier_kind_check_6aea347c",
+          "public",
+          "\"public\".\"RoomTier\""
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "constraint \"RoomTier_kind_check_6aea347c\" on \"RoomTier\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "drop check constraint \"RoomTier_kind_check_6aea347c\"",
+        "sql": "ALTER TABLE \"public\".\"RoomTier\" DROP CONSTRAINT \"RoomTier_kind_check_6aea347c\""
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify constraint \"RoomTier_kind_check_6aea347c\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "RoomTier_kind_check_6aea347c",
+          "public",
+          "\"public\".\"RoomTier\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "constraint \"RoomTier_kind_check_6aea347c\" on \"RoomTier\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "dropCheckConstraint.RoomTier.room_tier_double_king_top_a3d2c7ea",
+    "label": "Drop check constraint \"room_tier_double_king_top_a3d2c7ea\" on \"RoomTier\"",
+    "operationClass": "widening",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "checkConstraint",
+        "name": "room_tier_double_king_top_a3d2c7ea",
+        "table": "RoomTier"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure constraint \"room_tier_double_king_top_a3d2c7ea\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "room_tier_double_king_top_a3d2c7ea",
+          "public",
+          "\"public\".\"RoomTier\""
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "constraint \"room_tier_double_king_top_a3d2c7ea\" on \"RoomTier\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "drop check constraint \"room_tier_double_king_top_a3d2c7ea\"",
+        "sql": "ALTER TABLE \"public\".\"RoomTier\" DROP CONSTRAINT \"room_tier_double_king_top_a3d2c7ea\""
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify constraint \"room_tier_double_king_top_a3d2c7ea\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "room_tier_double_king_top_a3d2c7ea",
+          "public",
+          "\"public\".\"RoomTier\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "constraint \"room_tier_double_king_top_a3d2c7ea\" on \"RoomTier\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "dropCheckConstraint.RoomType.RoomType_tierKind_check_c284f1f5",
+    "label": "Drop check constraint \"RoomType_tierKind_check_c284f1f5\" on \"RoomType\"",
+    "operationClass": "widening",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "checkConstraint",
+        "name": "RoomType_tierKind_check_c284f1f5",
+        "table": "RoomType"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure constraint \"RoomType_tierKind_check_c284f1f5\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "RoomType_tierKind_check_c284f1f5",
+          "public",
+          "\"public\".\"RoomType\""
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "constraint \"RoomType_tierKind_check_c284f1f5\" on \"RoomType\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "drop check constraint \"RoomType_tierKind_check_c284f1f5\"",
+        "sql": "ALTER TABLE \"public\".\"RoomType\" DROP CONSTRAINT \"RoomType_tierKind_check_c284f1f5\""
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify constraint \"RoomType_tierKind_check_c284f1f5\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "RoomType_tierKind_check_c284f1f5",
+          "public",
+          "\"public\".\"RoomType\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "constraint \"RoomType_tierKind_check_c284f1f5\" on \"RoomType\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "dropCheckConstraint.RoomType.room_type_double_king_beds_a5bca94a",
+    "label": "Drop check constraint \"room_type_double_king_beds_a5bca94a\" on \"RoomType\"",
+    "operationClass": "widening",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "checkConstraint",
+        "name": "room_type_double_king_beds_a5bca94a",
+        "table": "RoomType"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure constraint \"room_type_double_king_beds_a5bca94a\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "room_type_double_king_beds_a5bca94a",
+          "public",
+          "\"public\".\"RoomType\""
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "constraint \"room_type_double_king_beds_a5bca94a\" on \"RoomType\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "drop check constraint \"room_type_double_king_beds_a5bca94a\"",
+        "sql": "ALTER TABLE \"public\".\"RoomType\" DROP CONSTRAINT \"room_type_double_king_beds_a5bca94a\""
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify constraint \"room_type_double_king_beds_a5bca94a\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "room_type_double_king_beds_a5bca94a",
+          "public",
+          "\"public\".\"RoomType\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "constraint \"room_type_double_king_beds_a5bca94a\" on \"RoomType\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "dropIndex.RoomType.RoomType_tierId_propertyId_tierKind_idx_7ada64b4",
+    "label": "Drop index \"RoomType_tierId_propertyId_tierKind_idx_7ada64b4\"",
+    "operationClass": "widening",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "RoomType_tierId_propertyId_tierKind_idx_7ada64b4",
+        "table": "RoomType"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"RoomType_tierId_propertyId_tierKind_idx_7ada64b4\" exists",
+        "sql": "SELECT (to_regclass($1)) IS NOT NULL AS \"result\"",
+        "params": [
+          "\"public\".\"RoomType_tierId_propertyId_tierKind_idx_7ada64b4\""
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "index \"RoomType_tierId_propertyId_tierKind_idx_7ada64b4\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "drop index \"RoomType_tierId_propertyId_tierKind_idx_7ada64b4\"",
+        "sql": "DROP INDEX \"public\".\"RoomType_tierId_propertyId_tierKind_idx_7ada64b4\"",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"RoomType_tierId_propertyId_tierKind_idx_7ada64b4\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"RoomType_tierId_propertyId_tierKind_idx_7ada64b4\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"RoomType_tierId_propertyId_tierKind_idx_7ada64b4\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "dropColumn.RoomType.tierKind",
+    "label": "Drop column \"tierKind\" from \"RoomType\"",
+    "operationClass": "destructive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "tierKind",
+        "table": "RoomType"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"tierKind\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "RoomType",
+          "tierKind"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"tierKind\" on \"RoomType\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "drop column \"tierKind\"",
+        "sql": "ALTER TABLE \"public\".\"RoomType\" DROP COLUMN \"tierKind\""
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"tierKind\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "RoomType",
+          "tierKind"
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"tierKind\" on \"RoomType\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "replaceStoredValue.RoomTier.kind.double_king",
+    "label": "Replace value \"double_king\" with \"suite\" in column \"kind\" of \"RoomTier\"",
+    "operationClass": "widening",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "kind",
+        "table": "RoomTier"
+      }
+    },
+    "precheck": [],
+    "execute": [
+      {
+        "description": "replace value \"double_king\" with \"suite\" in column \"kind\"",
+        "sql": "UPDATE \"public\".\"RoomTier\" SET \"kind\" = $2 WHERE \"kind\" = $1",
+        "params": [
+          "double_king",
+          "suite"
+        ]
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify no row of \"RoomTier\" holds value \"double_king\" in column \"kind\"",
+        "sql": "SELECT NOT EXISTS (SELECT 1 FROM \"public\".\"RoomTier\" WHERE \"kind\" = $1) AS result",
+        "params": [
+          "double_king"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "checkConstraint.RoomTier.RoomTier_kind_check_4df6a512",
+    "label": "Add check constraint \"RoomTier_kind_check_4df6a512\" on \"RoomTier\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "checkConstraint",
+        "name": "RoomTier_kind_check_4df6a512",
+        "table": "RoomTier"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure constraint \"RoomTier_kind_check_4df6a512\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "RoomTier_kind_check_4df6a512",
+          "public",
+          "\"public\".\"RoomTier\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "constraint \"RoomTier_kind_check_4df6a512\" on \"RoomTier\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add check constraint \"RoomTier_kind_check_4df6a512\"",
+        "sql": "ALTER TABLE \"public\".\"RoomTier\" ADD CONSTRAINT \"RoomTier_kind_check_4df6a512\" CHECK (\"kind\" IN ('suite', 'deluxe', 'superior', 'standard'))"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify check constraint \"RoomTier_kind_check_4df6a512\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4)) AS \"result\"",
+        "params": [
+          "RoomTier_kind_check_4df6a512",
+          "public",
+          "\"public\".\"RoomTier\"",
+          "c"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "unique.RoomTier.RoomTier_id_propertyId_key",
+    "label": "Add unique constraint on \"RoomTier\" (id, propertyId)",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "unique",
+        "name": "RoomTier_id_propertyId_key",
+        "table": "RoomTier"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure constraint \"RoomTier_id_propertyId_key\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "RoomTier_id_propertyId_key",
+          "public",
+          "\"public\".\"RoomTier\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "constraint \"RoomTier_id_propertyId_key\" on \"RoomTier\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add unique constraint \"RoomTier_id_propertyId_key\"",
+        "sql": "ALTER TABLE \"public\".\"RoomTier\" ADD CONSTRAINT \"RoomTier_id_propertyId_key\" UNIQUE (\"id\", \"propertyId\")"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify unique constraint \"RoomTier_id_propertyId_key\" exists on (id, propertyId)",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb)) AS \"result\"",
+        "params": [
+          "RoomTier_id_propertyId_key",
+          "public",
+          "\"public\".\"RoomTier\"",
+          "u",
+          "[\"id\",\"propertyId\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.RoomType.RoomType_tierId_propertyId_idx_34d5271a",
+    "label": "Create index \"RoomType_tierId_propertyId_idx_34d5271a\" on \"RoomType\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "RoomType_tierId_propertyId_idx_34d5271a",
+        "table": "RoomType"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"RoomType_tierId_propertyId_idx_34d5271a\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"RoomType_tierId_propertyId_idx_34d5271a\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"RoomType_tierId_propertyId_idx_34d5271a\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"RoomType_tierId_propertyId_idx_34d5271a\"",
+        "sql": "CREATE INDEX \"RoomType_tierId_propertyId_idx_34d5271a\" ON \"public\".\"RoomType\" (\"tierId\", \"propertyId\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"RoomType_tierId_propertyId_idx_34d5271a\" exists on \"RoomType\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND ((\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND (SELECT coalesce(jsonb_agg(key_option.option ORDER BY key_option.position), '[]'::jsonb) FROM unnest(\"i\".\"indoption\"::int2[]) WITH ORDINALITY AS key_option(option, position)) = ($7)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"RoomType_tierId_propertyId_idx_34d5271a\"",
+          "i",
+          "I",
+          "\"public\".\"RoomType\"",
+          "btree",
+          "[\"tierId\",\"propertyId\"]",
+          "[0,0]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.RoomType.RoomType_tierId_propertyId_fkey",
+    "label": "Add foreign key \"RoomType_tierId_propertyId_fkey\" on \"RoomType\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "RoomType_tierId_propertyId_fkey",
+        "table": "RoomType"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"RoomType_tierId_propertyId_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "RoomType_tierId_propertyId_fkey",
+          "public",
+          "\"public\".\"RoomType\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"RoomType_tierId_propertyId_fkey\" on \"RoomType\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"RoomType_tierId_propertyId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"RoomType\"\nADD CONSTRAINT \"RoomType_tierId_propertyId_fkey\"\nFOREIGN KEY (\"tierId\", \"propertyId\")\nREFERENCES \"public\".\"RoomTier\" (\"id\", \"propertyId\")"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"RoomType_tierId_propertyId_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "RoomType_tierId_propertyId_fkey",
+          "public",
+          "\"public\".\"RoomType\"",
+          "f",
+          "[\"tierId\",\"propertyId\"]",
+          "\"public\".\"RoomTier\"",
+          "[\"id\",\"propertyId\"]",
+          "a",
+          "a"
+        ]
+      }
+    ]
+  }
+]

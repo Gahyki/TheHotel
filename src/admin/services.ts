@@ -145,7 +145,7 @@ export async function listPropertiesForAdmin(
         id: room.id,
         code: room.code,
         name: room.name,
-        tierKind: room.tierKind,
+        tierKind: room.tier.kind,
         tierRank: room.tier.rank,
       })),
   }));

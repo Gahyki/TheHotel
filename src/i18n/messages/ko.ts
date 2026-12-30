@@ -17,7 +17,8 @@ export const errors: Record<ErrorCode, string> = {
   PHONE_INVALID: '국가 번호(예: +82)를 포함한 올바른 전화번호를 입력해 주세요.',
   CANCELLATION_RULES_INVALID:
     '취소 정책이 올바르지 않습니다. 각 구간의 시간과 취소 수수료를 확인해 주세요.',
-  TIER_LADDER_INVALID: '객실 등급 순서가 올바르지 않습니다. 최상위 등급은 더블 킹이어야 합니다.',
+  TIER_LADDER_INVALID:
+    '객실 등급 순서가 올바르지 않습니다. 최상위부터 빠짐없이 차례로 정해 주세요.',
   PROPERTY_NOT_FOUND: '해당 숙소를 찾을 수 없습니다.',
   ROOM_TYPE_NOT_FOUND: '해당 객실을 찾을 수 없습니다.',
   RATE_PLAN_NOT_FOUND: '이 요금제는 더 이상 제공되지 않습니다.',

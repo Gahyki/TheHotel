@@ -36,14 +36,14 @@ enum LocaleCode {
   ko   = "ko"
 }
 
-// Cross-property tier class, best first: double_king > suite > deluxe > superior > standard.
+// Cross-property tier class, best first: suite > deluxe > superior > standard. Guests see the
+// tier's own name; the class only lets search compare tiers of different properties.
 enum TierKind {
   @@type("pg/text@1")
-  double_king = "double_king"
-  suite       = "suite"
-  deluxe      = "deluxe"
-  superior    = "superior"
-  standard    = "standard"
+  suite    = "suite"
+  deluxe   = "deluxe"
+  superior = "superior"
+  standard = "standard"
 }
 
 enum FeeKind {
@@ -225,8 +225,8 @@ model Property {
   @@check(expression: sql`"latitude" BETWEEN 20 AND 46 AND "longitude" BETWEEN 122 AND 154`, name: "property_in_japan")
 }
 
-// rank 0 is the top tier and is always the Double King tier; lower tiers have rank 1, 2, ...
-// kind never rises as rank goes down (checked in code by assertTierLadder).
+// A property's own ladder: rank 0 is the top tier, lower tiers have rank 1, 2, ..., and the name is
+// the property's. kind never rises as rank goes down (checked in code by assertTierLadder).
 model RoomTier {
   id         Id            @id @onCreate(uuid(7))
   propertyId Id
@@ -241,9 +241,8 @@ model RoomTier {
 
   @@unique([propertyId, rank])
   @@unique([propertyId, code])
-  @@unique([id, propertyId, kind])
+  @@unique([id, propertyId])
   @@check(expression: sql`"rank" >= 0`, name: "room_tier_rank")
-  @@check(expression: sql`("kind" = 'double_king') = ("rank" = 0)`, name: "room_tier_double_king_top")
 }
 
 model RoomType {
@@ -251,8 +250,8 @@ model RoomType {
   propertyId  Id
   property    Property         @relation(fields: [propertyId], references: [id], onDelete: Cascade)
   tierId      Id
-  tierKind    TierKind
-  tier        RoomTier         @relation(fields: [tierId, propertyId, tierKind], references: [id, propertyId, kind], onUpdate: Cascade)
+  // A tier of the room type's own property.
+  tier        RoomTier         @relation(fields: [tierId, propertyId], references: [id, propertyId])
   code        String
   name        LocalizedText
   description LocalizedText
@@ -277,7 +276,6 @@ model RoomType {
   @@index([tierId])
   @@check(expression: sql`"maxGuests" >= 1 AND "sizeSqm" > 0`, name: "room_type_capacity")
   @@check(expression: sql`"kingBeds" >= 0 AND "queenBeds" >= 0 AND "doubleBeds" >= 0 AND "singleBeds" >= 0 AND "sofaBeds" >= 0`, name: "room_type_beds")
-  @@check(expression: sql`"tierKind" <> 'double_king' OR "kingBeds" = 2`, name: "room_type_double_king_beds")
 }
 
 model CancellationPolicy {

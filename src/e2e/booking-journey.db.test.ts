@@ -56,7 +56,7 @@ const d = (value: string) => value as IsoDate;
 /** Across 29 February 2028; check-in 2028-02-28 15:00 JST. */
 const stay: Stay = { checkIn: d('2028-02-28'), checkOut: d('2028-03-01') };
 const occupancy = { adults: 2, children: 0, rooms: 1 };
-/** Double King flexible: 2 nights x 30,000 + cleaning 3,000, plus 10% consumption tax. */
+/** Top tier, flexible: 2 nights x 30,000 + cleaning 3,000, plus 10% consumption tax. */
 const TOTAL = 69_300;
 const SECRET = 'journey-client-key-secret-0123456789';
 
@@ -121,7 +121,7 @@ describeDb('booking journey through the public entry points', (database) => {
   let mail: DeliveryDeps;
   const sent: OutgoingEmail[] = [];
   const fixture = buildPropertyFixture({ n: 901, slug: 'journey-stay' });
-  const doubleKing = fixture.roomTypes[0];
+  const top = fixture.roomTypes[0];
   const flex = fixture.ratePlans[0];
   const headers = new Headers({ 'x-client-ip': '203.0.113.7' });
   const bookings: Record<'wang' | 'kim' | 'yamada', BookingView | null> = {
@@ -137,13 +137,13 @@ describeDb('booking journey through the public entry points', (database) => {
 
   beforeAll(async () => {
     db = database().db;
-    if (!doubleKing || !flex) throw new Error('fixture shape');
+    if (!top || !flex) throw new Error('fixture shape');
     await insertPropertyFixture(db, fixture);
     await db.orm.public.PropertyFee.where({ propertyId: fixture.property.id }).updateAndCount({
       name: CLEANING,
     });
     await insertInventory(db, {
-      roomTypeId: doubleKing.id,
+      roomTypeId: top.id,
       from: d('2028-02-26'),
       to: d('2028-03-03'),
       total: 3,
@@ -172,7 +172,7 @@ describeDb('booking journey through the public entry points', (database) => {
   });
 
   const free = async () => {
-    const [room] = await getAvailability(deps, { roomTypeIds: [doubleKing?.id ?? ''], stay });
+    const [room] = await getAvailability(deps, { roomTypeIds: [top?.id ?? ''], stay });
     return room?.availableRooms;
   };
   const hold = () =>
@@ -196,8 +196,8 @@ describeDb('booking journey through the public entry points', (database) => {
     const hit = result.hits.find((entry) => entry.slug === 'journey-stay');
     const offer = hit?.offers[0];
     expect(offer).toMatchObject({
-      roomTypeId: doubleKing?.id,
-      tier: { kind: 'double_king', rank: 0 },
+      roomTypeId: top?.id,
+      tier: { kind: 'suite', rank: 0, code: 'suite', name: fixture.tiers[0]?.name },
       availableRooms: 3,
       scarce: false,
     });
@@ -231,7 +231,7 @@ describeDb('booking journey through the public entry points', (database) => {
       status: 'active',
       stay,
       quote: { totalYen: TOTAL },
-      roomType: { tier: { kind: 'double_king' } },
+      roomType: { tier: { rank: 0, code: 'suite' } },
       ratePlan: { code: 'flex', refundable: true },
     });
     expect(await getHold(deps, view.id)).toMatchObject({ id: view.id, status: 'active' });

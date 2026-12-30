@@ -54,7 +54,7 @@ const stayOf = (checkIn: string, checkOut: string) => ({
 });
 const leapStay = stayOf('2028-02-28', '2028-03-01');
 const one = { adults: 2, children: 0, rooms: 1 };
-/** Double King flexible rate for leapStay: 2 x 30,000 + cleaning 3,000 + 10% tax. */
+/** Top tier, flexible rate, for leapStay: 2 x 30,000 + cleaning 3,000 + 10% tax. */
 const TOTAL = 69_300;
 const FEE_NAME: LocalizedText = {
   en: 'Cleaning fee',

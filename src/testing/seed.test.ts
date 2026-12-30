@@ -66,7 +66,7 @@ describe('buildDemoSeed', () => {
     expect(leap.leapStay).toEqual({ checkIn: '2028-02-29', checkOut: '2028-03-01' });
   });
 
-  it('has three or more properties in two regions and several areas, each with a different ladder and Double King on top', () => {
+  it('has three or more properties in two regions and several areas, each with its own ladder and top tier', () => {
     const seed = buildDemoSeed({ clock: createTestClock(SEASON) });
     expect(seed.properties.length).toBeGreaterThanOrEqual(3);
     expect(new Set(seed.properties.map((p) => p.region.code)).size).toBeGreaterThanOrEqual(2);
@@ -75,17 +75,27 @@ describe('buildDemoSeed', () => {
     );
     const ladders = seed.properties.map((p) => p.tiers.map((tier) => tier.kind).join('>'));
     expect(new Set(ladders).size).toBe(seed.properties.length);
-    expect(ladders).toContain('double_king>suite>deluxe>standard');
+    expect(ladders).toEqual([
+      'suite>suite>deluxe>standard',
+      'deluxe>superior>standard',
+      'suite>suite>deluxe',
+    ]);
+    expect(seed.properties.map((p) => p.tiers[0]?.name.en)).toEqual([
+      'Double King',
+      'Grand Loft',
+      'Reef Villa',
+    ]);
     for (const property of seed.properties) {
       expect(() => assertTierLadder(property.tiers)).not.toThrow();
-      expect(property.tiers[0]).toMatchObject({ kind: 'double_king', rank: 0 });
       expect(
         property.tiers.every((tier) => (TIER_KINDS as readonly string[]).includes(tier.kind)),
       ).toBe(true);
-      const top = property.roomTypes.find((room) => room.tierKind === 'double_king');
-      expect(top?.kingBeds).toBe(2);
-      expect(property.tiers[0]?.name.en).toBe('Double King');
+      expect(property.roomTypes.map((room) => room.tierId)).toEqual(
+        property.tiers.map((tier) => tier.id),
+      );
     }
+    const doubleKing = seed.properties[0]?.roomTypes[0];
+    expect(doubleKing).toMatchObject({ code: 'double_king_room', kingBeds: 2 });
   });
 
   it('localizes every name in all five locales with original copy', () => {

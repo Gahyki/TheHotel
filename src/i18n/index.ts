@@ -4,7 +4,6 @@ export {
   formatHotelDateTime,
   formatHotelTime,
   formatYen,
-  tierKindLabel,
 } from './format.ts';
 export { isLocale, LOCALE_KEYS, localize, negotiateLocale } from './locale.ts';
 export { declineMessage, errorMessage, errorMessages } from './messages.ts';

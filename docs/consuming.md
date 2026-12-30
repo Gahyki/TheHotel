@@ -108,8 +108,12 @@ const fixture = buildPropertyFixture({
   region: { code: 'okinawa', name: okinawaName },
   area: { code: 'chatan', name: chatanName },
   property: { name, tagline, description, checkInTime: '15:00', checkOutTime: '11:00' },
-  lowerTiers: [{ code: 'family-suite', kind: 'suite', name: familySuiteName }],
-  roomTypes: { double_king: { sofaBeds: 1, maxGuests: 5 } },
+  // The property's own ladder, top first; kind is the class search compares across properties.
+  tiers: [
+    { code: 'royal-family-suite', kind: 'suite', name: royalFamilySuiteName },
+    { code: 'family-suite', kind: 'suite', name: familySuiteName },
+  ],
+  roomTypes: { 'royal-family-suite': { sofaBeds: 1, maxGuests: 15 } },
 });
 await db.transaction(async (tx) => {
   await insertPropertyFixture(tx, fixture);
@@ -146,6 +150,20 @@ only while it is inside `bookingHorizonDays` (default 540, about 18 months). Fro
 2030, and `seedDemoData` reports `leapDay: null` until then. A site that lowers the horizon loses
 those stays until closer to the date. The returned `DemoSeed` also lists its `bookings`, the
 `fullyBooked` stays (one property is sold out entirely) and a bookable `leapStay`, for end-to-end tests.
+
+## Room tiers and the minimum tier
+
+Each property names its own tiers. Show guests `localize(tier.name, locale)` (a `TierView` on every
+offer, room type and hold); the top tier is the one with `rank` 0, whatever it is called. A tier's
+`kind` is a class for comparing properties, not a label. To search "this tier or better", pass the
+chosen tier's id as `minTier` (`GET /search?...&minTier=<tier id>`): its own property keeps that tier
+and the ones above it, other properties keep tiers of the same class or better. A site with one
+property can offer that property's tiers by name; give the tiers of later properties classes that
+line up with it.
+
+Upgrading from a commit before property-named tiers: the migration gives a former Double King tier
+the class `suite` and keeps its name and rank, and drops `RoomType.tierKind`. A seed passes
+`tiers` (top first) to `buildPropertyFixture` instead of `lowerTiers` and `topTierName`.
 
 ## Mounting the handlers in Next.js
 
@@ -246,7 +264,7 @@ segment, else 404), so a site's own checks on the raw pathname see the same path
 Client components import TheHotel at runtime only from `@gahyki/thehotel/client` and
 `@gahyki/thehotel/dates`; everything else is `import type`. `/client` has `validateGuestInput`,
 `detectNameScript`, `normalizeEmail`, `normalizePhone`, `errorMessage(s)`, `declineMessage`, the
-locale helpers, `formatYen` and the JST formatters, `tierKindLabel` and `HotelError`, and reaches
+locale helpers, `formatYen` and the JST formatters, and `HotelError`, and reaches
 no database code and no `node:` module (a TheHotel test enforces it), so a guest form can run the
 same checks as the server. `"sideEffects": false` lets the bundler drop the rest.
 

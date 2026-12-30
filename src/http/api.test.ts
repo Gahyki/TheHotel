@@ -219,9 +219,10 @@ describe('routing and envelopes', () => {
   });
 
   it('passes the search query on: dates, occupancy with defaults and the minimum tier', async () => {
+    const TIER = '00000000-0000-4000-8002-000000001001';
     vi.mocked(search.searchProperties).mockResolvedValue({ hits: [] } as never);
     const response = await api().handle(
-      get('/search?region=okinawa&checkIn=2028-02-28&checkOut=2028-03-01&adults=3&minTier=suite'),
+      get(`/search?region=okinawa&checkIn=2028-02-28&checkOut=2028-03-01&adults=3&minTier=${TIER}`),
     );
     expect(response.status).toBe(200);
     expect(search.searchProperties).toHaveBeenCalledWith(deps, {
@@ -229,7 +230,7 @@ describe('routing and envelopes', () => {
       area: undefined,
       stay: { checkIn: '2028-02-28', checkOut: '2028-03-01' },
       occupancy: { adults: 3, children: 0, rooms: 1 },
-      minTier: 'suite',
+      minTier: TIER,
     });
   });
 

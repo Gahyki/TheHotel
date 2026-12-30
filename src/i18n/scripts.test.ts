@@ -2,9 +2,11 @@ import { Converter } from 'opencc-js';
 import { describe, expect, it } from 'vitest';
 import { buildPolicySnapshot } from '../cancellation/policy.ts';
 import { ERROR_CODES } from '../core/errors.ts';
-import { type IsoDate, LOCALES, type Locale, TIER_KINDS } from '../core/types.ts';
+import { type IsoDate, LOCALES, type Locale } from '../core/types.ts';
 import { DECLINE_CODES } from '../payments/port.ts';
-import { tierKindLabel } from './format.ts';
+import { createTestClock } from '../testing/clock.ts';
+import { buildDemoSeed } from '../testing/seed.ts';
+import { localize } from './locale.ts';
 import { declineMessage, errorMessage } from './messages.ts';
 import { renderPolicyText } from './policy-text.ts';
 
@@ -101,10 +103,11 @@ describe('every locale is written in its own script, without broken characters',
     }
   });
 
-  it('tier labels', () => {
+  it("the demo seed's tier names, which each property chooses", () => {
+    const seed = buildDemoSeed({ clock: createTestClock() });
     for (const locale of LOCALES) {
-      for (const kind of TIER_KINDS)
-        expectScript(tierKindLabel(kind, locale), locale, `${locale} ${kind}`);
+      for (const tier of seed.properties.flatMap((property) => property.tiers))
+        expectScript(localize(tier.name, locale), locale, `${locale} ${tier.code}`);
     }
   });
 });

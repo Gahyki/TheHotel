@@ -19,7 +19,7 @@ import type {
 } from '@prisma/orm-postgres/contract-types';
 
 export type StorageHash =
-  StorageHashBase<'3483aa516811394c40dce5d20c6b65ae3fcb5c232d48476557d7c378ade35963'>;
+  StorageHashBase<'fdb28213c28791b5a6b192e2b25e82339a585e4f074f007b8097388cb872cb50'>;
 export type ExecutionHash =
   ExecutionHashBase<'6932778e3d21e3d8cc87df496c59d661a2d477932038354c299a85c4e98ce916'>;
 export type ProfileHash =
@@ -427,14 +427,8 @@ type FieldTypeOverrides = {
       };
       readonly RoomTier: {
         readonly kind: {
-          readonly output: 'double_king' | 'suite' | 'deluxe' | 'superior' | 'standard';
-          readonly input: 'double_king' | 'suite' | 'deluxe' | 'superior' | 'standard';
-        };
-      };
-      readonly RoomType: {
-        readonly tierKind: {
-          readonly output: 'double_king' | 'suite' | 'deluxe' | 'superior' | 'standard';
-          readonly input: 'double_king' | 'suite' | 'deluxe' | 'superior' | 'standard';
+          readonly output: 'suite' | 'deluxe' | 'superior' | 'standard';
+          readonly input: 'suite' | 'deluxe' | 'superior' | 'standard';
         };
       };
     };
@@ -571,14 +565,8 @@ type ColumnTypeOverrides = {
     };
     readonly RoomTier: {
       readonly kind: {
-        readonly output: 'double_king' | 'suite' | 'deluxe' | 'superior' | 'standard';
-        readonly input: 'double_king' | 'suite' | 'deluxe' | 'superior' | 'standard';
-      };
-    };
-    readonly RoomType: {
-      readonly tierKind: {
-        readonly output: 'double_king' | 'suite' | 'deluxe' | 'superior' | 'standard';
-        readonly input: 'double_king' | 'suite' | 'deluxe' | 'superior' | 'standard';
+        readonly output: 'suite' | 'deluxe' | 'superior' | 'standard';
+        readonly input: 'suite' | 'deluxe' | 'superior' | 'standard';
       };
     };
   };
@@ -982,7 +970,6 @@ export namespace Models {
     sizeSqm: FieldOutputTypes['public']['RoomType']['sizeSqm'];
     sofaBeds: FieldOutputTypes['public']['RoomType']['sofaBeds'];
     tierId: FieldOutputTypes['public']['RoomType']['tierId'];
-    tierKind: FieldOutputTypes['public']['RoomType']['tierKind'];
     updatedAt: FieldOutputTypes['public']['RoomType']['updatedAt'];
     amenities: public_RoomTypeAmenity[];
     bookings: public_Booking[];
@@ -3316,7 +3303,7 @@ type ContractBase = Omit<
               };
               primaryKey: { readonly columns: readonly ['id'] };
               uniques: readonly [
-                { readonly columns: readonly ['id', 'propertyId', 'kind'] },
+                { readonly columns: readonly ['id', 'propertyId'] },
                 { readonly columns: readonly ['propertyId', 'code'] },
                 { readonly columns: readonly ['propertyId', 'rank'] },
               ];
@@ -3461,12 +3448,6 @@ type ContractBase = Omit<
                   readonly nullable: false;
                   readonly many: false;
                 };
-                readonly tierKind: {
-                  readonly dataType: 'pg/text';
-                  readonly codecId: 'pg/text@1';
-                  readonly nullable: false;
-                  readonly many: false;
-                };
                 readonly updatedAt: {
                   readonly dataType: 'pg/timestamptz';
                   readonly codecId: 'pg/timestamptz-date@1';
@@ -3491,9 +3472,9 @@ type ContractBase = Omit<
                   readonly unique: false;
                 },
                 {
-                  readonly name: 'RoomType_tierId_propertyId_tierKind_idx_7ada64b4';
-                  readonly prefix: 'RoomType_tierId_propertyId_tierKind_idx';
-                  readonly columns: readonly ['tierId', 'propertyId', 'tierKind'];
+                  readonly name: 'RoomType_tierId_propertyId_idx_34d5271a';
+                  readonly prefix: 'RoomType_tierId_propertyId_idx';
+                  readonly columns: readonly ['tierId', 'propertyId'];
                   readonly unique: false;
                 },
               ];
@@ -3514,12 +3495,12 @@ type ContractBase = Omit<
                   readonly source: {
                     readonly namespaceId: 'public' & NamespaceId;
                     readonly tableName: 'RoomType';
-                    readonly columns: readonly ['tierId', 'propertyId', 'tierKind'];
+                    readonly columns: readonly ['tierId', 'propertyId'];
                   };
                   readonly target: {
                     readonly namespaceId: 'public' & NamespaceId;
                     readonly tableName: 'RoomTier';
-                    readonly columns: readonly ['id', 'propertyId', 'kind'];
+                    readonly columns: readonly ['id', 'propertyId'];
                   };
                 },
               ];
@@ -3669,7 +3650,7 @@ type ContractBase = Omit<
             };
             readonly TierKind: {
               readonly kind: 'valueSet';
-              readonly values: readonly ['double_king', 'suite', 'deluxe', 'superior', 'standard'];
+              readonly values: readonly ['suite', 'deluxe', 'superior', 'standard'];
             };
             readonly TravelMode: {
               readonly kind: 'valueSet';
@@ -6011,8 +5992,8 @@ type ContractBase = Omit<
                 };
                 readonly cardinality: '1:N';
                 readonly on: {
-                  readonly localFields: readonly ['id', 'propertyId', 'kind'];
-                  readonly targetFields: readonly ['tierId', 'propertyId', 'tierKind'];
+                  readonly localFields: readonly ['id', 'propertyId'];
+                  readonly targetFields: readonly ['tierId', 'propertyId'];
                 };
               };
             };
@@ -6109,10 +6090,6 @@ type ContractBase = Omit<
                 readonly nullable: false;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/uuid@1' };
               };
-              readonly tierKind: {
-                readonly nullable: false;
-                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
-              };
               readonly updatedAt: {
                 readonly nullable: false;
                 readonly type: {
@@ -6206,8 +6183,8 @@ type ContractBase = Omit<
                 readonly cardinality: 'N:1';
                 readonly nullable: false;
                 readonly on: {
-                  readonly localFields: readonly ['tierId', 'propertyId', 'tierKind'];
-                  readonly targetFields: readonly ['id', 'propertyId', 'kind'];
+                  readonly localFields: readonly ['tierId', 'propertyId'];
+                  readonly targetFields: readonly ['id', 'propertyId'];
                 };
               };
             };
@@ -6230,7 +6207,6 @@ type ContractBase = Omit<
                 readonly sizeSqm: { readonly column: 'sizeSqm' };
                 readonly sofaBeds: { readonly column: 'sofaBeds' };
                 readonly tierId: { readonly column: 'tierId' };
-                readonly tierKind: { readonly column: 'tierKind' };
                 readonly updatedAt: { readonly column: 'updatedAt' };
               };
             };
@@ -6416,7 +6392,6 @@ type ContractBase = Omit<
           readonly TierKind: {
             readonly codecId: 'pg/text@1';
             readonly members: readonly [
-              { readonly name: 'double_king'; readonly value: 'double_king' },
               { readonly name: 'suite'; readonly value: 'suite' },
               { readonly name: 'deluxe'; readonly value: 'deluxe' },
               { readonly name: 'superior'; readonly value: 'superior' },
@@ -6521,7 +6496,6 @@ type ContractBase = Omit<
             { readonly name: 'verified'; readonly value: 'verified' },
           ];
           readonly TierKind: readonly [
-            { readonly name: 'double_king'; readonly value: 'double_king' },
             { readonly name: 'suite'; readonly value: 'suite' },
             { readonly name: 'deluxe'; readonly value: 'deluxe' },
             { readonly name: 'superior'; readonly value: 'superior' },

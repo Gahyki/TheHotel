@@ -104,8 +104,8 @@ describeDb('holds', (database) => {
         checkOutTime: '11:00',
       },
       roomType: {
-        code: 'double_king_room',
-        tier: { id: fixture.tiers[0]?.id, kind: 'double_king', rank: 0, code: 'double_king' },
+        code: 'suite_room',
+        tier: { id: fixture.tiers[0]?.id, kind: 'suite', rank: 0, code: 'suite' },
       },
       ratePlan: { code: 'flex', refundable: true },
       policy: { refundable: true, checkIn: '2028-02-28', checkInAt: '2028-02-28T06:00:00.000Z' },
