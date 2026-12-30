@@ -1,5 +1,6 @@
 import type { ErrorCode } from '../../core/errors.ts';
 import type { DeclineCode } from '../../payments/port.ts';
+import type { PolicyCopy } from '../catalog.ts';
 
 export const errors: Record<ErrorCode, string> = {
   VALIDATION_FAILED: '入力内容に不足または誤りがあります。表示された項目をご確認ください。',
@@ -7,14 +8,14 @@ export const errors: Record<ErrorCode, string> = {
   TIME_INVALID: '時刻が正しくありません。24時間表記(HH:MM)で入力してください。',
   STAY_CHECKOUT_NOT_AFTER_CHECKIN: 'チェックアウト日はチェックイン日の翌日以降を選択してください。',
   STAY_IN_PAST:
-    'チェックイン日に過去の日付は指定できません。本日(日本時間)以降を選択してください。',
+    'チェックイン日に過去の日付は指定できません。本日(施設の現地時間)以降を選択してください。',
   STAY_TOO_LONG: 'オンラインで予約できる泊数を超えています。泊数を減らしてください。',
   STAY_TOO_FAR_AHEAD: 'その日程はまだ予約を受け付けていません。より近い日付を選択してください。',
   OCCUPANCY_INVALID: 'ご利用人数と部屋数をご確認ください。',
   NAME_INVALID: '有効なお名前を入力してください。',
   NAME_ROMANIZATION_REQUIRED: 'パスポートと同じローマ字表記のお名前もご入力ください。',
   EMAIL_INVALID: '有効なメールアドレスを入力してください。',
-  PHONE_INVALID: '国番号(例: +81)を含む有効な電話番号を入力してください。',
+  PHONE_INVALID: '国番号(+で始まる番号)を含む有効な電話番号を入力してください。',
   CANCELLATION_RULES_INVALID:
     'キャンセルポリシーの設定が正しくありません。各期間の時間とキャンセル料を確認してください。',
   TIER_LADDER_INVALID: '客室ランクの順序が正しくありません。最上位から欠番なく順に並べてください。',
@@ -67,4 +68,17 @@ export const declines: Record<DeclineCode, string> = {
   wallet_cancelled:
     'ウォレットアプリでお支払いがキャンセルされました。ご準備ができましたら、もう一度お試しください。',
   other: 'お支払いが承認されませんでした。別のお支払い方法をお試しください。',
+};
+
+export const policy: PolicyCopy = {
+  free: '{until}までは無料でキャンセルできます。',
+  charge: '{until}までのキャンセル料は合計金額の{percent}です。',
+  between: '{from}を過ぎてから{until}までのキャンセル料は合計金額の{percent}です。',
+  after:
+    '{from}を過ぎてからのキャンセル、および無断不泊(ノーショー)の場合は、合計金額の100%を申し受けます。',
+  always:
+    'キャンセルおよび無断不泊(ノーショー)の場合は、時期にかかわらず合計金額の100%を申し受けます。',
+  nonRefundable:
+    'この料金プランは返金不可です。キャンセルおよび無断不泊(ノーショー)の場合は、時期にかかわらず合計金額の100%を申し受けます。',
+  footer: '時刻はすべて施設の現地時間({zone})です。チェックインは{checkIn}です。',
 };

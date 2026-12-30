@@ -1,12 +1,13 @@
 import type { ErrorCode } from '../../core/errors.ts';
 import type { DeclineCode } from '../../payments/port.ts';
+import type { PolicyCopy } from '../catalog.ts';
 
 export const errors: Record<ErrorCode, string> = {
   VALIDATION_FAILED: '部分資料缺漏或有誤，請檢查標示的欄位。',
   DATE_INVALID: '此日期不存在，請從日曆中選擇日期。',
   TIME_INVALID: '時間格式不正確，請使用24小時制（HH:MM）。',
   STAY_CHECKOUT_NOT_AFTER_CHECKIN: '退房日期必須比入住日期至少晚一天。',
-  STAY_IN_PAST: '入住日期不能早於今天（日本時間），請重新選擇。',
+  STAY_IN_PAST: '入住日期不能早於今天（以住宿地當地時間為準），請重新選擇。',
   STAY_TOO_LONG: '住宿晚數超過線上訂房的上限，請減少晚數。',
   STAY_TOO_FAR_AHEAD: '目前尚未開放這麼遠日期的訂房，請選擇較近的日期。',
   OCCUPANCY_INVALID: '請確認入住人數與房間數。',
@@ -53,4 +54,14 @@ export const declines: Record<DeclineCode, string> = {
   limit_exceeded: '此筆付款超過您的信用卡或電子錢包額度，請改用其他付款方式。',
   wallet_cancelled: '付款已在電子錢包應用程式中取消，您準備好後可隨時再試一次。',
   other: '付款遭拒，請改用其他付款方式。',
+};
+
+export const policy: PolicyCopy = {
+  free: '截至{until}，可免費取消。',
+  charge: '截至{until}取消，將收取總價的{percent}。',
+  between: '{from}之後至{until}取消，將收取總價的{percent}。',
+  after: '{from}之後取消或未入住，將收取總價的100%。',
+  always: '無論何時取消或未入住，均收取總價的100%。',
+  nonRefundable: '此價格方案不可退款：無論何時取消或未入住，均收取總價的100%。',
+  footer: '以上時間均為住宿地當地時間（{zone}）。入住時間為{checkIn}。',
 };

@@ -1,30 +1,34 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildPolicySnapshot } from '../cancellation/policy.ts';
 import { HotelError } from '../core/errors.ts';
-import {
-  type CancellationRule,
-  type IsoDate,
-  LOCALES,
-  type Locale,
-  type PolicySnapshot,
-} from '../core/types.ts';
-import { formatHotelDateTime } from './format.ts';
+import type { CancellationRule, IsoDate, PolicySnapshot } from '../core/types.ts';
+import { formatDateTime } from './format.ts';
+import { createI18n } from './i18n.ts';
 import { renderPolicyText } from './policy-text.ts';
 
 const FLEX48: CancellationRule[] = [
   { hoursBeforeCheckIn: 48, chargeBasisPoints: 0 },
   { hoursBeforeCheckIn: 24, chargeBasisPoints: 5_000 },
 ];
+const LOCALES = ['en', 'ja', 'zh-CN', 'zh-TW', 'ko', 'fr'];
+const i18n = createI18n({ locales: LOCALES, defaultLocale: 'en' });
 
-function snapshot(rules: readonly CancellationRule[] = FLEX48, refundable = true): PolicySnapshot {
+function snapshot(
+  rules: readonly CancellationRule[] = FLEX48,
+  options: { refundable?: boolean; timezone?: string; checkIn?: string } = {},
+): PolicySnapshot {
+  const refundable = options.refundable ?? true;
   return buildPolicySnapshot({
     refundable,
     policyCode: refundable ? 'flex48' : null,
     rules,
-    checkIn: '2028-03-01' as IsoDate,
+    timezone: options.timezone ?? 'Asia/Tokyo',
+    checkIn: (options.checkIn ?? '2028-03-01') as IsoDate,
     checkInTime: '15:00',
   });
 }
+
+const render = (policy: PolicySnapshot, locale: string) => renderPolicyText(policy, locale, i18n);
 
 describe('renderPolicyText', () => {
   const original = process.env.TZ;
@@ -33,67 +37,116 @@ describe('renderPolicyText', () => {
     else process.env.TZ = original;
   });
 
-  it('states each window with its JST deadline, in English', () => {
-    expect(renderPolicyText(snapshot(), 'en')).toBe(
+  it("states each window with its deadline in the property's zone, in English", () => {
+    expect(render(snapshot(), 'en')).toBe(
       [
-        'Free cancellation until Mon, Feb 28, 2028, 15:00 JST.',
-        'After Mon, Feb 28, 2028, 15:00 JST and until Tue, Feb 29, 2028, 15:00 JST, cancelling costs 50% of the total price.',
-        'After Tue, Feb 29, 2028, 15:00 JST, cancelling or not showing up costs 100% of the total price.',
-        'All times are Japan Standard Time (JST, Asia/Tokyo). Check-in is Wed, Mar 1, 2028, 15:00 JST.',
+        'Free cancellation until Mon, Feb 28, 2028, 3:00 PM.',
+        'After Mon, Feb 28, 2028, 3:00 PM and until Tue, Feb 29, 2028, 3:00 PM, cancelling costs 50% of the total price.',
+        'After Tue, Feb 29, 2028, 3:00 PM, cancelling or not showing up costs 100% of the total price.',
+        'All times are local time at the property (Japan Standard Time). Check-in is Wed, Mar 1, 2028, 3:00 PM.',
       ].join('\n'),
     );
   });
 
   it('states the same policy in Japanese', () => {
-    expect(renderPolicyText(snapshot(), 'ja')).toBe(
+    expect(render(snapshot(), 'ja')).toBe(
       [
-        '2028年2月28日(月) 15:00 JSTまでは無料でキャンセルできます。',
-        '2028年2月28日(月) 15:00 JSTを過ぎてから2028年2月29日(火) 15:00 JSTまでのキャンセル料は合計金額の50%です。',
-        '2028年2月29日(火) 15:00 JSTを過ぎてからのキャンセル、および無断不泊(ノーショー)の場合は、合計金額の100%を申し受けます。',
-        '時刻はすべて日本時間(JST、Asia/Tokyo)です。チェックインは2028年3月1日(水) 15:00 JSTです。',
+        '2028年2月28日(月) 15:00までは無料でキャンセルできます。',
+        '2028年2月28日(月) 15:00を過ぎてから2028年2月29日(火) 15:00までのキャンセル料は合計金額の50%です。',
+        '2028年2月29日(火) 15:00を過ぎてからのキャンセル、および無断不泊(ノーショー)の場合は、合計金額の100%を申し受けます。',
+        '時刻はすべて施設の現地時間(日本標準時)です。チェックインは2028年3月1日(水) 15:00です。',
       ].join('\n'),
     );
   });
 
-  it('names both deadlines and the charge in every locale', () => {
+  it('names both deadlines, the charge and the zone in every shipped language', () => {
     const policy = snapshot();
     const free = new Date('2028-02-28T15:00:00+09:00');
     const half = new Date('2028-02-29T15:00:00+09:00');
-    for (const locale of LOCALES) {
-      const text = renderPolicyText(policy, locale);
-      expect(text).toContain(formatHotelDateTime(free, locale));
-      expect(text).toContain(formatHotelDateTime(half, locale));
+    for (const locale of ['en', 'ja', 'zh-CN', 'zh-TW', 'ko']) {
+      const text = render(policy, locale);
+      expect(text).toContain(formatDateTime(free, 'Asia/Tokyo', locale));
+      expect(text).toContain(formatDateTime(half, 'Asia/Tokyo', locale));
       expect(text).toContain('50%');
       expect(text).toContain('100%');
-      expect(text).toContain('Asia/Tokyo');
+      expect(text).toContain(i18n.timeZoneLabel('Asia/Tokyo', locale));
+      expect(text).not.toContain('JST');
       expect(text.split('\n')).toHaveLength(4);
     }
   });
 
-  it('names a window by its JST deadline alone, never as hours before check-in', () => {
+  it('writes a locale without a catalog in the language its chain finds, dates included', () => {
+    expect(render(snapshot(), 'fr')).toBe(render(snapshot(), 'en'));
+    expect(render(snapshot(), 'en-GB').split('\n')[0]).toBe(
+      'Free cancellation until Mon, 28 Feb 2028, 15:00.',
+    );
+    expect(render(snapshot(), 'toString')).toBe(render(snapshot(), 'en'));
+  });
+
+  it("uses the site's label for a zone and its own sentences", () => {
+    const site = createI18n({
+      locales: ['ja', 'de'],
+      defaultLocale: 'ja',
+      messages: {
+        ja: { timeZones: { 'Asia/Tokyo': '日本時間' } },
+        de: {
+          policy: {
+            free: 'Kostenlos stornierbar bis {until}.',
+            footer: 'Alle Zeiten in {zone}. Anreise: {checkIn}.',
+          },
+        },
+      },
+    });
+    expect(renderPolicyText(snapshot(), 'ja', site).split('\n').at(-1)).toBe(
+      '時刻はすべて施設の現地時間(日本時間)です。チェックインは2028年3月1日(水) 15:00です。',
+    );
+    const german = renderPolicyText(snapshot([], { timezone: 'Europe/Berlin' }), 'de', site);
+    expect(german.split('\n').at(-1)).toBe(
+      'Alle Zeiten in Mitteleuropäische Normalzeit. Anreise: Mi., 1. März 2028, 15:00.',
+    );
+  });
+
+  it('gives deadlines across a clock change as elapsed hours, on the local clock', () => {
+    // Check-in 15:00 on 13 March 2028 in New York; the clocks went forward on the 12th.
+    const policy = snapshot(FLEX48, { timezone: 'America/New_York', checkIn: '2028-03-13' });
+    expect(render(policy, 'en')).toBe(
+      [
+        'Free cancellation until Sat, Mar 11, 2028, 2:00 PM.',
+        'After Sat, Mar 11, 2028, 2:00 PM and until Sun, Mar 12, 2028, 3:00 PM, cancelling costs 50% of the total price.',
+        'After Sun, Mar 12, 2028, 3:00 PM, cancelling or not showing up costs 100% of the total price.',
+        'All times are local time at the property (Eastern Time). Check-in is Mon, Mar 13, 2028, 3:00 PM.',
+      ].join('\n'),
+    );
+    const kathmandu = render(snapshot(FLEX48, { timezone: 'Asia/Kathmandu' }), 'en-GB');
+    expect(kathmandu.split('\n').at(-1)).toBe(
+      'All times are local time at the property (Nepal Time). Check-in is Wed, 1 Mar 2028, 15:00.',
+    );
+  });
+
+  it('names a window by its local deadline alone, never as hours before check-in', () => {
     const policy = snapshot([{ hoursBeforeCheckIn: 336, chargeBasisPoints: 0 }]);
     const deadline = new Date('2028-02-16T15:00:00+09:00');
     for (const locale of LOCALES) {
-      const text = renderPolicyText(policy, locale);
-      expect(text).toContain(formatHotelDateTime(deadline, locale));
+      const text = render(policy, locale);
+      expect(text).toContain(formatDateTime(deadline, 'Asia/Tokyo', i18n.policyLocale(locale)));
       expect(text).not.toContain('336');
     }
   });
 
-  it('gives deadlines on the JST calendar, whatever the local zone', () => {
-    // 36 hours before 15:00 JST on 1 March is 03:00 JST on 29 February (18:00 UTC on the 28th).
+  it("gives deadlines on the property's calendar, whatever the server's zone", () => {
+    // 36 hours before 15:00 on 1 March in Tokyo is 03:00 on 29 February (18:00 UTC on the 28th).
     const policy = snapshot([{ hoursBeforeCheckIn: 36, chargeBasisPoints: 0 }]);
     const texts = ['America/Los_Angeles', 'UTC', 'Asia/Tokyo'].map((zone) => {
       process.env.TZ = zone;
-      return renderPolicyText(policy, 'en');
+      return render(policy, 'en');
     });
-    expect(texts[0]).toContain('until Tue, Feb 29, 2028, 03:00 JST.');
+    expect(texts[0]).toContain('until Tue, Feb 29, 2028, 3:00 AM.');
     expect(texts[0]).not.toContain('Feb 28');
     expect(new Set(texts).size).toBe(1);
   });
 
   it('merges windows with the same charge and folds 100% windows into the last sentence', () => {
-    const text = renderPolicyText(
+    const text = render(
       snapshot([
         { hoursBeforeCheckIn: 72, chargeBasisPoints: 0 },
         { hoursBeforeCheckIn: 48, chargeBasisPoints: 0 },
@@ -103,15 +156,15 @@ describe('renderPolicyText', () => {
     );
     expect(text).toBe(
       [
-        'Free cancellation until Mon, Feb 28, 2028, 15:00 JST.',
-        'After Mon, Feb 28, 2028, 15:00 JST, cancelling or not showing up costs 100% of the total price.',
-        'All times are Japan Standard Time (JST, Asia/Tokyo). Check-in is Wed, Mar 1, 2028, 15:00 JST.',
+        'Free cancellation until Mon, Feb 28, 2028, 3:00 PM.',
+        'After Mon, Feb 28, 2028, 3:00 PM, cancelling or not showing up costs 100% of the total price.',
+        'All times are local time at the property (Japan Standard Time). Check-in is Wed, Mar 1, 2028, 3:00 PM.',
       ].join('\n'),
     );
   });
 
   it('starts with the charge when the first window is not free, and writes fractional percents', () => {
-    const text = renderPolicyText(
+    const text = render(
       snapshot([
         { hoursBeforeCheckIn: 72, chargeBasisPoints: 2_550 },
         { hoursBeforeCheckIn: 1, chargeBasisPoints: 3_333 },
@@ -120,61 +173,51 @@ describe('renderPolicyText', () => {
       'en',
     ).split('\n');
     expect(text[0]).toBe(
-      'Until Sun, Feb 27, 2028, 15:00 JST, cancelling costs 25.5% of the total price.',
+      'Until Sun, Feb 27, 2028, 3:00 PM, cancelling costs 25.5% of the total price.',
     );
     expect(text[1]).toBe(
-      'After Sun, Feb 27, 2028, 15:00 JST and until Wed, Mar 1, 2028, 14:00 JST, cancelling costs 33.33% of the total price.',
+      'After Sun, Feb 27, 2028, 3:00 PM and until Wed, Mar 1, 2028, 2:00 PM, cancelling costs 33.33% of the total price.',
     );
     expect(text[2]).toBe(
-      'After Wed, Mar 1, 2028, 14:00 JST and until Wed, Mar 1, 2028, 15:00 JST, cancelling costs 50.05% of the total price.',
+      'After Wed, Mar 1, 2028, 2:00 PM and until Wed, Mar 1, 2028, 3:00 PM, cancelling costs 50.05% of the total price.',
     );
     expect(text[3]).toBe(
-      'After Wed, Mar 1, 2028, 15:00 JST, cancelling or not showing up costs 100% of the total price.',
+      'After Wed, Mar 1, 2028, 3:00 PM, cancelling or not showing up costs 100% of the total price.',
     );
   });
 
   it('writes small percents with their leading zero', () => {
-    const text = renderPolicyText(
-      snapshot([{ hoursBeforeCheckIn: 24, chargeBasisPoints: 5 }]),
-      'en',
+    expect(render(snapshot([{ hoursBeforeCheckIn: 24, chargeBasisPoints: 5 }]), 'en')).toContain(
+      'costs 0.05% of the total price',
     );
-    expect(text).toContain('costs 0.05% of the total price');
-    const tenth = renderPolicyText(
-      snapshot([{ hoursBeforeCheckIn: 24, chargeBasisPoints: 50 }]),
-      'ko',
+    expect(render(snapshot([{ hoursBeforeCheckIn: 24, chargeBasisPoints: 50 }]), 'ko')).toContain(
+      '0.5%',
     );
-    expect(tenth).toContain('0.5%');
   });
 
   it('says a non-refundable rate always costs 100%', () => {
-    const policy = snapshot([], false);
-    expect(renderPolicyText(policy, 'en')).toBe(
+    const policy = snapshot([], { refundable: false });
+    expect(render(policy, 'en')).toBe(
       [
         'This rate is non-refundable: cancelling at any time, or not showing up, costs 100% of the total price.',
-        'All times are Japan Standard Time (JST, Asia/Tokyo). Check-in is Wed, Mar 1, 2028, 15:00 JST.',
+        'All times are local time at the property (Japan Standard Time). Check-in is Wed, Mar 1, 2028, 3:00 PM.',
       ].join('\n'),
     );
     for (const locale of LOCALES) {
-      expect(renderPolicyText(policy, locale)).not.toBe(renderPolicyText(snapshot([]), locale));
+      expect(render(policy, locale)).not.toBe(render(snapshot([]), locale));
     }
   });
 
   it('says a refundable policy without windows costs 100% at any time', () => {
-    expect(renderPolicyText(snapshot([]), 'en').split('\n')[0]).toBe(
+    expect(render(snapshot([]), 'en').split('\n')[0]).toBe(
       'Cancelling at any time, or not showing up, costs 100% of the total price.',
     );
   });
 
   it('renders the longest window validation allows', () => {
     expect(
-      renderPolicyText(snapshot([{ hoursBeforeCheckIn: 87_600, chargeBasisPoints: 0 }]), 'en'),
-    ).toContain('Free cancellation until Sun, Mar 4, 2018, 15:00 JST.');
-  });
-
-  it('falls back to English for a locale it does not know', () => {
-    for (const locale of ['fr', 'toString'] as unknown as Locale[]) {
-      expect(renderPolicyText(snapshot(), locale)).toBe(renderPolicyText(snapshot(), 'en'));
-    }
+      render(snapshot([{ hoursBeforeCheckIn: 87_600, chargeBasisPoints: 0 }]), 'en'),
+    ).toContain('Free cancellation until Sun, Mar 4, 2018, 3:00 PM.');
   });
 
   it('treats a stored snapshot that is not valid as a server fault, not a guest error', () => {
@@ -187,12 +230,13 @@ describe('renderPolicyText', () => {
     };
     let error: unknown;
     try {
-      renderPolicyText(broken, 'en');
+      render(broken, 'en');
     } catch (caught) {
       error = caught;
     }
     expect(error).toBeInstanceOf(RangeError);
     expect((error as Error).cause).toBeInstanceOf(HotelError);
-    expect(() => renderPolicyText({ ...snapshot(), checkInAt: 'later' }, 'en')).toThrow(RangeError);
+    expect(() => render({ ...snapshot(), checkInAt: 'later' }, 'en')).toThrow(RangeError);
+    expect(() => render({ ...snapshot(), timezone: 'Mars/Olympus' }, 'en')).toThrow(RangeError);
   });
 });

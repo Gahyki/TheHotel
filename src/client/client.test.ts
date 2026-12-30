@@ -38,7 +38,9 @@ function runtimeGraph(entry: string): { files: string[]; packages: string[] } {
 it('keeps the client entry free of database code, node: modules and drivers', () => {
   const { files, packages } = runtimeGraph(resolve(srcDir, 'client/index.ts'));
   expect(files).toContain('profiles/validation.ts');
-  expect(files).toContain('i18n/messages.ts');
+  expect(files).toContain('i18n/i18n.ts');
+  expect(files).toContain('i18n/catalog.ts');
+  expect(files).toContain('core/money.ts');
   const forbidden = files.filter((file) =>
     /^(db|testing|http|admin|booking|inventory)\//.test(file),
   );

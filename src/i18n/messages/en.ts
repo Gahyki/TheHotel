@@ -1,12 +1,14 @@
 import type { ErrorCode } from '../../core/errors.ts';
 import type { DeclineCode } from '../../payments/port.ts';
+import type { PolicyCopy } from '../catalog.ts';
 
 export const errors: Record<ErrorCode, string> = {
   VALIDATION_FAILED: 'Some details are missing or not valid. Please check the highlighted fields.',
   DATE_INVALID: 'That date does not exist. Please pick a date from the calendar.',
   TIME_INVALID: 'That time is not valid. Please use the 24-hour HH:MM format.',
   STAY_CHECKOUT_NOT_AFTER_CHECKIN: 'Check-out must be at least one day after check-in.',
-  STAY_IN_PAST: 'Check-in cannot be in the past. You can book from today (Japan time).',
+  STAY_IN_PAST:
+    'Check-in cannot be in the past. You can book from today (local time at the property).',
   STAY_TOO_LONG: 'This stay is longer than we can book online. Please choose fewer nights.',
   STAY_TOO_FAR_AHEAD:
     'We are not taking bookings that far ahead yet. Please choose an earlier date.',
@@ -15,7 +17,7 @@ export const errors: Record<ErrorCode, string> = {
   NAME_ROMANIZATION_REQUIRED:
     'Please also enter your name in Latin letters, as it appears on your passport.',
   EMAIL_INVALID: 'Please enter a valid email address.',
-  PHONE_INVALID: 'Please enter a valid phone number with its country code, for example +81.',
+  PHONE_INVALID: 'Please enter a valid phone number with its country code, for example +44.',
   CANCELLATION_RULES_INVALID:
     'This cancellation policy is not valid. Please check the hours and the charge of each window.',
   TIER_LADDER_INVALID:
@@ -69,4 +71,15 @@ export const declines: Record<DeclineCode, string> = {
   wallet_cancelled:
     'The payment was cancelled in your wallet app. You can try again whenever you are ready.',
   other: 'The payment was declined. Please try another payment method.',
+};
+
+export const policy: PolicyCopy = {
+  free: 'Free cancellation until {until}.',
+  charge: 'Until {until}, cancelling costs {percent} of the total price.',
+  between: 'After {from} and until {until}, cancelling costs {percent} of the total price.',
+  after: 'After {from}, cancelling or not showing up costs 100% of the total price.',
+  always: 'Cancelling at any time, or not showing up, costs 100% of the total price.',
+  nonRefundable:
+    'This rate is non-refundable: cancelling at any time, or not showing up, costs 100% of the total price.',
+  footer: 'All times are local time at the property ({zone}). Check-in is {checkIn}.',
 };

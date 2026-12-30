@@ -1,102 +1,104 @@
-import {
-  DEFAULT_LOCALE,
-  type IsoDate,
-  type Locale,
-  type LocalTime,
-  type Yen,
+import { minorUnitDigits, toDecimalString } from '../core/money.ts';
+import type {
+  CurrencyCode,
+  IsoDate,
+  Locale,
+  LocalTime,
+  Money,
+  PostalAddress,
+  TimeZone,
 } from '../core/types.ts';
-import { instantToHotelLocal, parseIsoDate, parseLocalTime } from '../dates/calendar.ts';
+import { parseIsoDate, parseLocalTime } from '../dates/calendar.ts';
 
 // Browser-safe (exported by /client): no database code, no node: modules, here or in helpers.
-// Written by hand rather than with Intl, so server and browser render the same characters.
+// Intl does the wording, so any BCP 47 locale works; the server and an old browser may differ in
+// small ways (spaces, abbreviations).
 
-const MONTHS_EN = [
-  'Jan',
-  'Feb',
-  'Mar',
-  'Apr',
-  'May',
-  'Jun',
-  'Jul',
-  'Aug',
-  'Sep',
-  'Oct',
-  'Nov',
-  'Dec',
-];
-
-interface DateCopy {
-  weekdays: readonly string[];
-  date(year: number, month: number, day: number, weekday: string): string;
-  /** Between the date and the time. */
-  separator: string;
-  yen(digits: string): string;
-}
-
-const COPY: Record<Locale, DateCopy> = {
-  en: {
-    weekdays: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
-    date: (y, m, d, w) => `${w}, ${MONTHS_EN[m - 1]} ${d}, ${y}`,
-    separator: ', ',
-    yen: (digits) => `¥${digits}`,
-  },
-  ja: {
-    weekdays: ['日', '月', '火', '水', '木', '金', '土'],
-    date: (y, m, d, w) => `${y}年${m}月${d}日(${w})`,
-    separator: ' ',
-    yen: (digits) => `${digits}円`,
-  },
-  'zh-CN': {
-    weekdays: ['周日', '周一', '周二', '周三', '周四', '周五', '周六'],
-    date: (y, m, d, w) => `${y}年${m}月${d}日（${w}）`,
-    separator: '',
-    yen: (digits) => `${digits}日元`,
-  },
-  'zh-TW': {
-    weekdays: ['週日', '週一', '週二', '週三', '週四', '週五', '週六'],
-    date: (y, m, d, w) => `${y}年${m}月${d}日（${w}）`,
-    separator: '',
-    yen: (digits) => `${digits}日圓`,
-  },
-  ko: {
-    weekdays: ['일', '월', '화', '수', '목', '금', '토'],
-    date: (y, m, d, w) => `${y}년 ${m}월 ${d}일(${w})`,
-    separator: ' ',
-    yen: (digits) => `${digits}엔`,
-  },
+const DATE: Intl.DateTimeFormatOptions = {
+  weekday: 'short',
+  year: 'numeric',
+  month: 'short',
+  day: 'numeric',
 };
+const TIME: Intl.DateTimeFormatOptions = { hour: 'numeric', minute: '2-digit' };
 
-function copyFor(locale: Locale): DateCopy {
-  return Object.hasOwn(COPY, locale) ? COPY[locale] : COPY[DEFAULT_LOCALE];
+/**
+ * An amount in minor units, in its currency, for the locale: 12345 JPY "¥12,345" (en), 1999 USD
+ * "$19.99" (en-US), 1234567 KWD "KWD 1,234.567". Always the currency's own ISO digits, no
+ * conversion. `currencyDisplay` as for Intl.NumberFormat ("name" gives "19.99 US dollars").
+ */
+export function formatMoney(
+  amount: Money,
+  currency: CurrencyCode,
+  locale: Locale,
+  options: { currencyDisplay?: 'symbol' | 'narrowSymbol' | 'code' | 'name' } = {},
+): string {
+  const digits = minorUnitDigits(currency);
+  const format = new Intl.NumberFormat(locale, {
+    style: 'currency',
+    currency,
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+    currencyDisplay: options.currencyDisplay ?? 'symbol',
+  });
+  // A decimal string keeps every digit exact, whatever the amount.
+  return format.format(toDecimalString(amount, currency) as `${number}`);
 }
 
 /**
- * Tax-inclusive integer yen as shown to guests, always naming the yen: "¥12,345" (en), "12,345円"
- * (ja), "12,345日元" (zh-CN), "12,345日圓" (zh-TW), "12,345엔" (ko). No other currency, no decimals.
+ * A calendar date, no zone involved: "Tue, Feb 29, 2028" (en), "2028年2月29日(火)" (ja). Throws
+ * DATE_INVALID.
  */
-export function formatYen(amountYen: Yen, locale: Locale): string {
-  if (!Number.isSafeInteger(amountYen)) throw new RangeError(`not integer yen: ${amountYen}`);
-  const digits = String(Math.abs(amountYen)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-  return `${amountYen < 0 ? '-' : ''}${copyFor(locale).yen(digits)}`;
+export function formatDate(date: IsoDate, locale: Locale): string {
+  const [year, month, day] = parseIsoDate(date).split('-').map(Number) as [number, number, number];
+  return new Intl.DateTimeFormat(locale, { ...DATE, timeZone: 'UTC' }).format(
+    Date.UTC(year, month - 1, day),
+  );
 }
 
-/** A hotel-local date, e.g. "2028年2月29日(火)" in ja, "Tue, Feb 29, 2028" in en. Throws DATE_INVALID. */
-export function formatHotelDate(date: IsoDate, locale: Locale): string {
-  const valid = parseIsoDate(date);
-  const [year, month, day] = valid.split('-').map(Number) as [number, number, number];
-  const copy = copyFor(locale);
-  const weekday = copy.weekdays[new Date(Date.UTC(year, month - 1, day)).getUTCDay()] ?? '';
-  return copy.date(year, month, day, weekday);
+/** A wall time as the locale writes it: "3:00 PM" (en), "15:00" (ja). Throws TIME_INVALID. */
+export function formatTime(time: LocalTime, locale: Locale): string {
+  const [hour, minute] = parseLocalTime(time).split(':').map(Number) as [number, number];
+  return new Intl.DateTimeFormat(locale, { ...TIME, timeZone: 'UTC' }).format(
+    Date.UTC(2000, 0, 1, hour, minute),
+  );
 }
 
-/** An instant shown in Asia/Tokyo with a JST marker, e.g. "Tue, Feb 29, 2028, 15:00 JST". */
-export function formatHotelDateTime(instant: Date, locale: Locale): string {
+/** An instant as the local date and time in a zone, e.g. "Tue, Feb 29, 2028, 3:00 PM". */
+export function formatDateTime(instant: Date, timeZone: TimeZone, locale: Locale): string {
   if (Number.isNaN(instant.getTime())) throw new RangeError('not a valid instant');
-  const { date, time } = instantToHotelLocal(instant);
-  return `${formatHotelDate(date, locale)}${copyFor(locale).separator}${formatHotelTime(time, locale)}`;
+  return new Intl.DateTimeFormat(locale, { ...DATE, ...TIME, timeZone }).format(instant);
 }
 
-/** "15:00 JST" in every locale (24-hour, as Japanese hotels state times). Throws TIME_INVALID. */
-export function formatHotelTime(time: LocalTime, _locale: Locale): string {
-  return `${parseLocalTime(time)} JST`;
+export type AddressPart = Exclude<keyof PostalAddress, 'countryCode'> | 'country';
+
+/** Lines first, then the town, the area and the postal code: a neutral order, not any country's. */
+export const DEFAULT_ADDRESS_ORDER: readonly AddressPart[] = [
+  'addressLine1',
+  'addressLine2',
+  'locality',
+  'administrativeArea',
+  'postalCode',
+];
+
+/**
+ * The address on one line, its parts in `order` (the site passes each country's own) joined by
+ * `separator`; empty parts are left out. 'country' is the country's name in `locale` (Intl).
+ */
+export function formatAddress(
+  address: PostalAddress,
+  options: { order?: readonly AddressPart[]; separator?: string; locale?: Locale } = {},
+): string {
+  const country = () => {
+    try {
+      const names = new Intl.DisplayNames(options.locale ?? 'en', { type: 'region' });
+      return names.of(address.countryCode) ?? address.countryCode;
+    } catch {
+      return address.countryCode;
+    }
+  };
+  return (options.order ?? DEFAULT_ADDRESS_ORDER)
+    .map((part) => (part === 'country' ? country() : address[part]))
+    .filter((value): value is string => typeof value === 'string' && value.trim() !== '')
+    .join(options.separator ?? ', ');
 }

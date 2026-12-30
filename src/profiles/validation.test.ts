@@ -9,6 +9,12 @@ import {
   validateProfilePatch,
 } from './validation.ts';
 
+// The site's locales: guests may book only in these.
+const SITE = { locales: ['en', 'ja', 'zh-CN', 'zh-TW', 'ko', 'de-CH'] };
+const validate = (input: GuestInput) => validateGuestInput(input, SITE);
+const patchOf = (current: GuestProfileView, patch: Parameters<typeof validateProfilePatch>[1]) =>
+  validateProfilePatch(current, patch, SITE);
+
 const base: GuestInput = {
   givenName: 'Taro',
   familyName: 'Yamada',
@@ -29,12 +35,12 @@ function issuesOf(run: () => unknown): Array<{ path: string; code: string }> {
 }
 
 const guestIssues = (input: Partial<GuestInput> | null) =>
-  issuesOf(() => validateGuestInput(input === null ? (null as never) : { ...base, ...input }));
+  issuesOf(() => validate(input === null ? (null as never) : { ...base, ...input }));
 
 describe('validateGuestInput: names in any script', () => {
   it('keeps 王小明 with Wang Xiaoming and normalizes the contact details', () => {
     expect(
-      validateGuestInput({
+      validate({
         givenName: ' 小明 ',
         familyName: '王',
         givenNameLatin: 'Xiaoming',
@@ -62,7 +68,7 @@ describe('validateGuestInput: names in any script', () => {
 
   it('reads 山田太郎 as han, kana names as kana and kanji with kana as mixed', () => {
     const japanese = (givenName: string, familyName: string) =>
-      validateGuestInput({
+      validate({
         ...base,
         givenName,
         familyName,
@@ -78,7 +84,7 @@ describe('validateGuestInput: names in any script', () => {
   });
 
   it('keeps 김민준 with Kim Minjun', () => {
-    const guest = validateGuestInput({
+    const guest = validate({
       ...base,
       givenName: '민준',
       familyName: '김',
@@ -106,7 +112,7 @@ describe('validateGuestInput: names in any script', () => {
       ['Zoë', "O'Brien-Łukasiewicz"],
       ['Søren', 'Kierkegård'],
     ] as const) {
-      expect(validateGuestInput({ ...base, givenName, familyName })).toMatchObject({
+      expect(validate({ ...base, givenName, familyName })).toMatchObject({
         givenName,
         familyName,
         nameScript: 'latin',
@@ -117,9 +123,7 @@ describe('validateGuestInput: names in any script', () => {
   });
 
   it('keeps full-width and decomposed Latin names as typed but folds their Latin-script form', () => {
-    expect(
-      validateGuestInput({ ...base, givenName: 'Ｔａｒｏ', familyName: 'Garci\u0301a' }),
-    ).toMatchObject({
+    expect(validate({ ...base, givenName: 'Ｔａｒｏ', familyName: 'Garci\u0301a' })).toMatchObject({
       givenName: 'Ｔａｒｏ',
       familyName: 'Garci\u0301a',
       nameScript: 'latin',
@@ -127,7 +131,7 @@ describe('validateGuestInput: names in any script', () => {
       familyNameLatin: 'Garc\u00eda',
     });
     expect(
-      validateGuestInput({
+      validate({
         ...base,
         givenName: '太郎',
         familyName: '山田',
@@ -138,9 +142,11 @@ describe('validateGuestInput: names in any script', () => {
   });
 
   it('keeps a given Latin-script form of a Latin name', () => {
-    expect(
-      validateGuestInput({ ...base, givenName: 'José', givenNameLatin: 'Jose' }),
-    ).toMatchObject({ givenName: 'José', givenNameLatin: 'Jose', familyNameLatin: 'Yamada' });
+    expect(validate({ ...base, givenName: 'José', givenNameLatin: 'Jose' })).toMatchObject({
+      givenName: 'José',
+      givenNameLatin: 'Jose',
+      familyNameLatin: 'Yamada',
+    });
   });
 
   it('requires a Latin-script name for each part that is not Latin', () => {
@@ -187,17 +193,17 @@ describe('validateGuestInput: names in any script', () => {
   });
 
   it('trims names, including ideographic spaces', () => {
-    expect(
-      validateGuestInput({ ...base, givenName: '\u3000Taro\n', familyName: '\tYamada ' }),
-    ).toMatchObject({ givenName: 'Taro', familyName: 'Yamada' });
+    expect(validate({ ...base, givenName: '\u3000Taro\n', familyName: '\tYamada ' })).toMatchObject(
+      { givenName: 'Taro', familyName: 'Yamada' },
+    );
   });
 
   it('limits a name to 100 characters, counting code points', () => {
     const astral = '𠮷'.repeat(100);
-    expect(
-      validateGuestInput({ ...base, givenName: astral, givenNameLatin: 'Yoshi' }).givenName,
-    ).toBe(astral);
-    expect(validateGuestInput({ ...base, givenName: 'a'.repeat(100) }).givenName).toHaveLength(100);
+    expect(validate({ ...base, givenName: astral, givenNameLatin: 'Yoshi' }).givenName).toBe(
+      astral,
+    );
+    expect(validate({ ...base, givenName: 'a'.repeat(100) }).givenName).toHaveLength(100);
     expect(guestIssues({ givenName: 'a'.repeat(101) })).toEqual([
       { path: 'guest.givenName', code: 'NAME_INVALID' },
     ]);
@@ -213,9 +219,7 @@ describe('validateGuestInput: names in any script', () => {
     expect(guestIssues({ familyName: '陳', familyNameLatin: '＜b＞Chen' })).toEqual([
       { path: 'guest.familyNameLatin', code: 'NAME_INVALID' },
     ]);
-    expect(validateGuestInput({ ...base, familyName: "O'Brien-Smith" }).familyName).toBe(
-      "O'Brien-Smith",
-    );
+    expect(validate({ ...base, familyName: "O'Brien-Smith" }).familyName).toBe("O'Brien-Smith");
   });
 
   it('rejects control and invisible formatting characters but keeps joiners', () => {
@@ -237,8 +241,8 @@ describe('validateGuestInput: names in any script', () => {
         { path: 'guest.givenName', code: 'NAME_INVALID' },
       ]);
     }
-    expect(validateGuestInput({ ...base, givenName: 'Ta\u200dro' }).givenName).toBe('Ta\u200dro');
-    expect(validateGuestInput({ ...base, givenName: 'Ta\u200cro' }).givenName).toBe('Ta\u200cro');
+    expect(validate({ ...base, givenName: 'Ta\u200dro' }).givenName).toBe('Ta\u200dro');
+    expect(validate({ ...base, givenName: 'Ta\u200cro' }).givenName).toBe('Ta\u200cro');
   });
 
   it('needs a name with at least one letter', () => {
@@ -252,10 +256,10 @@ describe('validateGuestInput: names in any script', () => {
 
 describe('validateGuestInput: email', () => {
   it('folds full-width forms, trims and lower-cases', () => {
-    expect(validateGuestInput({ ...base, email: ' Taro.Yamada+Trip@Example.CO.JP ' }).email).toBe(
+    expect(validate({ ...base, email: ' Taro.Yamada+Trip@Example.CO.JP ' }).email).toBe(
       'taro.yamada+trip@example.co.jp',
     );
-    expect(validateGuestInput({ ...base, email: 'ｔａｒｏ＠ｅｘａｍｐｌｅ．ｊｐ' }).email).toBe(
+    expect(validate({ ...base, email: 'ｔａｒｏ＠ｅｘａｍｐｌｅ．ｊｐ' }).email).toBe(
       'taro@example.jp',
     );
   });
@@ -268,7 +272,7 @@ describe('validateGuestInput: email', () => {
       `${'a'.repeat(64)}@example.com`,
       `a@${'b'.repeat(63)}.${'c'.repeat(63)}.${'d'.repeat(63)}.${'e'.repeat(56)}.com`,
     ]) {
-      expect(validateGuestInput({ ...base, email }).email).toBe(email);
+      expect(validate({ ...base, email }).email).toBe(email);
     }
   });
 
@@ -305,7 +309,7 @@ describe('validateGuestInput: email', () => {
 
 describe('validateGuestInput: phone', () => {
   const phone = (value: string, phoneCountry?: string | null) => {
-    const guest = validateGuestInput({ ...base, phone: value, phoneCountry });
+    const guest = validate({ ...base, phone: value, phoneCountry });
     return [guest.phoneE164, guest.phoneCountry];
   };
 
@@ -392,35 +396,34 @@ describe('validateGuestInput: phone', () => {
 });
 
 describe('validateGuestInput: the rest', () => {
-  it('needs a supported locale', () => {
-    expect(guestIssues({ locale: 'fr' as never })).toEqual([
-      { path: 'guest.locale', code: 'VALIDATION_FAILED' },
-    ]);
-    for (const locale of ['en', 'ja', 'zh-CN', 'zh-TW', 'ko'] as const) {
-      expect(validateGuestInput({ ...base, locale }).locale).toBe(locale);
+  it("needs one of the site's locales, which it keeps in canonical form", () => {
+    for (const locale of ['fr', 'zh', 'de', 'not a tag', 42]) {
+      expect(guestIssues({ locale: locale as never })).toEqual([
+        { path: 'guest.locale', code: 'VALIDATION_FAILED' },
+      ]);
     }
+    for (const locale of SITE.locales) expect(validate({ ...base, locale }).locale).toBe(locale);
+    expect(validate({ ...base, locale: 'zh-tw' }).locale).toBe('zh-TW');
+    expect(validate({ ...base, locale: 'de-ch' }).locale).toBe('de-CH');
   });
 
   it('counts only an explicit true as marketing consent', () => {
-    expect(validateGuestInput(base).marketingEmailConsent).toBe(false);
+    expect(validate(base).marketingEmailConsent).toBe(false);
     expect(
-      validateGuestInput({ ...base, marketingEmailConsent: 'true' as never }).marketingEmailConsent,
+      validate({ ...base, marketingEmailConsent: 'true' as never }).marketingEmailConsent,
     ).toBe(false);
-    expect(validateGuestInput({ ...base, marketingEmailConsent: true }).marketingEmailConsent).toBe(
-      true,
-    );
+    expect(validate({ ...base, marketingEmailConsent: true }).marketingEmailConsent).toBe(true);
   });
 
   it('trims special requests, keeps line breaks and limits them to 1,000 characters', () => {
-    expect(validateGuestInput({ ...base, specialRequests: '   ' }).specialRequests).toBeNull();
-    expect(validateGuestInput({ ...base, specialRequests: null }).specialRequests).toBeNull();
+    expect(validate({ ...base, specialRequests: '   ' }).specialRequests).toBeNull();
+    expect(validate({ ...base, specialRequests: null }).specialRequests).toBeNull();
     expect(
-      validateGuestInput({ ...base, specialRequests: ' Late arrival\r\n\tabout 23:00 ' })
-        .specialRequests,
+      validate({ ...base, specialRequests: ' Late arrival\r\n\tabout 23:00 ' }).specialRequests,
     ).toBe('Late arrival\r\n\tabout 23:00');
-    expect(
-      validateGuestInput({ ...base, specialRequests: '𠮷'.repeat(1000) }).specialRequests,
-    ).toHaveLength(2000);
+    expect(validate({ ...base, specialRequests: '𠮷'.repeat(1000) }).specialRequests).toHaveLength(
+      2000,
+    );
     for (const specialRequests of ['a'.repeat(1001), 'bell\u0007', 'hidden\u202e', 7 as never]) {
       expect(guestIssues({ specialRequests })).toEqual([
         { path: 'guest.specialRequests', code: 'VALIDATION_FAILED' },
@@ -522,23 +525,21 @@ describe('validateProfilePatch', () => {
     updatedAt: new Date(0),
   };
   const patchIssues = (patch: Parameters<typeof validateProfilePatch>[1]) =>
-    issuesOf(() => validateProfilePatch(current, patch));
+    issuesOf(() => patchOf(current, patch));
 
   it('writes nothing for an empty patch', () => {
-    expect(validateProfilePatch(current, {})).toEqual({});
+    expect(patchOf(current, {})).toEqual({});
   });
 
   it('checks the merged names and detects their script again', () => {
-    expect(
-      validateProfilePatch(current, { givenName: ' さくら ', givenNameLatin: 'Sakura' }),
-    ).toEqual({
+    expect(patchOf(current, { givenName: ' さくら ', givenNameLatin: 'Sakura' })).toEqual({
       givenName: 'さくら',
       familyName: '山田',
       nameScript: 'mixed',
       givenNameLatin: 'Sakura',
       familyNameLatin: 'Yamada',
     });
-    expect(validateProfilePatch(current, { familyName: 'Smith' })).toMatchObject({
+    expect(patchOf(current, { familyName: 'Smith' })).toMatchObject({
       familyName: 'Smith',
       familyNameLatin: 'Smith',
       nameScript: 'mixed',
@@ -558,14 +559,14 @@ describe('validateProfilePatch', () => {
       familyName: 'Yamada',
       nameScript: 'latin' as const,
     };
-    expect(validateProfilePatch(latin, { givenName: 'Jiro' })).toEqual({
+    expect(patchOf(latin, { givenName: 'Jiro' })).toEqual({
       givenName: 'Jiro',
       familyName: 'Yamada',
       nameScript: 'latin',
       givenNameLatin: 'Jiro',
       familyNameLatin: 'Yamada',
     });
-    expect(validateProfilePatch(latin, { familyName: 'Suzuki' })).toMatchObject({
+    expect(patchOf(latin, { familyName: 'Suzuki' })).toMatchObject({
       givenNameLatin: 'Taro',
       familyNameLatin: 'Suzuki',
     });
@@ -575,14 +576,14 @@ describe('validateProfilePatch', () => {
     expect(patchIssues({ familyName: '鈴木', givenName: null as never })).toEqual([
       { path: 'familyNameLatin', code: 'NAME_ROMANIZATION_REQUIRED' },
     ]);
-    expect(validateProfilePatch(current, { givenName: '次郎', givenNameLatin: 'Jiro' })).toEqual({
+    expect(patchOf(current, { givenName: '次郎', givenNameLatin: 'Jiro' })).toEqual({
       givenName: '次郎',
       familyName: '山田',
       nameScript: 'han',
       givenNameLatin: 'Jiro',
       familyNameLatin: 'Yamada',
     });
-    expect(validateProfilePatch(current, { givenNameLatin: 'Tarou' })).toMatchObject({
+    expect(patchOf(current, { givenNameLatin: 'Tarou' })).toMatchObject({
       givenName: '太郎',
       givenNameLatin: 'Tarou',
       familyNameLatin: 'Yamada',
@@ -590,14 +591,15 @@ describe('validateProfilePatch', () => {
   });
 
   it('reads a national phone with the profile’s country and stores the number’s country', () => {
-    expect(validateProfilePatch(current, { phoneE164: '080-9876-5432' })).toEqual({
+    expect(patchOf(current, { phoneE164: '080-9876-5432' })).toEqual({
       phoneE164: '+818098765432',
       phoneCountry: 'JP',
     });
-    expect(
-      validateProfilePatch(current, { phoneE164: '0912-345-678', phoneCountry: 'TW' }),
-    ).toEqual({ phoneE164: '+886912345678', phoneCountry: 'TW' });
-    expect(validateProfilePatch(current, { phoneCountry: 'KR' })).toEqual({
+    expect(patchOf(current, { phoneE164: '0912-345-678', phoneCountry: 'TW' })).toEqual({
+      phoneE164: '+886912345678',
+      phoneCountry: 'TW',
+    });
+    expect(patchOf(current, { phoneCountry: 'KR' })).toEqual({
       phoneE164: '+819012345678',
       phoneCountry: 'JP',
     });
@@ -608,7 +610,7 @@ describe('validateProfilePatch', () => {
   });
 
   it('checks the preferred locale', () => {
-    expect(validateProfilePatch(current, { preferredLocale: 'ko' })).toEqual({
+    expect(patchOf(current, { preferredLocale: 'ko' })).toEqual({
       preferredLocale: 'ko',
     });
     expect(patchIssues({ preferredLocale: 'de' as never })).toEqual([

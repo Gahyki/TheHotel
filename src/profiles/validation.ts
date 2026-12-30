@@ -1,7 +1,7 @@
 import parsePhoneNumber, { isSupportedCountry } from 'libphonenumber-js/max';
 import { type ErrorCode, type FieldIssue, HotelError, validationError } from '../core/errors.ts';
 import type { Locale, NameScript } from '../core/types.ts';
-import { isLocale } from '../i18n/locale.ts';
+import { canonicalLocale } from '../i18n/locale.ts';
 import type { GuestInput, GuestProfileView, ProfilePatch, ValidGuest } from './types.ts';
 
 // Browser-safe (exported by /client): no database code, no node: modules, here or in helpers.
@@ -44,15 +44,27 @@ type ProfileChanges = Partial<
   Names & { phoneE164: string; phoneCountry: string; preferredLocale: Locale }
 >;
 
+/** The site's locales: an I18n, or settings.i18n once resolveSettings made them canonical. */
+export interface SiteLocales {
+  locales: readonly Locale[];
+}
+
+/** The locale as one of the site's, canonical; null when the site does not offer it. */
+function siteLocale(value: unknown, site: SiteLocales): Locale | null {
+  const locale = canonicalLocale(value);
+  return locale !== null && site.locales.includes(locale) ? locale : null;
+}
+
 /**
- * The guest's details, checked and normalized. Throws VALIDATION_FAILED with one issue per bad
- * field, at `guest.<field>` as in the body of POST /bookings: NAME_INVALID (empty, over 100
+ * The guest's details, checked and normalized; the locale must be one of the site's. Throws
+ * VALIDATION_FAILED with one issue per bad field, at `guest.<field>` as in the body of
+ * POST /bookings: NAME_INVALID (empty, over 100
  * characters, a control character, < or >, or no letter), NAME_ROMANIZATION_REQUIRED (a name part
  * not in Latin script without a Latin-script form), EMAIL_INVALID, PHONE_INVALID (also for
  * phoneCountry), VALIDATION_FAILED (locale, specialRequests). Names are kept as typed, trimmed;
  * Latin-script forms are also NFKC-folded, so full-width letters become ASCII.
  */
-export function validateGuestInput(input: GuestInput): ValidGuest {
+export function validateGuestInput(input: GuestInput, site: SiteLocales): ValidGuest {
   const source: Partial<Record<keyof GuestInput, unknown>> = input ?? {};
   const issues: FieldIssue[] = [];
   const report: Report<keyof GuestInput> = (field, code) =>
@@ -63,10 +75,11 @@ export function validateGuestInput(input: GuestInput): ValidGuest {
   const phone = checkPhone(source.phone, source.phoneCountry, (field, code) =>
     report(field === 'number' ? 'phone' : 'phoneCountry', code),
   );
-  if (!isLocale(source.locale)) report('locale', 'VALIDATION_FAILED');
+  const locale = siteLocale(source.locale, site);
+  if (!locale) report('locale', 'VALIDATION_FAILED');
   const specialRequests = checkSpecialRequests(source.specialRequests);
   if (specialRequests === undefined) report('specialRequests', 'VALIDATION_FAILED');
-  if (issues.length > 0 || !names || !phone || specialRequests === undefined) {
+  if (issues.length > 0 || !names || !phone || !locale || specialRequests === undefined) {
     throw validationError(issues);
   }
   return {
@@ -74,7 +87,7 @@ export function validateGuestInput(input: GuestInput): ValidGuest {
     email,
     phoneE164: phone.e164,
     phoneCountry: phone.country,
-    locale: source.locale as Locale,
+    locale,
     marketingEmailConsent: source.marketingEmailConsent === true,
     specialRequests,
   };
@@ -114,7 +127,7 @@ export function normalizeEmail(email: string): string {
 
 /**
  * E.164 via libphonenumber-js (max metadata, which knows the ranges each country has allocated, so a
- * mobile number with a digit missing is refused); supports +81, +82, +86, +886 and every other
+ * mobile number with a digit missing is refused); supports every
  * country code, a national format with defaultCountry (ISO 3166-1 alpha-2) and full-width digits.
  * Throws PHONE_INVALID otherwise, for a number with an extension and for one of no country (+800
  * and the other non-geographic codes).
@@ -139,6 +152,7 @@ export function normalizePhone(
 export function validateProfilePatch(
   current: GuestProfileView,
   patch: ProfilePatch,
+  site: SiteLocales,
 ): ProfileChanges {
   const issues: FieldIssue[] = [];
   const report: Report<keyof ProfilePatch> = (field, code) => issues.push({ path: field, code });
@@ -161,7 +175,8 @@ export function validateProfilePatch(
     if (phone) Object.assign(changes, { phoneE164: phone.e164, phoneCountry: phone.country });
   }
   if (patch.preferredLocale !== undefined) {
-    if (isLocale(patch.preferredLocale)) changes.preferredLocale = patch.preferredLocale;
+    const locale = siteLocale(patch.preferredLocale, site);
+    if (locale) changes.preferredLocale = locale;
     else report('preferredLocale', 'VALIDATION_FAILED');
   }
   if (issues.length > 0) throw validationError(issues);

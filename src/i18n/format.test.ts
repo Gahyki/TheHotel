@@ -1,9 +1,18 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { HotelError } from '../core/errors.ts';
-import { type IsoDate, LOCALES, type Locale } from '../core/types.ts';
-import { formatHotelDate, formatHotelDateTime, formatHotelTime, formatYen } from './format.ts';
+import { isCurrencyCode, minorUnitDigits, toDecimalString } from '../core/money.ts';
+import type { IsoDate } from '../core/types.ts';
+import {
+  DEFAULT_ADDRESS_ORDER,
+  formatAddress,
+  formatDate,
+  formatDateTime,
+  formatMoney,
+  formatTime,
+} from './format.ts';
 
 const d = (value: string) => value as IsoDate;
+const NBSP = '\u00a0';
 
 function codeOf(fn: () => unknown): string | undefined {
   try {
@@ -14,103 +23,157 @@ function codeOf(fn: () => unknown): string | undefined {
   return undefined;
 }
 
-describe('formatYen', () => {
-  it('names the yen in every locale, with thousands separators and no decimals', () => {
-    const expected: Record<Locale, string> = {
-      en: '¥1,234,567',
-      ja: '1,234,567円',
-      'zh-CN': '1,234,567日元',
-      'zh-TW': '1,234,567日圓',
-      ko: '1,234,567엔',
-    };
-    for (const locale of LOCALES) expect(formatYen(1_234_567, locale)).toBe(expected[locale]);
+describe('minor units', () => {
+  it('follows ISO 4217: JPY 0, USD 2, KWD 3, and 2 for the rest', () => {
+    expect(minorUnitDigits('JPY')).toBe(0);
+    expect(minorUnitDigits('KRW')).toBe(0);
+    expect(minorUnitDigits('USD')).toBe(2);
+    expect(minorUnitDigits('EUR')).toBe(2);
+    expect(minorUnitDigits('KWD')).toBe(3);
+    expect(minorUnitDigits('BHD')).toBe(3);
+    // Where ICU's display digits differ from ISO 4217, the amounts follow ISO.
+    expect(minorUnitDigits('IQD')).toBe(3);
+    expect(minorUnitDigits('IDR')).toBe(2);
+    expect(minorUnitDigits('HUF')).toBe(2);
   });
 
-  it('groups digits only where they need it', () => {
-    expect(formatYen(0, 'en')).toBe('¥0');
-    expect(formatYen(999, 'en')).toBe('¥999');
-    expect(formatYen(1_000, 'en')).toBe('¥1,000');
-    expect(formatYen(100_000, 'ja')).toBe('100,000円');
-    expect(formatYen(-1_500, 'en')).toBe('-¥1,500');
-    expect(formatYen(-1_500, 'ko')).toBe('-1,500엔');
+  it('knows ISO codes in upper case only, not metals or made-up ones', () => {
+    for (const code of ['JPY', 'USD', 'KWD', 'GBP', 'NPR', 'AUD'])
+      expect(isCurrencyCode(code)).toBe(true);
+    for (const code of ['jpy', 'XAU', 'XDR', 'ABC', 'EURO', '', 42]) {
+      expect(isCurrencyCode(code)).toBe(false);
+    }
+    expect(() => minorUnitDigits('XAU')).toThrow(RangeError);
   });
 
-  it('refuses amounts that are not integer yen', () => {
-    expect(() => formatYen(10.5, 'en')).toThrow(RangeError);
-    expect(() => formatYen(Number.NaN, 'ja')).toThrow(RangeError);
+  it('writes amounts as exact decimals in the currency', () => {
+    expect(toDecimalString(12_345, 'USD')).toBe('123.45');
+    expect(toDecimalString(5, 'USD')).toBe('0.05');
+    expect(toDecimalString(12_345, 'JPY')).toBe('12345');
+    expect(toDecimalString(-5, 'KWD')).toBe('-0.005');
+    expect(toDecimalString(Number.MAX_SAFE_INTEGER, 'KWD')).toBe('9007199254740.991');
+    expect(() => toDecimalString(1.5, 'USD')).toThrow(RangeError);
   });
 });
 
-describe('unknown locales', () => {
-  it('fall back to English in every formatter', () => {
-    const instant = new Date('2028-02-28T15:30:00Z');
-    for (const locale of ['fr', 'toString'] as unknown as Locale[]) {
-      expect(formatYen(1_000, locale)).toBe('¥1,000');
-      expect(formatHotelDate(d('2028-02-29'), locale)).toBe('Tue, Feb 29, 2028');
-      expect(formatHotelDateTime(instant, locale)).toBe('Tue, Feb 29, 2028, 00:30 JST');
-    }
+describe('formatMoney', () => {
+  it("shows minor units in the currency's own digits for the locale", () => {
+    expect(formatMoney(1_234_567, 'JPY', 'en')).toBe('¥1,234,567');
+    expect(formatMoney(1_234_567, 'JPY', 'ja')).toBe('￥1,234,567');
+    expect(formatMoney(1_999, 'USD', 'en-US')).toBe('$19.99');
+    expect(formatMoney(1_999, 'EUR', 'de')).toBe(`19,99${NBSP}€`);
+    expect(formatMoney(1_234_567, 'KWD', 'en')).toBe(`KWD${NBSP}1,234.567`);
+    expect(formatMoney(0, 'USD', 'en')).toBe('$0.00');
+    expect(formatMoney(-150, 'USD', 'en')).toBe('-$1.50');
+  });
+
+  it('keeps ISO digits even where Intl would round, and every digit of a large amount', () => {
+    expect(formatMoney(1_500, 'IQD', 'en')).toBe(`IQD${NBSP}1.500`);
+    expect(formatMoney(Number.MAX_SAFE_INTEGER, 'USD', 'en')).toBe('$90,071,992,547,409.91');
+  });
+
+  it('takes Intl currencyDisplay, and refuses fractions and unknown currencies', () => {
+    expect(formatMoney(1_999, 'USD', 'en', { currencyDisplay: 'name' })).toBe('19.99 US dollars');
+    expect(formatMoney(12_345, 'JPY', 'ja', { currencyDisplay: 'name' })).toBe('12,345円');
+    expect(() => formatMoney(10.5, 'USD', 'en')).toThrow(RangeError);
+    expect(() => formatMoney(Number.NaN, 'JPY', 'ja')).toThrow(RangeError);
+    expect(() => formatMoney(100, 'XYZ', 'en')).toThrow(RangeError);
   });
 });
 
-describe('formatHotelDate', () => {
-  it('writes 29 February 2028 with its weekday in every locale', () => {
-    const expected: Record<Locale, string> = {
-      en: 'Tue, Feb 29, 2028',
-      ja: '2028年2月29日(火)',
-      'zh-CN': '2028年2月29日（周二）',
-      'zh-TW': '2028年2月29日（週二）',
-      ko: '2028년 2월 29일(화)',
-    };
-    for (const locale of LOCALES) {
-      expect(formatHotelDate(d('2028-02-29'), locale)).toBe(expected[locale]);
-    }
+describe('formatDate', () => {
+  it('writes 29 February 2028 with its weekday in any locale', () => {
+    expect(formatDate(d('2028-02-29'), 'en')).toBe('Tue, Feb 29, 2028');
+    expect(formatDate(d('2028-02-29'), 'en-GB')).toBe('Tue, 29 Feb 2028');
+    expect(formatDate(d('2028-02-29'), 'ja')).toBe('2028年2月29日(火)');
+    expect(formatDate(d('2028-02-29'), 'zh-CN')).toBe('2028年2月29日周二');
+    expect(formatDate(d('2028-02-29'), 'zh-TW')).toBe('2028年2月29日週二');
+    expect(formatDate(d('2028-02-29'), 'ko')).toBe('2028년 2월 29일 (화)');
+    expect(formatDate(d('2028-02-29'), 'fr')).toBe('mar. 29 févr. 2028');
   });
 
   it('gets weekdays right across a year end and a common-year February', () => {
-    expect(formatHotelDate(d('2027-12-31'), 'en')).toBe('Fri, Dec 31, 2027');
-    expect(formatHotelDate(d('2028-01-01'), 'ja')).toBe('2028年1月1日(土)');
-    expect(formatHotelDate(d('2027-03-01'), 'en')).toBe('Mon, Mar 1, 2027');
-    expect(formatHotelDate(d('2028-03-05'), 'ko')).toBe('2028년 3월 5일(일)');
+    expect(formatDate(d('2027-12-31'), 'en')).toBe('Fri, Dec 31, 2027');
+    expect(formatDate(d('2028-01-01'), 'ja')).toBe('2028年1月1日(土)');
+    expect(formatDate(d('2027-03-01'), 'en')).toBe('Mon, Mar 1, 2027');
   });
 
   it('refuses dates that do not exist', () => {
-    expect(codeOf(() => formatHotelDate(d('2027-02-29'), 'en'))).toBe('DATE_INVALID');
-    expect(codeOf(() => formatHotelDate(d('2028-02-30'), 'ja'))).toBe('DATE_INVALID');
+    expect(codeOf(() => formatDate(d('2027-02-29'), 'en'))).toBe('DATE_INVALID');
+    expect(codeOf(() => formatDate(d('2028-02-30'), 'ja'))).toBe('DATE_INVALID');
   });
 });
 
-describe('formatHotelTime and formatHotelDateTime', () => {
+describe('formatTime and formatDateTime', () => {
   const original = process.env.TZ;
   afterEach(() => {
     if (original === undefined) delete process.env.TZ;
     else process.env.TZ = original;
   });
 
-  it('marks times as JST, 24-hour', () => {
-    for (const locale of LOCALES) expect(formatHotelTime('15:00', locale)).toBe('15:00 JST');
-    expect(formatHotelTime('09:05', 'en')).toBe('09:05 JST');
-    expect(codeOf(() => formatHotelTime('24:00', 'en'))).toBe('TIME_INVALID');
-    expect(codeOf(() => formatHotelTime('3pm', 'ja'))).toBe('TIME_INVALID');
+  it('writes a wall time as the locale does, with no zone marker', () => {
+    expect(formatTime('15:00', 'en')).toBe('3:00 PM');
+    expect(formatTime('15:00', 'en-GB')).toBe('15:00');
+    expect(formatTime('15:00', 'ja')).toBe('15:00');
+    expect(codeOf(() => formatTime('24:00', 'en'))).toBe('TIME_INVALID');
+    expect(codeOf(() => formatTime('3pm', 'ja'))).toBe('TIME_INVALID');
   });
 
-  it('shows an instant on the Asia/Tokyo calendar, not UTC or the local zone', () => {
-    // 15:30 UTC on 28 February is 00:30 on 29 February in Japan.
+  it("shows an instant on the property's calendar, not UTC or the server's zone", () => {
+    // 15:30 UTC on 28 February 2028.
     const instant = new Date('2028-02-28T15:30:00Z');
-    const expected: Record<Locale, string> = {
-      en: 'Tue, Feb 29, 2028, 00:30 JST',
-      ja: '2028年2月29日(火) 00:30 JST',
-      'zh-CN': '2028年2月29日（周二）00:30 JST',
-      'zh-TW': '2028年2月29日（週二）00:30 JST',
-      ko: '2028년 2월 29일(화) 00:30 JST',
-    };
     for (const zone of ['America/Los_Angeles', 'UTC', 'Asia/Seoul']) {
       process.env.TZ = zone;
-      for (const locale of LOCALES)
-        expect(formatHotelDateTime(instant, locale)).toBe(expected[locale]);
+      expect(formatDateTime(instant, 'Asia/Tokyo', 'ja')).toBe('2028年2月29日(火) 0:30');
+      expect(formatDateTime(instant, 'America/New_York', 'en')).toBe('Mon, Feb 28, 2028, 10:30 AM');
+      expect(formatDateTime(instant, 'Europe/London', 'en-GB')).toBe('Mon, 28 Feb 2028, 15:30');
+      expect(formatDateTime(instant, 'Asia/Kathmandu', 'en-GB')).toBe('Mon, 28 Feb 2028, 21:15');
+      expect(formatDateTime(instant, 'Australia/Lord_Howe', 'en-GB')).toBe(
+        'Tue, 29 Feb 2028, 2:30',
+      );
     }
   });
 
-  it('refuses an invalid instant', () => {
-    expect(() => formatHotelDateTime(new Date('nope'), 'en')).toThrow(RangeError);
+  it('refuses an invalid instant or zone', () => {
+    expect(() => formatDateTime(new Date('nope'), 'UTC', 'en')).toThrow(RangeError);
+    expect(() => formatDateTime(new Date(0), 'Mars/Olympus', 'en')).toThrow(RangeError);
+  });
+});
+
+describe('formatAddress', () => {
+  const fells = {
+    countryCode: 'GB',
+    postalCode: 'EX1 1AA',
+    administrativeArea: null,
+    locality: 'Example Fells',
+    addressLine1: '2 Example Lane',
+    addressLine2: 'The Old Barn',
+  };
+
+  it('joins the parts in a neutral order and leaves out empty ones', () => {
+    expect(formatAddress(fells)).toBe('2 Example Lane, The Old Barn, Example Fells, EX1 1AA');
+    expect(formatAddress({ ...fells, addressLine2: null, postalCode: null })).toBe(
+      '2 Example Lane, Example Fells',
+    );
+  });
+
+  it("takes the site's order per country, and names the country in a locale", () => {
+    const isle = {
+      countryCode: 'JP',
+      postalCode: '000-0000',
+      administrativeArea: '見本県',
+      locality: '見本市',
+      addressLine1: '見本1-2-3',
+      addressLine2: null,
+    };
+    expect(
+      formatAddress(isle, {
+        order: ['postalCode', 'administrativeArea', 'locality', 'addressLine1', 'addressLine2'],
+        separator: ' ',
+      }),
+    ).toBe('000-0000 見本県 見本市 見本1-2-3');
+    expect(formatAddress(fells, { order: [...DEFAULT_ADDRESS_ORDER, 'country'] })).toBe(
+      '2 Example Lane, The Old Barn, Example Fells, EX1 1AA, United Kingdom',
+    );
   });
 });

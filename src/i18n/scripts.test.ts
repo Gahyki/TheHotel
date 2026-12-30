@@ -2,13 +2,16 @@ import { Converter } from 'opencc-js';
 import { describe, expect, it } from 'vitest';
 import { buildPolicySnapshot } from '../cancellation/policy.ts';
 import { ERROR_CODES } from '../core/errors.ts';
-import { type IsoDate, LOCALES, type Locale } from '../core/types.ts';
+import type { IsoDate, Locale } from '../core/types.ts';
 import { DECLINE_CODES } from '../payments/port.ts';
 import { createTestClock } from '../testing/clock.ts';
 import { buildDemoSeed } from '../testing/seed.ts';
-import { localize } from './locale.ts';
-import { declineMessage, errorMessage } from './messages.ts';
+import { createI18n } from './i18n.ts';
 import { renderPolicyText } from './policy-text.ts';
+
+// The shipped catalogs, under the tags a site commonly offers them by.
+const LOCALES = ['en', 'ja', 'zh-CN', 'zh-TW', 'ko'];
+const i18n = createI18n({ locales: LOCALES, defaultLocale: 'en' });
 
 const LATIN = /\p{Script=Latin}/u;
 const HAN = /\p{Script=Han}/u;
@@ -58,20 +61,20 @@ describe('every locale is written in its own script, without broken characters',
   it('error messages', () => {
     for (const locale of LOCALES) {
       for (const code of ERROR_CODES)
-        expectScript(errorMessage(code, locale), locale, `${locale} ${code}`);
+        expectScript(i18n.errorMessage(code, locale), locale, `${locale} ${code}`);
     }
   });
 
   it('decline messages', () => {
     for (const locale of LOCALES) {
       for (const code of DECLINE_CODES) {
-        expectScript(declineMessage(code, locale), locale, `${locale} ${code}`);
+        expectScript(i18n.declineMessage(code, locale), locale, `${locale} ${code}`);
       }
     }
   });
 
   it('policy text, refundable and non-refundable', () => {
-    const base = { checkIn: '2028-03-01' as IsoDate, checkInTime: '15:00' };
+    const base = { checkIn: '2028-03-01' as IsoDate, checkInTime: '15:00', timezone: 'Asia/Tokyo' };
     const snapshots = [
       buildPolicySnapshot({
         ...base,
@@ -95,7 +98,7 @@ describe('every locale is written in its own script, without broken characters',
     for (const locale of LOCALES) {
       for (const snapshot of snapshots) {
         expectScript(
-          renderPolicyText(snapshot, locale),
+          renderPolicyText(snapshot, locale, i18n),
           locale,
           `${locale} ${snapshot.policyCode}`,
         );
@@ -103,11 +106,11 @@ describe('every locale is written in its own script, without broken characters',
     }
   });
 
-  it("the demo seed's tier names, which each property chooses", () => {
+  it("the demo seed's tier names, which each property chooses, in the languages it has", () => {
     const seed = buildDemoSeed({ clock: createTestClock() });
-    for (const locale of LOCALES) {
+    for (const locale of ['en', 'ja']) {
       for (const tier of seed.properties.flatMap((property) => property.tiers))
-        expectScript(localize(tier.name, locale), locale, `${locale} ${tier.code}`);
+        expectScript(i18n.localize(tier.name, locale), locale, `${locale} ${tier.code}`);
     }
   });
 });
