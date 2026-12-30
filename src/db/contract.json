@@ -231,31 +231,6 @@
               }
             ]
           },
-          "LocaleCode": {
-            "codecId": "pg/text@1",
-            "members": [
-              {
-                "name": "en",
-                "value": "en"
-              },
-              {
-                "name": "ja",
-                "value": "ja"
-              },
-              {
-                "name": "zhCN",
-                "value": "zh-CN"
-              },
-              {
-                "name": "zhTW",
-                "value": "zh-TW"
-              },
-              {
-                "name": "ko",
-                "value": "ko"
-              }
-            ]
-          },
           "MessageKind": {
             "codecId": "pg/text@1",
             "members": [
@@ -352,27 +327,6 @@
               }
             ]
           },
-          "PaymentMethod": {
-            "codecId": "pg/text@1",
-            "members": [
-              {
-                "name": "card",
-                "value": "card"
-              },
-              {
-                "name": "alipay",
-                "value": "alipay"
-              },
-              {
-                "name": "wechat_pay",
-                "value": "wechat_pay"
-              },
-              {
-                "name": "kakao_pay",
-                "value": "kakao_pay"
-              }
-            ]
-          },
           "PaymentOperation": {
             "codecId": "pg/text@1",
             "members": [
@@ -404,6 +358,23 @@
               {
                 "name": "verified",
                 "value": "verified"
+              }
+            ]
+          },
+          "TaxRounding": {
+            "codecId": "pg/text@1",
+            "members": [
+              {
+                "name": "floor",
+                "value": "floor"
+              },
+              {
+                "name": "half_up",
+                "value": "half_up"
+              },
+              {
+                "name": "ceil",
+                "value": "ceil"
               }
             ]
           },
@@ -469,11 +440,8 @@
               "name": {
                 "nullable": false,
                 "type": {
-                  "entityKind": "valueObject",
-                  "entityName": "LocalizedText",
-                  "kind": "valueObject",
-                  "namespaceId": "public",
-                  "plane": "storage"
+                  "codecId": "pg/jsonb@1",
+                  "kind": "scalar"
                 }
               },
               "sortOrder": {
@@ -550,11 +518,8 @@
               "name": {
                 "nullable": false,
                 "type": {
-                  "entityKind": "valueObject",
-                  "entityName": "LocalizedText",
-                  "kind": "valueObject",
-                  "namespaceId": "public",
-                  "plane": "storage"
+                  "codecId": "pg/jsonb@1",
+                  "kind": "scalar"
                 }
               },
               "regionCode": {
@@ -658,10 +623,10 @@
                   "plane": "domain"
                 }
               },
-              "cancellationFeeYen": {
+              "cancellationFee": {
                 "nullable": true,
                 "type": {
-                  "codecId": "pg/int4@1",
+                  "codecId": "pg/int8number@1",
                   "kind": "scalar"
                 }
               },
@@ -766,10 +731,17 @@
                   }
                 }
               },
-              "feesYen": {
+              "currency": {
                 "nullable": false,
                 "type": {
-                  "codecId": "pg/int4@1",
+                  "codecId": "pg/text@1",
+                  "kind": "scalar"
+                }
+              },
+              "feeTotal": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/int8number@1",
                   "kind": "scalar"
                 }
               },
@@ -841,12 +813,6 @@
                 "type": {
                   "codecId": "pg/text@1",
                   "kind": "scalar"
-                },
-                "valueSet": {
-                  "entityKind": "enum",
-                  "entityName": "LocaleCode",
-                  "namespaceId": "public",
-                  "plane": "domain"
                 }
               },
               "marketingEmailConsent": {
@@ -873,10 +839,10 @@
                   }
                 }
               },
-              "paidYen": {
+              "paidAmount": {
                 "nullable": false,
                 "type": {
-                  "codecId": "pg/int4@1",
+                  "codecId": "pg/int8number@1",
                   "kind": "scalar"
                 }
               },
@@ -885,12 +851,6 @@
                 "type": {
                   "codecId": "pg/text@1",
                   "kind": "scalar"
-                },
-                "valueSet": {
-                  "entityKind": "enum",
-                  "entityName": "PaymentMethod",
-                  "namespaceId": "public",
-                  "plane": "domain"
                 }
               },
               "policyLocale": {
@@ -898,12 +858,6 @@
                 "type": {
                   "codecId": "pg/text@1",
                   "kind": "scalar"
-                },
-                "valueSet": {
-                  "entityKind": "enum",
-                  "entityName": "LocaleCode",
-                  "namespaceId": "public",
-                  "plane": "domain"
                 }
               },
               "policySnapshot": {
@@ -948,17 +902,17 @@
                   "kind": "scalar"
                 }
               },
-              "refundedYen": {
+              "refundedAmount": {
                 "nullable": false,
                 "type": {
-                  "codecId": "pg/int4@1",
+                  "codecId": "pg/int8number@1",
                   "kind": "scalar"
                 }
               },
-              "roomSubtotalYen": {
+              "roomSubtotal": {
                 "nullable": false,
                 "type": {
-                  "codecId": "pg/int4@1",
+                  "codecId": "pg/int8number@1",
                   "kind": "scalar"
                 }
               },
@@ -996,17 +950,24 @@
                   "plane": "domain"
                 }
               },
-              "taxYen": {
+              "taxAmount": {
                 "nullable": false,
                 "type": {
-                  "codecId": "pg/int4@1",
+                  "codecId": "pg/int8number@1",
                   "kind": "scalar"
                 }
               },
-              "totalYen": {
+              "taxIncluded": {
                 "nullable": false,
                 "type": {
-                  "codecId": "pg/int4@1",
+                  "codecId": "pg/bool@1",
+                  "kind": "scalar"
+                }
+              },
+              "total": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/int8number@1",
                   "kind": "scalar"
                 }
               },
@@ -1159,8 +1120,8 @@
                 "cancellationCode": {
                   "column": "cancellationCode"
                 },
-                "cancellationFeeYen": {
-                  "column": "cancellationFeeYen"
+                "cancellationFee": {
+                  "column": "cancellationFee"
                 },
                 "cancellationReason": {
                   "column": "cancellationReason"
@@ -1195,8 +1156,11 @@
                 "createdAt": {
                   "column": "createdAt"
                 },
-                "feesYen": {
-                  "column": "feesYen"
+                "currency": {
+                  "column": "currency"
+                },
+                "feeTotal": {
+                  "column": "feeTotal"
                 },
                 "guestEmail": {
                   "column": "guestEmail"
@@ -1237,8 +1201,8 @@
                 "noShowAt": {
                   "column": "noShowAt"
                 },
-                "paidYen": {
-                  "column": "paidYen"
+                "paidAmount": {
+                  "column": "paidAmount"
                 },
                 "paymentMethod": {
                   "column": "paymentMethod"
@@ -1264,11 +1228,11 @@
                 "reference": {
                   "column": "reference"
                 },
-                "refundedYen": {
-                  "column": "refundedYen"
+                "refundedAmount": {
+                  "column": "refundedAmount"
                 },
-                "roomSubtotalYen": {
-                  "column": "roomSubtotalYen"
+                "roomSubtotal": {
+                  "column": "roomSubtotal"
                 },
                 "roomTypeId": {
                   "column": "roomTypeId"
@@ -1282,11 +1246,14 @@
                 "status": {
                   "column": "status"
                 },
-                "taxYen": {
-                  "column": "taxYen"
+                "taxAmount": {
+                  "column": "taxAmount"
                 },
-                "totalYen": {
-                  "column": "totalYen"
+                "taxIncluded": {
+                  "column": "taxIncluded"
+                },
+                "total": {
+                  "column": "total"
                 },
                 "updatedAt": {
                   "column": "updatedAt"
@@ -1325,11 +1292,8 @@
               "name": {
                 "nullable": false,
                 "type": {
-                  "entityKind": "valueObject",
-                  "entityName": "LocalizedText",
-                  "kind": "valueObject",
-                  "namespaceId": "public",
-                  "plane": "storage"
+                  "codecId": "pg/jsonb@1",
+                  "kind": "scalar"
                 }
               },
               "propertyId": {
@@ -1544,12 +1508,6 @@
                 "type": {
                   "codecId": "pg/text@1",
                   "kind": "scalar"
-                },
-                "valueSet": {
-                  "entityKind": "enum",
-                  "entityName": "LocaleCode",
-                  "namespaceId": "public",
-                  "plane": "domain"
                 }
               },
               "termsAcceptedAt": {
@@ -1726,10 +1684,10 @@
                   "kind": "scalar"
                 }
               },
-              "quotedTotalYen": {
+              "quotedTotal": {
                 "nullable": false,
                 "type": {
-                  "codecId": "pg/int4@1",
+                  "codecId": "pg/int8number@1",
                   "kind": "scalar"
                 }
               },
@@ -1914,8 +1872,8 @@
                 "propertyId": {
                   "column": "propertyId"
                 },
-                "quotedTotalYen": {
-                  "column": "quotedTotalYen"
+                "quotedTotal": {
+                  "column": "quotedTotal"
                 },
                 "ratePlanId": {
                   "column": "ratePlanId"
@@ -2119,11 +2077,8 @@
               "name": {
                 "nullable": false,
                 "type": {
-                  "entityKind": "valueObject",
-                  "entityName": "LocalizedText",
-                  "kind": "valueObject",
-                  "namespaceId": "public",
-                  "plane": "storage"
+                  "codecId": "pg/jsonb@1",
+                  "kind": "scalar"
                 }
               },
               "propertyId": {
@@ -2427,12 +2382,6 @@
                 "type": {
                   "codecId": "pg/text@1",
                   "kind": "scalar"
-                },
-                "valueSet": {
-                  "entityKind": "enum",
-                  "entityName": "LocaleCode",
-                  "namespaceId": "public",
-                  "plane": "domain"
                 }
               },
               "payload": {
@@ -2562,10 +2511,10 @@
                   "kind": "scalar"
                 }
               },
-              "amountYen": {
+              "amount": {
                 "nullable": false,
                 "type": {
-                  "codecId": "pg/int4@1",
+                  "codecId": "pg/int8number@1",
                   "kind": "scalar"
                 }
               },
@@ -2640,12 +2589,6 @@
                 "type": {
                   "codecId": "pg/text@1",
                   "kind": "scalar"
-                },
-                "valueSet": {
-                  "entityKind": "enum",
-                  "entityName": "PaymentMethod",
-                  "namespaceId": "public",
-                  "plane": "domain"
                 }
               },
               "operation": {
@@ -2743,8 +2686,8 @@
                 "action": {
                   "column": "action"
                 },
-                "amountYen": {
-                  "column": "amountYen"
+                "amount": {
+                  "column": "amount"
                 },
                 "attemptNo": {
                   "column": "attemptNo"
@@ -2810,11 +2753,8 @@
               "alt": {
                 "nullable": false,
                 "type": {
-                  "entityKind": "valueObject",
-                  "entityName": "LocalizedText",
-                  "kind": "valueObject",
-                  "namespaceId": "public",
-                  "plane": "storage"
+                  "codecId": "pg/jsonb@1",
+                  "kind": "scalar"
                 }
               },
               "credit": {
@@ -2951,15 +2891,36 @@
                   "kind": "scalar"
                 }
               },
-              "area": {
+              "addressForms": {
+                "nullable": true,
+                "type": {
+                  "codecId": "pg/jsonb@1",
+                  "kind": "scalar"
+                }
+              },
+              "addressLine1": {
                 "nullable": false,
                 "type": {
                   "codecId": "pg/text@1",
                   "kind": "scalar"
                 }
               },
-              "building": {
+              "addressLine2": {
                 "nullable": true,
+                "type": {
+                  "codecId": "pg/text@1",
+                  "kind": "scalar"
+                }
+              },
+              "administrativeArea": {
+                "nullable": true,
+                "type": {
+                  "codecId": "pg/text@1",
+                  "kind": "scalar"
+                }
+              },
+              "area": {
+                "nullable": false,
                 "type": {
                   "codecId": "pg/text@1",
                   "kind": "scalar"
@@ -2979,10 +2940,10 @@
                   "kind": "scalar"
                 }
               },
-              "consumptionTaxBasisPoints": {
+              "countryCode": {
                 "nullable": false,
                 "type": {
-                  "codecId": "pg/int4@1",
+                  "codecId": "pg/text@1",
                   "kind": "scalar"
                 }
               },
@@ -2996,14 +2957,18 @@
                   }
                 }
               },
+              "currency": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/text@1",
+                  "kind": "scalar"
+                }
+              },
               "description": {
                 "nullable": false,
                 "type": {
-                  "entityKind": "valueObject",
-                  "entityName": "LocalizedText",
-                  "kind": "valueObject",
-                  "namespaceId": "public",
-                  "plane": "storage"
+                  "codecId": "pg/jsonb@1",
+                  "kind": "scalar"
                 }
               },
               "id": {
@@ -3020,6 +2985,13 @@
                   "kind": "scalar"
                 }
               },
+              "locality": {
+                "nullable": true,
+                "type": {
+                  "codecId": "pg/text@1",
+                  "kind": "scalar"
+                }
+              },
               "longitude": {
                 "nullable": false,
                 "type": {
@@ -3027,45 +2999,28 @@
                   "kind": "scalar"
                 }
               },
-              "municipality": {
-                "nullable": false,
-                "type": {
-                  "codecId": "pg/text@1",
-                  "kind": "scalar"
-                }
-              },
               "name": {
                 "nullable": false,
                 "type": {
-                  "entityKind": "valueObject",
-                  "entityName": "LocalizedText",
-                  "kind": "valueObject",
-                  "namespaceId": "public",
-                  "plane": "storage"
+                  "codecId": "pg/jsonb@1",
+                  "kind": "scalar"
                 }
               },
               "postalCode": {
-                "nullable": false,
+                "nullable": true,
                 "type": {
                   "codecId": "pg/text@1",
                   "kind": "scalar"
                 }
               },
-              "prefecture": {
+              "pricesIncludeTax": {
                 "nullable": false,
                 "type": {
-                  "codecId": "pg/text@1",
+                  "codecId": "pg/bool@1",
                   "kind": "scalar"
                 }
               },
               "region": {
-                "nullable": false,
-                "type": {
-                  "codecId": "pg/text@1",
-                  "kind": "scalar"
-                }
-              },
-              "romanizedAddress": {
                 "nullable": false,
                 "type": {
                   "codecId": "pg/text@1",
@@ -3079,21 +3034,38 @@
                   "kind": "scalar"
                 }
               },
-              "streetAddress": {
+              "tagline": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/jsonb@1",
+                  "kind": "scalar"
+                }
+              },
+              "taxBasisPoints": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/int4@1",
+                  "kind": "scalar"
+                }
+              },
+              "taxName": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/jsonb@1",
+                  "kind": "scalar"
+                }
+              },
+              "taxRounding": {
                 "nullable": false,
                 "type": {
                   "codecId": "pg/text@1",
                   "kind": "scalar"
-                }
-              },
-              "tagline": {
-                "nullable": false,
-                "type": {
-                  "entityKind": "valueObject",
-                  "entityName": "LocalizedText",
-                  "kind": "valueObject",
+                },
+                "valueSet": {
+                  "entityKind": "enum",
+                  "entityName": "TaxRounding",
                   "namespaceId": "public",
-                  "plane": "storage"
+                  "plane": "domain"
                 }
               },
               "timezone": {
@@ -3289,11 +3261,20 @@
                 "active": {
                   "column": "active"
                 },
+                "addressForms": {
+                  "column": "addressForms"
+                },
+                "addressLine1": {
+                  "column": "addressLine1"
+                },
+                "addressLine2": {
+                  "column": "addressLine2"
+                },
+                "administrativeArea": {
+                  "column": "administrativeArea"
+                },
                 "area": {
                   "column": "area"
-                },
-                "building": {
-                  "column": "building"
                 },
                 "checkInTime": {
                   "column": "checkInTime"
@@ -3301,11 +3282,14 @@
                 "checkOutTime": {
                   "column": "checkOutTime"
                 },
-                "consumptionTaxBasisPoints": {
-                  "column": "consumptionTaxBasisPoints"
+                "countryCode": {
+                  "column": "countryCode"
                 },
                 "createdAt": {
                   "column": "createdAt"
+                },
+                "currency": {
+                  "column": "currency"
                 },
                 "description": {
                   "column": "description"
@@ -3316,11 +3300,11 @@
                 "latitude": {
                   "column": "latitude"
                 },
+                "locality": {
+                  "column": "locality"
+                },
                 "longitude": {
                   "column": "longitude"
-                },
-                "municipality": {
-                  "column": "municipality"
                 },
                 "name": {
                   "column": "name"
@@ -3328,23 +3312,26 @@
                 "postalCode": {
                   "column": "postalCode"
                 },
-                "prefecture": {
-                  "column": "prefecture"
+                "pricesIncludeTax": {
+                  "column": "pricesIncludeTax"
                 },
                 "region": {
                   "column": "region"
                 },
-                "romanizedAddress": {
-                  "column": "romanizedAddress"
-                },
                 "slug": {
                   "column": "slug"
                 },
-                "streetAddress": {
-                  "column": "streetAddress"
-                },
                 "tagline": {
                   "column": "tagline"
+                },
+                "taxBasisPoints": {
+                  "column": "taxBasisPoints"
+                },
+                "taxName": {
+                  "column": "taxName"
+                },
+                "taxRounding": {
+                  "column": "taxRounding"
                 },
                 "timezone": {
                   "column": "timezone"
@@ -3423,10 +3410,10 @@
           },
           "PropertyFee": {
             "fields": {
-              "amountYen": {
+              "amount": {
                 "nullable": false,
                 "type": {
-                  "codecId": "pg/int4@1",
+                  "codecId": "pg/int8number@1",
                   "kind": "scalar"
                 }
               },
@@ -3460,11 +3447,8 @@
               "name": {
                 "nullable": false,
                 "type": {
-                  "entityKind": "valueObject",
-                  "entityName": "LocalizedText",
-                  "kind": "valueObject",
-                  "namespaceId": "public",
-                  "plane": "storage"
+                  "codecId": "pg/jsonb@1",
+                  "kind": "scalar"
                 }
               },
               "propertyId": {
@@ -3502,8 +3486,8 @@
             },
             "storage": {
               "fields": {
-                "amountYen": {
-                  "column": "amountYen"
+                "amount": {
+                  "column": "amount"
                 },
                 "code": {
                   "column": "code"
@@ -3537,10 +3521,10 @@
                   "kind": "scalar"
                 }
               },
-              "nightlyRateYen": {
+              "nightlyRate": {
                 "nullable": false,
                 "type": {
-                  "codecId": "pg/int4@1",
+                  "codecId": "pg/int8number@1",
                   "kind": "scalar"
                 }
               },
@@ -3575,8 +3559,8 @@
                 "date": {
                   "column": "date"
                 },
-                "nightlyRateYen": {
-                  "column": "nightlyRateYen"
+                "nightlyRate": {
+                  "column": "nightlyRate"
                 },
                 "ratePlanId": {
                   "column": "ratePlanId"
@@ -3629,17 +3613,14 @@
               "name": {
                 "nullable": false,
                 "type": {
-                  "entityKind": "valueObject",
-                  "entityName": "LocalizedText",
-                  "kind": "valueObject",
-                  "namespaceId": "public",
-                  "plane": "storage"
+                  "codecId": "pg/jsonb@1",
+                  "kind": "scalar"
                 }
               },
-              "nightlyRateYen": {
+              "nightlyRate": {
                 "nullable": false,
                 "type": {
-                  "codecId": "pg/int4@1",
+                  "codecId": "pg/int8number@1",
                   "kind": "scalar"
                 }
               },
@@ -3767,8 +3748,8 @@
                 "name": {
                   "column": "name"
                 },
-                "nightlyRateYen": {
-                  "column": "nightlyRateYen"
+                "nightlyRate": {
+                  "column": "nightlyRate"
                 },
                 "refundable": {
                   "column": "refundable"
@@ -3796,11 +3777,8 @@
               "name": {
                 "nullable": false,
                 "type": {
-                  "entityKind": "valueObject",
-                  "entityName": "LocalizedText",
-                  "kind": "valueObject",
-                  "namespaceId": "public",
-                  "plane": "storage"
+                  "codecId": "pg/jsonb@1",
+                  "kind": "scalar"
                 }
               },
               "sortOrder": {
@@ -3870,11 +3848,8 @@
               "bodyTranslations": {
                 "nullable": true,
                 "type": {
-                  "entityKind": "valueObject",
-                  "entityName": "LocalizedText",
-                  "kind": "valueObject",
-                  "namespaceId": "public",
-                  "plane": "storage"
+                  "codecId": "pg/jsonb@1",
+                  "kind": "scalar"
                 }
               },
               "id": {
@@ -3889,12 +3864,6 @@
                 "type": {
                   "codecId": "pg/text@1",
                   "kind": "scalar"
-                },
-                "valueSet": {
-                  "entityKind": "enum",
-                  "entityName": "LocaleCode",
-                  "namespaceId": "public",
-                  "plane": "domain"
                 }
               },
               "propertyId": {
@@ -4052,11 +4021,8 @@
               "name": {
                 "nullable": false,
                 "type": {
-                  "entityKind": "valueObject",
-                  "entityName": "LocalizedText",
-                  "kind": "valueObject",
-                  "namespaceId": "public",
-                  "plane": "storage"
+                  "codecId": "pg/jsonb@1",
+                  "kind": "scalar"
                 }
               },
               "propertyId": {
@@ -4179,11 +4145,8 @@
               "description": {
                 "nullable": false,
                 "type": {
-                  "entityKind": "valueObject",
-                  "entityName": "LocalizedText",
-                  "kind": "valueObject",
-                  "namespaceId": "public",
-                  "plane": "storage"
+                  "codecId": "pg/jsonb@1",
+                  "kind": "scalar"
                 }
               },
               "doubleBeds": {
@@ -4217,11 +4180,8 @@
               "name": {
                 "nullable": false,
                 "type": {
-                  "entityKind": "valueObject",
-                  "entityName": "LocalizedText",
-                  "kind": "valueObject",
-                  "namespaceId": "public",
-                  "plane": "storage"
+                  "codecId": "pg/jsonb@1",
+                  "kind": "scalar"
                 }
               },
               "propertyId": {
@@ -4534,9 +4494,9 @@
             "Amenity": {
               "checks": [
                 {
-                  "expression": "jsonb_path_match(\"name\", 'strict $.type() == \"object\" && exists($.keyvalue() ? (@.key == \"en\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"ja\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"ko\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"zhCN\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"zhTW\" && (@.value.type() == \"string\"))) && !exists($.keyvalue() ? (@.key != \"en\" && @.key != \"ja\" && @.key != \"ko\" && @.key != \"zhCN\" && @.key != \"zhTW\"))') IS TRUE",
-                  "name": "Amenity_name_shape_56208f23",
-                  "prefix": "Amenity_name_shape"
+                  "expression": "jsonb_typeof(\"name\") = 'object' AND \"name\" <> '{}'::jsonb AND NOT jsonb_path_exists(\"name\", 'strict $.keyvalue() ? (@.value.type() != \"string\" || !(@.key like_regex \"^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$\"))')",
+                  "name": "amenity_name_text_e436b8a9",
+                  "prefix": "amenity_name_text"
                 }
               ],
               "columns": {
@@ -4588,14 +4548,14 @@
             "Area": {
               "checks": [
                 {
-                  "expression": "jsonb_path_match(\"name\", 'strict $.type() == \"object\" && exists($.keyvalue() ? (@.key == \"en\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"ja\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"ko\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"zhCN\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"zhTW\" && (@.value.type() == \"string\"))) && !exists($.keyvalue() ? (@.key != \"en\" && @.key != \"ja\" && @.key != \"ko\" && @.key != \"zhCN\" && @.key != \"zhTW\"))') IS TRUE",
-                  "name": "Area_name_shape_56208f23",
-                  "prefix": "Area_name_shape"
-                },
-                {
                   "expression": "\"code\" ~ '^[a-z][a-z0-9-]{0,39}$'",
                   "name": "area_code_ebb22e1a",
                   "prefix": "area_code"
+                },
+                {
+                  "expression": "jsonb_typeof(\"name\") = 'object' AND \"name\" <> '{}'::jsonb AND NOT jsonb_path_exists(\"name\", 'strict $.keyvalue() ? (@.value.type() != \"string\" || !(@.key like_regex \"^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$\"))')",
+                  "name": "area_name_text_e436b8a9",
+                  "prefix": "area_name_text"
                 }
               ],
               "columns": {
@@ -4676,21 +4636,6 @@
                   "prefix": "Booking_cancelledBy_check"
                 },
                 {
-                  "expression": "\"locale\" IN ('en', 'ja', 'zh-CN', 'zh-TW', 'ko')",
-                  "name": "Booking_locale_check_e3092892",
-                  "prefix": "Booking_locale_check"
-                },
-                {
-                  "expression": "\"paymentMethod\" IN ('card', 'alipay', 'wechat_pay', 'kakao_pay')",
-                  "name": "Booking_paymentMethod_check_a45dfed3",
-                  "prefix": "Booking_paymentMethod_check"
-                },
-                {
-                  "expression": "\"policyLocale\" IN ('en', 'ja', 'zh-CN', 'zh-TW', 'ko')",
-                  "name": "Booking_policyLocale_check_0dbbe2b2",
-                  "prefix": "Booking_policyLocale_check"
-                },
-                {
                   "expression": "\"status\" IN ('pending', 'confirmed', 'cancelled', 'no_show', 'checked_in', 'checked_out')",
                   "name": "Booking_status_check_46265bd0",
                   "prefix": "Booking_status_check"
@@ -4721,8 +4666,18 @@
                   "prefix": "booking_confirmed_at"
                 },
                 {
-                  "expression": "\"paidYen\" >= 0 AND \"refundedYen\" >= 0 AND \"refundedYen\" <= \"paidYen\"",
-                  "name": "booking_money_d2fc9fed",
+                  "expression": "\"currency\" ~ '^[A-Z]{3}$'",
+                  "name": "booking_currency_bbe8c718",
+                  "prefix": "booking_currency"
+                },
+                {
+                  "expression": "\"locale\" ~ '^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$'",
+                  "name": "booking_locale_a0c8b5a1",
+                  "prefix": "booking_locale"
+                },
+                {
+                  "expression": "\"paidAmount\" >= 0 AND \"refundedAmount\" >= 0 AND \"refundedAmount\" <= \"paidAmount\"",
+                  "name": "booking_money_e3184b2a",
                   "prefix": "booking_money"
                 },
                 {
@@ -4736,13 +4691,23 @@
                   "prefix": "booking_occupancy"
                 },
                 {
+                  "expression": "\"paymentMethod\" ~ '^[a-z][a-z0-9_-]{0,31}$'",
+                  "name": "booking_payment_method_8772f8fe",
+                  "prefix": "booking_payment_method"
+                },
+                {
+                  "expression": "\"policyLocale\" ~ '^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$'",
+                  "name": "booking_policy_locale_bef14867",
+                  "prefix": "booking_policy_locale"
+                },
+                {
                   "expression": "\"checkOut\" > \"checkIn\" AND \"nights\" = (\"checkOut\" - \"checkIn\")",
                   "name": "booking_stay_05817290",
                   "prefix": "booking_stay"
                 },
                 {
-                  "expression": "\"roomSubtotalYen\" >= 0 AND \"feesYen\" >= 0 AND \"taxYen\" >= 0 AND \"totalYen\" = \"roomSubtotalYen\" + \"feesYen\" + \"taxYen\"",
-                  "name": "booking_total_a64e9ba8",
+                  "expression": "\"roomSubtotal\" >= 0 AND \"feeTotal\" >= 0 AND \"taxAmount\" >= 0 AND \"total\" = \"roomSubtotal\" + \"feeTotal\" + (CASE WHEN \"taxIncluded\" THEN 0 ELSE \"taxAmount\" END) AND (NOT \"taxIncluded\" OR \"taxAmount\" <= \"total\")",
+                  "name": "booking_total_114ced4e",
                   "prefix": "booking_total"
                 }
               ],
@@ -4771,9 +4736,9 @@
                     "plane": "storage"
                   }
                 },
-                "cancellationFeeYen": {
-                  "codecId": "pg/int4@1",
-                  "dataType": "pg/int4",
+                "cancellationFee": {
+                  "codecId": "pg/int8number@1",
+                  "dataType": "pg/int8",
                   "nullable": true
                 },
                 "cancellationReason": {
@@ -4859,9 +4824,14 @@
                     "precision": 3
                   }
                 },
-                "feesYen": {
-                  "codecId": "pg/int4@1",
-                  "dataType": "pg/int4",
+                "currency": {
+                  "codecId": "pg/text@1",
+                  "dataType": "pg/text",
+                  "nullable": false
+                },
+                "feeTotal": {
+                  "codecId": "pg/int8number@1",
+                  "dataType": "pg/int8",
                   "nullable": false
                 },
                 "guestEmail": {
@@ -4912,13 +4882,7 @@
                 "locale": {
                   "codecId": "pg/text@1",
                   "dataType": "pg/text",
-                  "nullable": false,
-                  "valueSet": {
-                    "entityKind": "valueSet",
-                    "entityName": "LocaleCode",
-                    "namespaceId": "public",
-                    "plane": "storage"
-                  }
+                  "nullable": false
                 },
                 "marketingEmailConsent": {
                   "codecId": "pg/bool@1",
@@ -4942,36 +4906,24 @@
                     "precision": 3
                   }
                 },
-                "paidYen": {
-                  "codecId": "pg/int4@1",
-                  "dataType": "pg/int4",
+                "paidAmount": {
+                  "codecId": "pg/int8number@1",
+                  "dataType": "pg/int8",
                   "default": {
                     "kind": "literal",
-                    "value": 0
+                    "value": "0"
                   },
                   "nullable": false
                 },
                 "paymentMethod": {
                   "codecId": "pg/text@1",
                   "dataType": "pg/text",
-                  "nullable": false,
-                  "valueSet": {
-                    "entityKind": "valueSet",
-                    "entityName": "PaymentMethod",
-                    "namespaceId": "public",
-                    "plane": "storage"
-                  }
+                  "nullable": false
                 },
                 "policyLocale": {
                   "codecId": "pg/text@1",
                   "dataType": "pg/text",
-                  "nullable": false,
-                  "valueSet": {
-                    "entityKind": "valueSet",
-                    "entityName": "LocaleCode",
-                    "namespaceId": "public",
-                    "plane": "storage"
-                  }
+                  "nullable": false
                 },
                 "policySnapshot": {
                   "codecId": "pg/jsonb@1",
@@ -5003,18 +4955,18 @@
                   "dataType": "pg/text",
                   "nullable": false
                 },
-                "refundedYen": {
-                  "codecId": "pg/int4@1",
-                  "dataType": "pg/int4",
+                "refundedAmount": {
+                  "codecId": "pg/int8number@1",
+                  "dataType": "pg/int8",
                   "default": {
                     "kind": "literal",
-                    "value": 0
+                    "value": "0"
                   },
                   "nullable": false
                 },
-                "roomSubtotalYen": {
-                  "codecId": "pg/int4@1",
-                  "dataType": "pg/int4",
+                "roomSubtotal": {
+                  "codecId": "pg/int8number@1",
+                  "dataType": "pg/int8",
                   "nullable": false
                 },
                 "roomTypeId": {
@@ -5043,14 +4995,19 @@
                     "plane": "storage"
                   }
                 },
-                "taxYen": {
-                  "codecId": "pg/int4@1",
-                  "dataType": "pg/int4",
+                "taxAmount": {
+                  "codecId": "pg/int8number@1",
+                  "dataType": "pg/int8",
                   "nullable": false
                 },
-                "totalYen": {
-                  "codecId": "pg/int4@1",
-                  "dataType": "pg/int4",
+                "taxIncluded": {
+                  "codecId": "pg/bool@1",
+                  "dataType": "pg/bool",
+                  "nullable": false
+                },
+                "total": {
+                  "codecId": "pg/int8number@1",
+                  "dataType": "pg/int8",
                   "nullable": false
                 },
                 "updatedAt": {
@@ -5234,14 +5191,14 @@
             "CancellationPolicy": {
               "checks": [
                 {
-                  "expression": "jsonb_path_match(\"name\", 'strict $.type() == \"object\" && exists($.keyvalue() ? (@.key == \"en\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"ja\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"ko\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"zhCN\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"zhTW\" && (@.value.type() == \"string\"))) && !exists($.keyvalue() ? (@.key != \"en\" && @.key != \"ja\" && @.key != \"ko\" && @.key != \"zhCN\" && @.key != \"zhTW\"))') IS TRUE",
-                  "name": "CancellationPolicy_name_shape_56208f23",
-                  "prefix": "CancellationPolicy_name_shape"
-                },
-                {
                   "expression": "jsonb_path_match(\"rules\", 'strict $.type() == \"array\" && !exists($[*] ? (!((@.type() == \"object\" && exists(@.keyvalue() ? (@.key == \"chargeBasisPoints\" && (@.value.type() == \"number\"))) && exists(@.keyvalue() ? (@.key == \"hoursBeforeCheckIn\" && (@.value.type() == \"number\"))) && !exists(@.keyvalue() ? (@.key != \"chargeBasisPoints\" && @.key != \"hoursBeforeCheckIn\"))))))') IS TRUE",
                   "name": "CancellationPolicy_rules_shape_a1bc2c75",
                   "prefix": "CancellationPolicy_rules_shape"
+                },
+                {
+                  "expression": "jsonb_typeof(\"name\") = 'object' AND \"name\" <> '{}'::jsonb AND NOT jsonb_path_exists(\"name\", 'strict $.keyvalue() ? (@.value.type() != \"string\" || !(@.key like_regex \"^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$\"))')",
+                  "name": "cancellation_policy_name_text_e436b8a9",
+                  "prefix": "cancellation_policy_name_text"
                 }
               ],
               "columns": {
@@ -5345,11 +5302,6 @@
                   "prefix": "GuestProfile_nameScript_check"
                 },
                 {
-                  "expression": "\"preferredLocale\" IN ('en', 'ja', 'zh-CN', 'zh-TW', 'ko')",
-                  "name": "GuestProfile_preferredLocale_check_4a1a6729",
-                  "prefix": "GuestProfile_preferredLocale_check"
-                },
-                {
                   "expression": "\"anonymizedAt\" IS NULL OR (\"email\" IS NULL AND \"phoneE164\" IS NULL AND \"phoneCountry\" IS NULL AND \"givenName\" IS NULL AND \"familyName\" IS NULL AND \"givenNameLatin\" IS NULL AND \"familyNameLatin\" IS NULL AND \"marketingEmailConsent\" = false)",
                   "name": "guest_profile_anonymized_e862eeae",
                   "prefix": "guest_profile_anonymized"
@@ -5363,6 +5315,11 @@
                   "expression": "\"anonymizedAt\" IS NOT NULL OR \"email\" IS NOT NULL",
                   "name": "guest_profile_email_required_f0a795bb",
                   "prefix": "guest_profile_email_required"
+                },
+                {
+                  "expression": "\"preferredLocale\" ~ '^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$'",
+                  "name": "guest_profile_locale_2d95549a",
+                  "prefix": "guest_profile_locale"
                 },
                 {
                   "expression": "\"phoneE164\" IS NULL OR \"phoneE164\" ~ '^\\+[1-9][0-9]{6,14}$'",
@@ -5467,13 +5424,7 @@
                 "preferredLocale": {
                   "codecId": "pg/text@1",
                   "dataType": "pg/text",
-                  "nullable": false,
-                  "valueSet": {
-                    "entityKind": "valueSet",
-                    "entityName": "LocaleCode",
-                    "namespaceId": "public",
-                    "plane": "storage"
-                  }
+                  "nullable": false
                 },
                 "termsAcceptedAt": {
                   "codecId": "pg/timestamptz-date@1",
@@ -5530,8 +5481,8 @@
                   "prefix": "hold_occupancy"
                 },
                 {
-                  "expression": "\"quotedTotalYen\" >= 0",
-                  "name": "hold_quote_49aa6a74",
+                  "expression": "\"quotedTotal\" >= 0",
+                  "name": "hold_quote_0378b182",
                   "prefix": "hold_quote"
                 },
                 {
@@ -5606,9 +5557,9 @@
                   "dataType": "pg/uuid",
                   "nullable": false
                 },
-                "quotedTotalYen": {
-                  "codecId": "pg/int4@1",
-                  "dataType": "pg/int4",
+                "quotedTotal": {
+                  "codecId": "pg/int8number@1",
+                  "dataType": "pg/int8",
                   "nullable": false
                 },
                 "ratePlanId": {
@@ -5886,24 +5837,24 @@
                   "prefix": "NearbyPlace_mode_check"
                 },
                 {
-                  "expression": "jsonb_path_match(\"name\", 'strict $.type() == \"object\" && exists($.keyvalue() ? (@.key == \"en\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"ja\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"ko\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"zhCN\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"zhTW\" && (@.value.type() == \"string\"))) && !exists($.keyvalue() ? (@.key != \"en\" && @.key != \"ja\" && @.key != \"ko\" && @.key != \"zhCN\" && @.key != \"zhTW\"))') IS TRUE",
-                  "name": "NearbyPlace_name_shape_56208f23",
-                  "prefix": "NearbyPlace_name_shape"
-                },
-                {
-                  "expression": "\"latitude\" BETWEEN 20 AND 46 AND \"longitude\" BETWEEN 122 AND 154",
-                  "name": "nearby_place_in_japan_49405936",
-                  "prefix": "nearby_place_in_japan"
-                },
-                {
                   "expression": "\"kind\" ~ '^[a-z][a-z0-9_]{0,31}$'",
                   "name": "nearby_place_kind_e1e111fa",
                   "prefix": "nearby_place_kind"
                 },
                 {
+                  "expression": "\"latitude\" BETWEEN -90 AND 90 AND \"longitude\" BETWEEN -180 AND 180",
+                  "name": "nearby_place_location_2b5e29df",
+                  "prefix": "nearby_place_location"
+                },
+                {
                   "expression": "\"minutes\" BETWEEN 1 AND 600",
                   "name": "nearby_place_minutes_965633e5",
                   "prefix": "nearby_place_minutes"
+                },
+                {
+                  "expression": "jsonb_typeof(\"name\") = 'object' AND \"name\" <> '{}'::jsonb AND NOT jsonb_path_exists(\"name\", 'strict $.keyvalue() ? (@.value.type() != \"string\" || !(@.key like_regex \"^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$\"))')",
+                  "name": "nearby_place_name_text_e436b8a9",
+                  "prefix": "nearby_place_name_text"
                 }
               ],
               "columns": {
@@ -6192,14 +6143,14 @@
                   "prefix": "OutboundMessage_kind_check"
                 },
                 {
-                  "expression": "\"locale\" IN ('en', 'ja', 'zh-CN', 'zh-TW', 'ko')",
-                  "name": "OutboundMessage_locale_check_e3092892",
-                  "prefix": "OutboundMessage_locale_check"
-                },
-                {
                   "expression": "\"status\" IN ('pending', 'sending', 'sent', 'failed', 'cancelled')",
                   "name": "OutboundMessage_status_check_b1c08d70",
                   "prefix": "OutboundMessage_status_check"
+                },
+                {
+                  "expression": "\"locale\" ~ '^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$'",
+                  "name": "outbound_message_locale_a0c8b5a1",
+                  "prefix": "outbound_message_locale"
                 },
                 {
                   "expression": "\"status\" NOT IN ('pending', 'sending') OR \"toEmail\" IS NOT NULL",
@@ -6284,13 +6235,7 @@
                 "locale": {
                   "codecId": "pg/text@1",
                   "dataType": "pg/text",
-                  "nullable": false,
-                  "valueSet": {
-                    "entityKind": "valueSet",
-                    "entityName": "LocaleCode",
-                    "namespaceId": "public",
-                    "plane": "storage"
-                  }
+                  "nullable": false
                 },
                 "payload": {
                   "codecId": "pg/jsonb@1",
@@ -6386,11 +6331,6 @@
             "PaymentAttempt": {
               "checks": [
                 {
-                  "expression": "\"method\" IN ('card', 'alipay', 'wechat_pay', 'kakao_pay')",
-                  "name": "PaymentAttempt_method_check_3b188593",
-                  "prefix": "PaymentAttempt_method_check"
-                },
-                {
                   "expression": "\"operation\" IN ('authorize', 'capture', 'cancel_authorization', 'refund')",
                   "name": "PaymentAttempt_operation_check_e7b5b2db",
                   "prefix": "PaymentAttempt_operation_check"
@@ -6406,14 +6346,19 @@
                   "prefix": "payment_attempt_action"
                 },
                 {
-                  "expression": "\"amountYen\" >= 0 AND \"attemptNo\" >= 1",
-                  "name": "payment_attempt_amount_8653e37e",
+                  "expression": "\"amount\" >= 0 AND \"attemptNo\" >= 1",
+                  "name": "payment_attempt_amount_ac9ba361",
                   "prefix": "payment_attempt_amount"
                 },
                 {
-                  "expression": "\"currency\" = 'JPY'",
-                  "name": "payment_attempt_jpy_f4ba42ed",
-                  "prefix": "payment_attempt_jpy"
+                  "expression": "\"currency\" ~ '^[A-Z]{3}$'",
+                  "name": "payment_attempt_currency_bbe8c718",
+                  "prefix": "payment_attempt_currency"
+                },
+                {
+                  "expression": "\"method\" ~ '^[a-z][a-z0-9_-]{0,31}$'",
+                  "name": "payment_attempt_method_2dd3e4a2",
+                  "prefix": "payment_attempt_method"
                 },
                 {
                   "expression": "\"providerReturn\" IS NULL OR (\"operation\" = 'authorize' AND jsonb_typeof(\"providerReturn\") = 'object')",
@@ -6437,9 +6382,9 @@
                   "dataType": "pg/jsonb",
                   "nullable": true
                 },
-                "amountYen": {
-                  "codecId": "pg/int4@1",
-                  "dataType": "pg/int4",
+                "amount": {
+                  "codecId": "pg/int8number@1",
+                  "dataType": "pg/int8",
                   "nullable": false
                 },
                 "attemptNo": {
@@ -6463,10 +6408,6 @@
                 "currency": {
                   "codecId": "pg/text@1",
                   "dataType": "pg/text",
-                  "default": {
-                    "kind": "literal",
-                    "value": "JPY"
-                  },
                   "nullable": false
                 },
                 "declineCode": {
@@ -6497,13 +6438,7 @@
                 "method": {
                   "codecId": "pg/text@1",
                   "dataType": "pg/text",
-                  "nullable": false,
-                  "valueSet": {
-                    "entityKind": "valueSet",
-                    "entityName": "PaymentMethod",
-                    "namespaceId": "public",
-                    "plane": "storage"
-                  }
+                  "nullable": false
                 },
                 "operation": {
                   "codecId": "pg/text@1",
@@ -6628,9 +6563,9 @@
             "Photo": {
               "checks": [
                 {
-                  "expression": "jsonb_path_match(\"alt\", 'strict $.type() == \"object\" && exists($.keyvalue() ? (@.key == \"en\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"ja\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"ko\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"zhCN\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"zhTW\" && (@.value.type() == \"string\"))) && !exists($.keyvalue() ? (@.key != \"en\" && @.key != \"ja\" && @.key != \"ko\" && @.key != \"zhCN\" && @.key != \"zhTW\"))') IS TRUE",
-                  "name": "Photo_alt_shape_f32063c9",
-                  "prefix": "Photo_alt_shape"
+                  "expression": "jsonb_typeof(\"alt\") = 'object' AND \"alt\" <> '{}'::jsonb AND NOT jsonb_path_exists(\"alt\", 'strict $.keyvalue() ? (@.value.type() != \"string\" || !(@.key like_regex \"^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$\"))')",
+                  "name": "photo_alt_text_7e75f2b1",
+                  "prefix": "photo_alt_text"
                 },
                 {
                   "expression": "\"width\" > 0 AND \"height\" > 0",
@@ -6768,33 +6703,63 @@
             "Property": {
               "checks": [
                 {
-                  "expression": "jsonb_path_match(\"description\", 'strict $.type() == \"object\" && exists($.keyvalue() ? (@.key == \"en\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"ja\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"ko\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"zhCN\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"zhTW\" && (@.value.type() == \"string\"))) && !exists($.keyvalue() ? (@.key != \"en\" && @.key != \"ja\" && @.key != \"ko\" && @.key != \"zhCN\" && @.key != \"zhTW\"))') IS TRUE",
-                  "name": "Property_description_shape_23f3561b",
-                  "prefix": "Property_description_shape"
+                  "expression": "\"taxRounding\" IN ('floor', 'half_up', 'ceil')",
+                  "name": "Property_taxRounding_check_cd93c435",
+                  "prefix": "Property_taxRounding_check"
                 },
                 {
-                  "expression": "jsonb_path_match(\"name\", 'strict $.type() == \"object\" && exists($.keyvalue() ? (@.key == \"en\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"ja\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"ko\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"zhCN\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"zhTW\" && (@.value.type() == \"string\"))) && !exists($.keyvalue() ? (@.key != \"en\" && @.key != \"ja\" && @.key != \"ko\" && @.key != \"zhCN\" && @.key != \"zhTW\"))') IS TRUE",
-                  "name": "Property_name_shape_56208f23",
-                  "prefix": "Property_name_shape"
+                  "expression": "\"addressLine1\" <> ''",
+                  "name": "property_address_72abb2ee",
+                  "prefix": "property_address"
                 },
                 {
-                  "expression": "jsonb_path_match(\"tagline\", 'strict $.type() == \"object\" && exists($.keyvalue() ? (@.key == \"en\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"ja\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"ko\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"zhCN\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"zhTW\" && (@.value.type() == \"string\"))) && !exists($.keyvalue() ? (@.key != \"en\" && @.key != \"ja\" && @.key != \"ko\" && @.key != \"zhCN\" && @.key != \"zhTW\"))') IS TRUE",
-                  "name": "Property_tagline_shape_9aaceed4",
-                  "prefix": "Property_tagline_shape"
+                  "expression": "\"addressForms\" IS NULL OR (jsonb_typeof(\"addressForms\") = 'object' AND \"addressForms\" <> '{}'::jsonb AND NOT jsonb_path_exists(\"addressForms\", 'strict $.keyvalue() ? (@.value.type() != \"string\" || !(@.key like_regex \"^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$\"))'))",
+                  "name": "property_address_forms_text_c4189ec5",
+                  "prefix": "property_address_forms_text"
                 },
                 {
-                  "expression": "\"latitude\" BETWEEN 20 AND 46 AND \"longitude\" BETWEEN 122 AND 154",
-                  "name": "property_in_japan_49405936",
-                  "prefix": "property_in_japan"
+                  "expression": "\"countryCode\" ~ '^[A-Z]{2}$'",
+                  "name": "property_country_da38685a",
+                  "prefix": "property_country"
                 },
                 {
-                  "expression": "\"postalCode\" ~ '^[0-9]{3}-[0-9]{4}$'",
-                  "name": "property_postal_code_95f97fa1",
+                  "expression": "\"currency\" ~ '^[A-Z]{3}$'",
+                  "name": "property_currency_bbe8c718",
+                  "prefix": "property_currency"
+                },
+                {
+                  "expression": "jsonb_typeof(\"description\") = 'object' AND \"description\" <> '{}'::jsonb AND NOT jsonb_path_exists(\"description\", 'strict $.keyvalue() ? (@.value.type() != \"string\" || !(@.key like_regex \"^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$\"))')",
+                  "name": "property_description_text_a140de30",
+                  "prefix": "property_description_text"
+                },
+                {
+                  "expression": "\"latitude\" BETWEEN -90 AND 90 AND \"longitude\" BETWEEN -180 AND 180",
+                  "name": "property_location_2b5e29df",
+                  "prefix": "property_location"
+                },
+                {
+                  "expression": "jsonb_typeof(\"name\") = 'object' AND \"name\" <> '{}'::jsonb AND NOT jsonb_path_exists(\"name\", 'strict $.keyvalue() ? (@.value.type() != \"string\" || !(@.key like_regex \"^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$\"))')",
+                  "name": "property_name_text_e436b8a9",
+                  "prefix": "property_name_text"
+                },
+                {
+                  "expression": "\"postalCode\" IS NULL OR \"postalCode\" ~ '^[0-9A-Za-z][0-9A-Za-z -]{0,15}$'",
+                  "name": "property_postal_code_f0fec29f",
                   "prefix": "property_postal_code"
                 },
                 {
-                  "expression": "\"consumptionTaxBasisPoints\" BETWEEN 0 AND 10000",
-                  "name": "property_tax_rate_cb6fe272",
+                  "expression": "jsonb_typeof(\"tagline\") = 'object' AND \"tagline\" <> '{}'::jsonb AND NOT jsonb_path_exists(\"tagline\", 'strict $.keyvalue() ? (@.value.type() != \"string\" || !(@.key like_regex \"^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$\"))')",
+                  "name": "property_tagline_text_a4239995",
+                  "prefix": "property_tagline_text"
+                },
+                {
+                  "expression": "jsonb_typeof(\"taxName\") = 'object' AND \"taxName\" <> '{}'::jsonb AND NOT jsonb_path_exists(\"taxName\", 'strict $.keyvalue() ? (@.value.type() != \"string\" || !(@.key like_regex \"^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$\"))')",
+                  "name": "property_tax_name_text_0e2be811",
+                  "prefix": "property_tax_name_text"
+                },
+                {
+                  "expression": "\"taxBasisPoints\" BETWEEN 0 AND 10000",
+                  "name": "property_tax_rate_18bcdde9",
                   "prefix": "property_tax_rate"
                 },
                 {
@@ -6803,9 +6768,9 @@
                   "prefix": "property_times"
                 },
                 {
-                  "expression": "\"timezone\" = 'Asia/Tokyo'",
-                  "name": "property_timezone_tokyo_47f94be6",
-                  "prefix": "property_timezone_tokyo"
+                  "expression": "\"timezone\" ~ '^[A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z0-9_+-]+)*$'",
+                  "name": "property_timezone_9628a011",
+                  "prefix": "property_timezone"
                 }
               ],
               "columns": {
@@ -6818,15 +6783,30 @@
                   },
                   "nullable": false
                 },
-                "area": {
+                "addressForms": {
+                  "codecId": "pg/jsonb@1",
+                  "dataType": "pg/jsonb",
+                  "nullable": true
+                },
+                "addressLine1": {
                   "codecId": "pg/text@1",
                   "dataType": "pg/text",
                   "nullable": false
                 },
-                "building": {
+                "addressLine2": {
                   "codecId": "pg/text@1",
                   "dataType": "pg/text",
                   "nullable": true
+                },
+                "administrativeArea": {
+                  "codecId": "pg/text@1",
+                  "dataType": "pg/text",
+                  "nullable": true
+                },
+                "area": {
+                  "codecId": "pg/text@1",
+                  "dataType": "pg/text",
+                  "nullable": false
                 },
                 "checkInTime": {
                   "codecId": "pg/text@1",
@@ -6846,13 +6826,9 @@
                   },
                   "nullable": false
                 },
-                "consumptionTaxBasisPoints": {
-                  "codecId": "pg/int4@1",
-                  "dataType": "pg/int4",
-                  "default": {
-                    "kind": "literal",
-                    "value": 1000
-                  },
+                "countryCode": {
+                  "codecId": "pg/text@1",
+                  "dataType": "pg/text",
                   "nullable": false
                 },
                 "createdAt": {
@@ -6866,6 +6842,11 @@
                   "typeParams": {
                     "precision": 3
                   }
+                },
+                "currency": {
+                  "codecId": "pg/text@1",
+                  "dataType": "pg/text",
+                  "nullable": false
                 },
                 "description": {
                   "codecId": "pg/jsonb@1",
@@ -6882,14 +6863,14 @@
                   "dataType": "pg/float8",
                   "nullable": false
                 },
+                "locality": {
+                  "codecId": "pg/text@1",
+                  "dataType": "pg/text",
+                  "nullable": true
+                },
                 "longitude": {
                   "codecId": "pg/float8@1",
                   "dataType": "pg/float8",
-                  "nullable": false
-                },
-                "municipality": {
-                  "codecId": "pg/text@1",
-                  "dataType": "pg/text",
                   "nullable": false
                 },
                 "name": {
@@ -6900,19 +6881,14 @@
                 "postalCode": {
                   "codecId": "pg/text@1",
                   "dataType": "pg/text",
-                  "nullable": false
+                  "nullable": true
                 },
-                "prefecture": {
-                  "codecId": "pg/text@1",
-                  "dataType": "pg/text",
+                "pricesIncludeTax": {
+                  "codecId": "pg/bool@1",
+                  "dataType": "pg/bool",
                   "nullable": false
                 },
                 "region": {
-                  "codecId": "pg/text@1",
-                  "dataType": "pg/text",
-                  "nullable": false
-                },
-                "romanizedAddress": {
                   "codecId": "pg/text@1",
                   "dataType": "pg/text",
                   "nullable": false
@@ -6922,23 +6898,35 @@
                   "dataType": "pg/text",
                   "nullable": false
                 },
-                "streetAddress": {
-                  "codecId": "pg/text@1",
-                  "dataType": "pg/text",
-                  "nullable": false
-                },
                 "tagline": {
                   "codecId": "pg/jsonb@1",
                   "dataType": "pg/jsonb",
                   "nullable": false
                 },
+                "taxBasisPoints": {
+                  "codecId": "pg/int4@1",
+                  "dataType": "pg/int4",
+                  "nullable": false
+                },
+                "taxName": {
+                  "codecId": "pg/jsonb@1",
+                  "dataType": "pg/jsonb",
+                  "nullable": false
+                },
+                "taxRounding": {
+                  "codecId": "pg/text@1",
+                  "dataType": "pg/text",
+                  "nullable": false,
+                  "valueSet": {
+                    "entityKind": "valueSet",
+                    "entityName": "TaxRounding",
+                    "namespaceId": "public",
+                    "plane": "storage"
+                  }
+                },
                 "timezone": {
                   "codecId": "pg/text@1",
                   "dataType": "pg/text",
-                  "default": {
-                    "kind": "literal",
-                    "value": "Asia/Tokyo"
-                  },
                   "nullable": false
                 },
                 "updatedAt": {
@@ -7086,20 +7074,20 @@
                   "prefix": "PropertyFee_kind_check"
                 },
                 {
-                  "expression": "jsonb_path_match(\"name\", 'strict $.type() == \"object\" && exists($.keyvalue() ? (@.key == \"en\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"ja\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"ko\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"zhCN\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"zhTW\" && (@.value.type() == \"string\"))) && !exists($.keyvalue() ? (@.key != \"en\" && @.key != \"ja\" && @.key != \"ko\" && @.key != \"zhCN\" && @.key != \"zhTW\"))') IS TRUE",
-                  "name": "PropertyFee_name_shape_56208f23",
-                  "prefix": "PropertyFee_name_shape"
+                  "expression": "\"amount\" >= 0",
+                  "name": "property_fee_amount_b0224f56",
+                  "prefix": "property_fee_amount"
                 },
                 {
-                  "expression": "\"amountYen\" >= 0",
-                  "name": "property_fee_amount_e8f583a9",
-                  "prefix": "property_fee_amount"
+                  "expression": "jsonb_typeof(\"name\") = 'object' AND \"name\" <> '{}'::jsonb AND NOT jsonb_path_exists(\"name\", 'strict $.keyvalue() ? (@.value.type() != \"string\" || !(@.key like_regex \"^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$\"))')",
+                  "name": "property_fee_name_text_e436b8a9",
+                  "prefix": "property_fee_name_text"
                 }
               ],
               "columns": {
-                "amountYen": {
-                  "codecId": "pg/int4@1",
-                  "dataType": "pg/int4",
+                "amount": {
+                  "codecId": "pg/int8number@1",
+                  "dataType": "pg/int8",
                   "nullable": false
                 },
                 "code": {
@@ -7188,8 +7176,8 @@
             "RateDay": {
               "checks": [
                 {
-                  "expression": "\"nightlyRateYen\" >= 0",
-                  "name": "rate_day_rate_7a187ec6",
+                  "expression": "\"nightlyRate\" >= 0",
+                  "name": "rate_day_rate_e21ad32d",
                   "prefix": "rate_day_rate"
                 }
               ],
@@ -7199,9 +7187,9 @@
                   "dataType": "pg/date",
                   "nullable": false
                 },
-                "nightlyRateYen": {
-                  "codecId": "pg/int4@1",
-                  "dataType": "pg/int4",
+                "nightlyRate": {
+                  "codecId": "pg/int8number@1",
+                  "dataType": "pg/int8",
                   "nullable": false
                 },
                 "ratePlanId": {
@@ -7253,9 +7241,9 @@
             "RatePlan": {
               "checks": [
                 {
-                  "expression": "jsonb_path_match(\"name\", 'strict $.type() == \"object\" && exists($.keyvalue() ? (@.key == \"en\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"ja\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"ko\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"zhCN\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"zhTW\" && (@.value.type() == \"string\"))) && !exists($.keyvalue() ? (@.key != \"en\" && @.key != \"ja\" && @.key != \"ko\" && @.key != \"zhCN\" && @.key != \"zhTW\"))') IS TRUE",
-                  "name": "RatePlan_name_shape_56208f23",
-                  "prefix": "RatePlan_name_shape"
+                  "expression": "jsonb_typeof(\"name\") = 'object' AND \"name\" <> '{}'::jsonb AND NOT jsonb_path_exists(\"name\", 'strict $.keyvalue() ? (@.value.type() != \"string\" || !(@.key like_regex \"^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$\"))')",
+                  "name": "rate_plan_name_text_e436b8a9",
+                  "prefix": "rate_plan_name_text"
                 },
                 {
                   "expression": "\"refundable\" = (\"cancellationPolicyId\" IS NOT NULL)",
@@ -7263,8 +7251,8 @@
                   "prefix": "rate_plan_policy"
                 },
                 {
-                  "expression": "\"nightlyRateYen\" >= 0",
-                  "name": "rate_plan_rate_7a187ec6",
+                  "expression": "\"nightlyRate\" >= 0",
+                  "name": "rate_plan_rate_e21ad32d",
                   "prefix": "rate_plan_rate"
                 }
               ],
@@ -7310,9 +7298,9 @@
                   "dataType": "pg/jsonb",
                   "nullable": false
                 },
-                "nightlyRateYen": {
-                  "codecId": "pg/int4@1",
-                  "dataType": "pg/int4",
+                "nightlyRate": {
+                  "codecId": "pg/int8number@1",
+                  "dataType": "pg/int8",
                   "nullable": false
                 },
                 "refundable": {
@@ -7410,14 +7398,14 @@
             "Region": {
               "checks": [
                 {
-                  "expression": "jsonb_path_match(\"name\", 'strict $.type() == \"object\" && exists($.keyvalue() ? (@.key == \"en\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"ja\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"ko\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"zhCN\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"zhTW\" && (@.value.type() == \"string\"))) && !exists($.keyvalue() ? (@.key != \"en\" && @.key != \"ja\" && @.key != \"ko\" && @.key != \"zhCN\" && @.key != \"zhTW\"))') IS TRUE",
-                  "name": "Region_name_shape_56208f23",
-                  "prefix": "Region_name_shape"
-                },
-                {
                   "expression": "\"code\" ~ '^[a-z][a-z0-9-]{0,39}$'",
                   "name": "region_code_ebb22e1a",
                   "prefix": "region_code"
+                },
+                {
+                  "expression": "jsonb_typeof(\"name\") = 'object' AND \"name\" <> '{}'::jsonb AND NOT jsonb_path_exists(\"name\", 'strict $.keyvalue() ? (@.value.type() != \"string\" || !(@.key like_regex \"^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$\"))')",
+                  "name": "region_name_text_e436b8a9",
+                  "prefix": "region_name_text"
                 }
               ],
               "columns": {
@@ -7453,19 +7441,19 @@
             "Review": {
               "checks": [
                 {
-                  "expression": "\"bodyTranslations\" IS NULL OR jsonb_path_match(\"bodyTranslations\", 'strict $.type() == \"null\" || ($.type() == \"object\" && exists($.keyvalue() ? (@.key == \"en\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"ja\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"ko\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"zhCN\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"zhTW\" && (@.value.type() == \"string\"))) && !exists($.keyvalue() ? (@.key != \"en\" && @.key != \"ja\" && @.key != \"ko\" && @.key != \"zhCN\" && @.key != \"zhTW\")))') IS TRUE",
-                  "name": "Review_bodyTranslations_shape_ab528287",
-                  "prefix": "Review_bodyTranslations_shape"
-                },
-                {
-                  "expression": "\"locale\" IN ('en', 'ja', 'zh-CN', 'zh-TW', 'ko')",
-                  "name": "Review_locale_check_e3092892",
-                  "prefix": "Review_locale_check"
-                },
-                {
                   "expression": "\"source\" IN ('sample', 'verified')",
                   "name": "Review_source_check_696bed05",
                   "prefix": "Review_source_check"
+                },
+                {
+                  "expression": "\"bodyTranslations\" IS NULL OR (jsonb_typeof(\"bodyTranslations\") = 'object' AND \"bodyTranslations\" <> '{}'::jsonb AND NOT jsonb_path_exists(\"bodyTranslations\", 'strict $.keyvalue() ? (@.value.type() != \"string\" || !(@.key like_regex \"^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$\"))'))",
+                  "name": "review_body_translations_text_f810b29b",
+                  "prefix": "review_body_translations_text"
+                },
+                {
+                  "expression": "\"locale\" ~ '^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$'",
+                  "name": "review_locale_a0c8b5a1",
+                  "prefix": "review_locale"
                 },
                 {
                   "expression": "\"rating\" BETWEEN 1 AND 10",
@@ -7502,13 +7490,7 @@
                 "locale": {
                   "codecId": "pg/text@1",
                   "dataType": "pg/text",
-                  "nullable": false,
-                  "valueSet": {
-                    "entityKind": "valueSet",
-                    "entityName": "LocaleCode",
-                    "namespaceId": "public",
-                    "plane": "storage"
-                  }
+                  "nullable": false
                 },
                 "propertyId": {
                   "codecId": "pg/uuid@1",
@@ -7606,9 +7588,9 @@
                   "prefix": "RoomTier_kind_check"
                 },
                 {
-                  "expression": "jsonb_path_match(\"name\", 'strict $.type() == \"object\" && exists($.keyvalue() ? (@.key == \"en\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"ja\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"ko\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"zhCN\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"zhTW\" && (@.value.type() == \"string\"))) && !exists($.keyvalue() ? (@.key != \"en\" && @.key != \"ja\" && @.key != \"ko\" && @.key != \"zhCN\" && @.key != \"zhTW\"))') IS TRUE",
-                  "name": "RoomTier_name_shape_56208f23",
-                  "prefix": "RoomTier_name_shape"
+                  "expression": "jsonb_typeof(\"name\") = 'object' AND \"name\" <> '{}'::jsonb AND NOT jsonb_path_exists(\"name\", 'strict $.keyvalue() ? (@.value.type() != \"string\" || !(@.key like_regex \"^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$\"))')",
+                  "name": "room_tier_name_text_e436b8a9",
+                  "prefix": "room_tier_name_text"
                 },
                 {
                   "expression": "\"rank\" >= 0",
@@ -7735,16 +7717,6 @@
             "RoomType": {
               "checks": [
                 {
-                  "expression": "jsonb_path_match(\"description\", 'strict $.type() == \"object\" && exists($.keyvalue() ? (@.key == \"en\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"ja\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"ko\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"zhCN\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"zhTW\" && (@.value.type() == \"string\"))) && !exists($.keyvalue() ? (@.key != \"en\" && @.key != \"ja\" && @.key != \"ko\" && @.key != \"zhCN\" && @.key != \"zhTW\"))') IS TRUE",
-                  "name": "RoomType_description_shape_23f3561b",
-                  "prefix": "RoomType_description_shape"
-                },
-                {
-                  "expression": "jsonb_path_match(\"name\", 'strict $.type() == \"object\" && exists($.keyvalue() ? (@.key == \"en\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"ja\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"ko\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"zhCN\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"zhTW\" && (@.value.type() == \"string\"))) && !exists($.keyvalue() ? (@.key != \"en\" && @.key != \"ja\" && @.key != \"ko\" && @.key != \"zhCN\" && @.key != \"zhTW\"))') IS TRUE",
-                  "name": "RoomType_name_shape_56208f23",
-                  "prefix": "RoomType_name_shape"
-                },
-                {
                   "expression": "\"kingBeds\" >= 0 AND \"queenBeds\" >= 0 AND \"doubleBeds\" >= 0 AND \"singleBeds\" >= 0 AND \"sofaBeds\" >= 0",
                   "name": "room_type_beds_966b96d3",
                   "prefix": "room_type_beds"
@@ -7753,6 +7725,16 @@
                   "expression": "\"maxGuests\" >= 1 AND \"sizeSqm\" > 0",
                   "name": "room_type_capacity_d0c810e5",
                   "prefix": "room_type_capacity"
+                },
+                {
+                  "expression": "jsonb_typeof(\"description\") = 'object' AND \"description\" <> '{}'::jsonb AND NOT jsonb_path_exists(\"description\", 'strict $.keyvalue() ? (@.value.type() != \"string\" || !(@.key like_regex \"^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$\"))')",
+                  "name": "room_type_description_text_a140de30",
+                  "prefix": "room_type_description_text"
+                },
+                {
+                  "expression": "jsonb_typeof(\"name\") = 'object' AND \"name\" <> '{}'::jsonb AND NOT jsonb_path_exists(\"name\", 'strict $.keyvalue() ? (@.value.type() != \"string\" || !(@.key like_regex \"^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$\"))')",
+                  "name": "room_type_name_text_e436b8a9",
+                  "prefix": "room_type_name_text"
                 }
               ],
               "columns": {
@@ -8055,45 +8037,6 @@
                   }
                 }
               }
-            },
-            "LocalizedText": {
-              "fields": {
-                "en": {
-                  "nullable": false,
-                  "type": {
-                    "codecId": "pg/text@1",
-                    "kind": "scalar"
-                  }
-                },
-                "ja": {
-                  "nullable": false,
-                  "type": {
-                    "codecId": "pg/text@1",
-                    "kind": "scalar"
-                  }
-                },
-                "ko": {
-                  "nullable": false,
-                  "type": {
-                    "codecId": "pg/text@1",
-                    "kind": "scalar"
-                  }
-                },
-                "zhCN": {
-                  "nullable": false,
-                  "type": {
-                    "codecId": "pg/text@1",
-                    "kind": "scalar"
-                  }
-                },
-                "zhTW": {
-                  "nullable": false,
-                  "type": {
-                    "codecId": "pg/text@1",
-                    "kind": "scalar"
-                  }
-                }
-              }
             }
           },
           "valueSet": {
@@ -8153,16 +8096,6 @@
                 "released"
               ]
             },
-            "LocaleCode": {
-              "kind": "valueSet",
-              "values": [
-                "en",
-                "ja",
-                "zh-CN",
-                "zh-TW",
-                "ko"
-              ]
-            },
             "MessageKind": {
               "kind": "valueSet",
               "values": [
@@ -8202,15 +8135,6 @@
                 "failed"
               ]
             },
-            "PaymentMethod": {
-              "kind": "valueSet",
-              "values": [
-                "card",
-                "alipay",
-                "wechat_pay",
-                "kakao_pay"
-              ]
-            },
             "PaymentOperation": {
               "kind": "valueSet",
               "values": [
@@ -8225,6 +8149,14 @@
               "values": [
                 "sample",
                 "verified"
+              ]
+            },
+            "TaxRounding": {
+              "kind": "valueSet",
+              "values": [
+                "floor",
+                "half_up",
+                "ceil"
               ]
             },
             "TierKind": {
@@ -8249,7 +8181,7 @@
         "kind": "postgres-schema"
       }
     },
-    "storageHash": "fdb28213c28791b5a6b192e2b25e82339a585e4f074f007b8097388cb872cb50"
+    "storageHash": "816c0c0d105b55556fda29a870a6262922eece79bc1b95169b1c3153a2e2a61e"
   },
   "execution": {
     "executionHash": "6932778e3d21e3d8cc87df496c59d661a2d477932038354c299a85c4e98ce916",

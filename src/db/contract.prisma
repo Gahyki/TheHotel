@@ -5,35 +5,21 @@ capabilities {
   +postgresDriver
 }
 
-// Every amount is integer yen. Every calendar date is a hotel-local date in Asia/Tokyo.
+// Every amount is an integer in the minor unit of its property's currency (ISO 4217): whole units
+// for JPY, cents for USD, fils for KWD. Every calendar date is local to its property's IANA zone.
+// LocalizedText is a jsonb object keyed by BCP 47 locale, each value a string, at least one entry.
 
 types {
   Id = Uuid
-  Yen = Int
+  Money = BigInt(as: number)
+  LocalizedText = Json(storage: jsonb)
   CreatedAt = DateTime @default(now()) @onCreate(now())
   UpdatedAt = DateTime @onCreate(now()) @onUpdate(now())
-}
-
-type LocalizedText {
-  en   String
-  ja   String
-  zhCN String
-  zhTW String
-  ko   String
 }
 
 type CancellationRule {
   hoursBeforeCheckIn Int
   chargeBasisPoints  Int
-}
-
-enum LocaleCode {
-  @@type("pg/text@1")
-  en   = "en"
-  ja   = "ja"
-  zhCN = "zh-CN"
-  zhTW = "zh-TW"
-  ko   = "ko"
 }
 
 // Cross-property tier class, best first: suite > deluxe > superior > standard. Guests see the
@@ -51,6 +37,14 @@ enum FeeKind {
   per_stay        = "per_stay"
   per_night       = "per_night"
   per_guest_night = "per_guest_night"
+}
+
+// How tax is rounded to the currency's minor unit, once per quote.
+enum TaxRounding {
+  @@type("pg/text@1")
+  floor   = "floor"
+  half_up = "half_up"
+  ceil    = "ceil"
 }
 
 enum HoldStatus {
@@ -95,14 +89,6 @@ enum CancellationActor {
   guest  = "guest"
   admin  = "admin"
   system = "system"
-}
-
-enum PaymentMethod {
-  @@type("pg/text@1")
-  card       = "card"
-  alipay     = "alipay"
-  wechat_pay = "wechat_pay"
-  kakao_pay  = "kakao_pay"
 }
 
 enum PaymentOperation {
@@ -168,6 +154,7 @@ model Region {
   areas      Area[]
 
   @@check(expression: sql`"code" ~ '^[a-z][a-z0-9-]{0,39}$'`, name: "region_code")
+  @@check(expression: sql`jsonb_typeof("name") = 'object' AND "name" <> '{}'::jsonb AND NOT jsonb_path_exists("name", 'strict $.keyvalue() ? (@.value.type() != "string" || !(@.key like_regex "^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$"))')`, name: "region_name_text")
 }
 
 model Area {
@@ -180,6 +167,7 @@ model Area {
 
   @@id([regionCode, code])
   @@check(expression: sql`"code" ~ '^[a-z][a-z0-9-]{0,39}$'`, name: "area_code")
+  @@check(expression: sql`jsonb_typeof("name") = 'object' AND "name" <> '{}'::jsonb AND NOT jsonb_path_exists("name", 'strict $.keyvalue() ? (@.value.type() != "string" || !(@.key like_regex "^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$"))')`, name: "area_name_text")
 }
 
 model Property {
@@ -191,18 +179,30 @@ model Property {
   region                    String
   area                      String
   regionArea                Area               @relation(fields: [region, area], references: [regionCode, code])
-  postalCode                String
-  prefecture                String
-  municipality              String
-  streetAddress             String
-  building                  String?
-  romanizedAddress          String
+  // ISO 3166-1 alpha-2. The address as the country writes it; formatting it is the site's job.
+  countryCode               String
+  postalCode                String?
+  // State, province, prefecture, county...
+  administrativeArea        String?
+  // City or town.
+  locality                  String?
+  addressLine1              String
+  addressLine2              String?
+  // The whole address on one line, by BCP 47 locale (e.g. a romanized form under "en").
+  addressForms              LocalizedText?
   latitude                  Float
   longitude                 Float
-  timezone                  String             @default("Asia/Tokyo")
+  // IANA time zone: every date, check-in instant, same-day and horizon rule of the property uses it.
+  timezone                  String
   checkInTime               String             @default("15:00")
   checkOutTime              String             @default("11:00")
-  consumptionTaxBasisPoints Int                @default(1000)
+  // ISO 4217; every amount of the property is in its minor unit.
+  currency                  String
+  taxName                   LocalizedText
+  taxBasisPoints            Int
+  // True when rates and taxable fees are entered with tax included.
+  pricesIncludeTax          Boolean
+  taxRounding               TaxRounding
   active                    Boolean            @default(true)
   createdAt                 CreatedAt
   updatedAt                 UpdatedAt
@@ -218,11 +218,19 @@ model Property {
   bookings                  Booking[]
 
   @@index([region, area])
-  @@check(expression: sql`"timezone" = 'Asia/Tokyo'`, name: "property_timezone_tokyo")
-  @@check(expression: sql`"postalCode" ~ '^[0-9]{3}-[0-9]{4}$'`, name: "property_postal_code")
+  @@check(expression: sql`"timezone" ~ '^[A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z0-9_+-]+)*$'`, name: "property_timezone")
+  @@check(expression: sql`"countryCode" ~ '^[A-Z]{2}$'`, name: "property_country")
+  @@check(expression: sql`"postalCode" IS NULL OR "postalCode" ~ '^[0-9A-Za-z][0-9A-Za-z -]{0,15}$'`, name: "property_postal_code")
+  @@check(expression: sql`"addressLine1" <> ''`, name: "property_address")
   @@check(expression: sql`"checkInTime" ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$' AND "checkOutTime" ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'`, name: "property_times")
-  @@check(expression: sql`"consumptionTaxBasisPoints" BETWEEN 0 AND 10000`, name: "property_tax_rate")
-  @@check(expression: sql`"latitude" BETWEEN 20 AND 46 AND "longitude" BETWEEN 122 AND 154`, name: "property_in_japan")
+  @@check(expression: sql`"currency" ~ '^[A-Z]{3}$'`, name: "property_currency")
+  @@check(expression: sql`"taxBasisPoints" BETWEEN 0 AND 10000`, name: "property_tax_rate")
+  @@check(expression: sql`"latitude" BETWEEN -90 AND 90 AND "longitude" BETWEEN -180 AND 180`, name: "property_location")
+  @@check(expression: sql`jsonb_typeof("name") = 'object' AND "name" <> '{}'::jsonb AND NOT jsonb_path_exists("name", 'strict $.keyvalue() ? (@.value.type() != "string" || !(@.key like_regex "^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$"))')`, name: "property_name_text")
+  @@check(expression: sql`jsonb_typeof("tagline") = 'object' AND "tagline" <> '{}'::jsonb AND NOT jsonb_path_exists("tagline", 'strict $.keyvalue() ? (@.value.type() != "string" || !(@.key like_regex "^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$"))')`, name: "property_tagline_text")
+  @@check(expression: sql`jsonb_typeof("description") = 'object' AND "description" <> '{}'::jsonb AND NOT jsonb_path_exists("description", 'strict $.keyvalue() ? (@.value.type() != "string" || !(@.key like_regex "^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$"))')`, name: "property_description_text")
+  @@check(expression: sql`jsonb_typeof("taxName") = 'object' AND "taxName" <> '{}'::jsonb AND NOT jsonb_path_exists("taxName", 'strict $.keyvalue() ? (@.value.type() != "string" || !(@.key like_regex "^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$"))')`, name: "property_tax_name_text")
+  @@check(expression: sql`"addressForms" IS NULL OR (jsonb_typeof("addressForms") = 'object' AND "addressForms" <> '{}'::jsonb AND NOT jsonb_path_exists("addressForms", 'strict $.keyvalue() ? (@.value.type() != "string" || !(@.key like_regex "^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$"))'))`, name: "property_address_forms_text")
 }
 
 // A property's own ladder: rank 0 is the top tier, lower tiers have rank 1, 2, ..., and the name is
@@ -243,6 +251,7 @@ model RoomTier {
   @@unique([propertyId, code])
   @@unique([id, propertyId])
   @@check(expression: sql`"rank" >= 0`, name: "room_tier_rank")
+  @@check(expression: sql`jsonb_typeof("name") = 'object' AND "name" <> '{}'::jsonb AND NOT jsonb_path_exists("name", 'strict $.keyvalue() ? (@.value.type() != "string" || !(@.key like_regex "^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$"))')`, name: "room_tier_name_text")
 }
 
 model RoomType {
@@ -276,6 +285,8 @@ model RoomType {
   @@index([tierId])
   @@check(expression: sql`"maxGuests" >= 1 AND "sizeSqm" > 0`, name: "room_type_capacity")
   @@check(expression: sql`"kingBeds" >= 0 AND "queenBeds" >= 0 AND "doubleBeds" >= 0 AND "singleBeds" >= 0 AND "sofaBeds" >= 0`, name: "room_type_beds")
+  @@check(expression: sql`jsonb_typeof("name") = 'object' AND "name" <> '{}'::jsonb AND NOT jsonb_path_exists("name", 'strict $.keyvalue() ? (@.value.type() != "string" || !(@.key like_regex "^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$"))')`, name: "room_type_name_text")
+  @@check(expression: sql`jsonb_typeof("description") = 'object' AND "description" <> '{}'::jsonb AND NOT jsonb_path_exists("description", 'strict $.keyvalue() ? (@.value.type() != "string" || !(@.key like_regex "^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$"))')`, name: "room_type_description_text")
 }
 
 model CancellationPolicy {
@@ -290,6 +301,7 @@ model CancellationPolicy {
   ratePlans  RatePlan[]
 
   @@unique([propertyId, code])
+  @@check(expression: sql`jsonb_typeof("name") = 'object' AND "name" <> '{}'::jsonb AND NOT jsonb_path_exists("name", 'strict $.keyvalue() ? (@.value.type() != "string" || !(@.key like_regex "^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$"))')`, name: "cancellation_policy_name_text")
 }
 
 model RatePlan {
@@ -301,7 +313,7 @@ model RatePlan {
   refundable           Boolean
   cancellationPolicyId Id?
   cancellationPolicy   CancellationPolicy? @relation(fields: [cancellationPolicyId], references: [id])
-  nightlyRateYen       Yen
+  nightlyRate          Money
   active               Boolean             @default(true)
   createdAt            CreatedAt
   updatedAt            UpdatedAt
@@ -310,19 +322,20 @@ model RatePlan {
   bookings             Booking[]
 
   @@unique([roomTypeId, code])
-  @@check(expression: sql`"nightlyRateYen" >= 0`, name: "rate_plan_rate")
+  @@check(expression: sql`"nightlyRate" >= 0`, name: "rate_plan_rate")
   @@check(expression: sql`"refundable" = ("cancellationPolicyId" IS NOT NULL)`, name: "rate_plan_policy")
+  @@check(expression: sql`jsonb_typeof("name") = 'object' AND "name" <> '{}'::jsonb AND NOT jsonb_path_exists("name", 'strict $.keyvalue() ? (@.value.type() != "string" || !(@.key like_regex "^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$"))')`, name: "rate_plan_name_text")
 }
 
-// A date-specific nightly rate that replaces the plan's nightlyRateYen.
+// A date-specific nightly rate that replaces the plan's nightlyRate.
 model RateDay {
   ratePlanId     Id
   ratePlan       RatePlan @relation(fields: [ratePlanId], references: [id], onDelete: Cascade)
   date           Date
-  nightlyRateYen Yen
+  nightlyRate    Money
 
   @@id([ratePlanId, date])
-  @@check(expression: sql`"nightlyRateYen" >= 0`, name: "rate_day_rate")
+  @@check(expression: sql`"nightlyRate" >= 0`, name: "rate_day_rate")
 }
 
 model PropertyFee {
@@ -332,11 +345,12 @@ model PropertyFee {
   code       String
   name       LocalizedText
   kind       FeeKind
-  amountYen  Yen
+  amount     Money
   taxable    Boolean
 
   @@unique([propertyId, code])
-  @@check(expression: sql`"amountYen" >= 0`, name: "property_fee_amount")
+  @@check(expression: sql`"amount" >= 0`, name: "property_fee_amount")
+  @@check(expression: sql`jsonb_typeof("name") = 'object' AND "name" <> '{}'::jsonb AND NOT jsonb_path_exists("name", 'strict $.keyvalue() ? (@.value.type() != "string" || !(@.key like_regex "^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$"))')`, name: "property_fee_name_text")
 }
 
 // One row per room type per night. "allocated" counts rooms held or booked; the check makes overselling impossible.
@@ -370,7 +384,7 @@ model Hold {
   rooms         Int
   adults        Int
   children      Int
-  quotedTotalYen Yen
+  quotedTotal   Money
   // The PolicySnapshot (version 1) the guest reviews; the booking stores exactly this. Holds made
   // before it was kept have none and fall back to the rate plan's policy.
   policySnapshot Json(storage: jsonb)?
@@ -388,7 +402,7 @@ model Hold {
   @@index([clientKey, expiresAt], where: sql`"status" = 'active'`, name: "hold_active_client")
   @@check(expression: sql`"checkOut" > "checkIn"`, name: "hold_stay")
   @@check(expression: sql`"rooms" >= 1 AND "adults" >= 1 AND "children" >= 0`, name: "hold_occupancy")
-  @@check(expression: sql`"quotedTotalYen" >= 0`, name: "hold_quote")
+  @@check(expression: sql`"quotedTotal" >= 0`, name: "hold_quote")
   @@check(expression: sql`("status" = 'released') = ("releasedAt" IS NOT NULL AND "releaseReason" IS NOT NULL)`, name: "hold_release")
   @@check(expression: sql`"clientKey" IS NULL OR ("status" = 'active' AND "clientKey" ~ '^[0-9a-f]{64}$')`, name: "hold_client_key")
 }
@@ -425,7 +439,8 @@ model GuestProfile {
   familyNameLatin        String?
   phoneE164              String?
   phoneCountry           String?
-  preferredLocale        LocaleCode
+  // A BCP 47 locale of the site.
+  preferredLocale        String
   marketingEmailConsent  Boolean     @default(false)
   marketingEmailConsentAt DateTime?
   termsAcceptedAt        DateTime?
@@ -440,6 +455,7 @@ model GuestProfile {
   @@check(expression: sql`"phoneE164" IS NULL OR "phoneE164" ~ '^\+[1-9][0-9]{6,14}$'`, name: "guest_profile_phone_e164")
   @@check(expression: sql`"anonymizedAt" IS NULL OR ("email" IS NULL AND "phoneE164" IS NULL AND "phoneCountry" IS NULL AND "givenName" IS NULL AND "familyName" IS NULL AND "givenNameLatin" IS NULL AND "familyNameLatin" IS NULL AND "marketingEmailConsent" = false)`, name: "guest_profile_anonymized")
   @@check(expression: sql`"anonymizedAt" IS NOT NULL OR "email" IS NOT NULL`, name: "guest_profile_email_required")
+  @@check(expression: sql`"preferredLocale" ~ '^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$'`, name: "guest_profile_locale")
 }
 
 model Booking {
@@ -463,7 +479,7 @@ model Booking {
   rooms               Int
   adults              Int
   children            Int
-  locale              LocaleCode
+  locale              String
   guestGivenName      String?
   guestFamilyName     String?
   guestGivenNameLatin String?
@@ -473,24 +489,29 @@ model Booking {
   specialRequests     String?
   // The marketing consent the guest gave with this booking; the profile takes it at confirmation.
   marketingEmailConsent Boolean          @default(false)
-  roomSubtotalYen     Yen
-  feesYen             Yen
-  taxYen              Yen
-  totalYen            Yen
-  // A PriceQuote (version 1).
+  // The property's currency when the booking was made; every amount of the booking is in it.
+  currency            String
+  roomSubtotal        Money
+  feeTotal            Money
+  taxAmount           Money
+  total               Money
+  // Prices included the tax: total is roomSubtotal + feeTotal, and taxAmount is part of it.
+  taxIncluded         Boolean
+  // A PriceQuote (version 2).
   priceBreakdown      Json(storage: jsonb)
   policyText          String
-  policyLocale        LocaleCode
+  policyLocale        String
   // A PolicySnapshot (version 1).
   policySnapshot      Json(storage: jsonb)
-  paymentMethod       PaymentMethod
-  paidYen             Yen                @default(0)
-  refundedYen         Yen                @default(0)
+  // One of the payment method ids the site registers.
+  paymentMethod       String
+  paidAmount          Money              @default(0)
+  refundedAmount      Money              @default(0)
   cancelledBy         CancellationActor?
   cancellationCode    BookingCancellationCode?
   // Staff's note when cancelling; the code says why.
   cancellationReason  String?
-  cancellationFeeYen  Yen?
+  cancellationFee     Money?
   createdAt           CreatedAt
   updatedAt           UpdatedAt
   confirmedAt         DateTime?
@@ -508,14 +529,18 @@ model Booking {
   @@index([status, checkIn])
   @@check(expression: sql`"checkOut" > "checkIn" AND "nights" = ("checkOut" - "checkIn")`, name: "booking_stay")
   @@check(expression: sql`"rooms" >= 1 AND "adults" >= 1 AND "children" >= 0`, name: "booking_occupancy")
-  @@check(expression: sql`"roomSubtotalYen" >= 0 AND "feesYen" >= 0 AND "taxYen" >= 0 AND "totalYen" = "roomSubtotalYen" + "feesYen" + "taxYen"`, name: "booking_total")
-  @@check(expression: sql`"paidYen" >= 0 AND "refundedYen" >= 0 AND "refundedYen" <= "paidYen"`, name: "booking_money")
+  @@check(expression: sql`"roomSubtotal" >= 0 AND "feeTotal" >= 0 AND "taxAmount" >= 0 AND "total" = "roomSubtotal" + "feeTotal" + (CASE WHEN "taxIncluded" THEN 0 ELSE "taxAmount" END) AND (NOT "taxIncluded" OR "taxAmount" <= "total")`, name: "booking_total")
+  @@check(expression: sql`"paidAmount" >= 0 AND "refundedAmount" >= 0 AND "refundedAmount" <= "paidAmount"`, name: "booking_money")
+  @@check(expression: sql`"currency" ~ '^[A-Z]{3}$'`, name: "booking_currency")
+  @@check(expression: sql`"paymentMethod" ~ '^[a-z][a-z0-9_-]{0,31}$'`, name: "booking_payment_method")
   @@check(expression: sql`"status" = 'pending' OR "confirmedAt" IS NOT NULL OR "status" = 'cancelled'`, name: "booking_confirmed_at")
   @@check(expression: sql`("status" = 'cancelled') = ("cancelledAt" IS NOT NULL) AND ("cancelledAt" IS NULL) = ("cancelledBy" IS NULL) AND ("cancelledAt" IS NULL) = ("cancellationCode" IS NULL)`, name: "booking_cancelled")
   @@check(expression: sql`"status" <> 'checked_in' OR "checkedInAt" IS NOT NULL`, name: "booking_checked_in")
   @@check(expression: sql`"status" <> 'checked_out' OR ("checkedInAt" IS NOT NULL AND "checkedOutAt" IS NOT NULL)`, name: "booking_checked_out")
   @@check(expression: sql`"status" <> 'no_show' OR "noShowAt" IS NOT NULL`, name: "booking_no_show")
   @@check(expression: sql`"anonymizedAt" IS NULL OR ("guestGivenName" IS NULL AND "guestFamilyName" IS NULL AND "guestGivenNameLatin" IS NULL AND "guestFamilyNameLatin" IS NULL AND "guestEmail" IS NULL AND "guestPhoneE164" IS NULL AND "specialRequests" IS NULL AND "cancellationReason" IS NULL AND NOT "marketingEmailConsent")`, name: "booking_anonymized")
+  @@check(expression: sql`"locale" ~ '^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$'`, name: "booking_locale")
+  @@check(expression: sql`"policyLocale" ~ '^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$'`, name: "booking_policy_locale")
 }
 
 // requestedAt is when the request was last sent (a resend with the same key moves it), or when the
@@ -531,10 +556,11 @@ model PaymentAttempt {
   booking           Booking              @relation(fields: [bookingId], references: [id])
   operation         PaymentOperation
   attemptNo         Int
-  method            PaymentMethod
+  method            String
   status            PaymentAttemptStatus
-  amountYen         Yen
-  currency          String               @default("JPY")
+  amount            Money
+  // ISO 4217: the booking's currency.
+  currency          String
   idempotencyKey    String               @unique
   providerReference String?
   declineCode       String?
@@ -556,8 +582,9 @@ model PaymentAttempt {
 
   @@unique([bookingId, operation, attemptNo])
   @@index([status, requestedAt])
-  @@check(expression: sql`"currency" = 'JPY'`, name: "payment_attempt_jpy")
-  @@check(expression: sql`"amountYen" >= 0 AND "attemptNo" >= 1`, name: "payment_attempt_amount")
+  @@check(expression: sql`"currency" ~ '^[A-Z]{3}$'`, name: "payment_attempt_currency")
+  @@check(expression: sql`"method" ~ '^[a-z][a-z0-9_-]{0,31}$'`, name: "payment_attempt_method")
+  @@check(expression: sql`"amount" >= 0 AND "attemptNo" >= 1`, name: "payment_attempt_amount")
   @@check(expression: sql`"status" <> 'requires_action' OR "action" IS NOT NULL`, name: "payment_attempt_action")
   @@check(expression: sql`NOT "retryable" OR "status" = 'failed'`, name: "payment_attempt_retryable")
   @@check(expression: sql`"providerReturn" IS NULL OR ("operation" = 'authorize' AND jsonb_typeof("providerReturn") = 'object')`, name: "payment_attempt_provider_return")
@@ -572,6 +599,8 @@ model Amenity {
   sortOrder Int               @default(0)
   properties PropertyAmenity[]
   roomTypes RoomTypeAmenity[]
+
+  @@check(expression: sql`jsonb_typeof("name") = 'object' AND "name" <> '{}'::jsonb AND NOT jsonb_path_exists("name", 'strict $.keyvalue() ? (@.value.type() != "string" || !(@.key like_regex "^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$"))')`, name: "amenity_name_text")
 }
 
 model PropertyAmenity {
@@ -611,6 +640,7 @@ model Photo {
   @@index([propertyId, sortOrder])
   @@index([roomTypeId])
   @@check(expression: sql`"width" > 0 AND "height" > 0`, name: "photo_size")
+  @@check(expression: sql`jsonb_typeof("alt") = 'object' AND "alt" <> '{}'::jsonb AND NOT jsonb_path_exists("alt", 'strict $.keyvalue() ? (@.value.type() != "string" || !(@.key like_regex "^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$"))')`, name: "photo_alt_text")
 }
 
 // A place near the property and how long it takes to get there, for the location story and map.
@@ -631,7 +661,8 @@ model NearbyPlace {
   @@unique([propertyId, code])
   @@check(expression: sql`"kind" ~ '^[a-z][a-z0-9_]{0,31}$'`, name: "nearby_place_kind")
   @@check(expression: sql`"minutes" BETWEEN 1 AND 600`, name: "nearby_place_minutes")
-  @@check(expression: sql`"latitude" BETWEEN 20 AND 46 AND "longitude" BETWEEN 122 AND 154`, name: "nearby_place_in_japan")
+  @@check(expression: sql`"latitude" BETWEEN -90 AND 90 AND "longitude" BETWEEN -180 AND 180`, name: "nearby_place_location")
+  @@check(expression: sql`jsonb_typeof("name") = 'object' AND "name" <> '{}'::jsonb AND NOT jsonb_path_exists("name", 'strict $.keyvalue() ? (@.value.type() != "string" || !(@.key like_regex "^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$"))')`, name: "nearby_place_name_text")
 }
 
 // Ratings are 1 to 10. Sample reviews must be replaced with real verified reviews before going live.
@@ -641,7 +672,7 @@ model Review {
   property          Property       @relation(fields: [propertyId], references: [id], onDelete: Cascade)
   source            ReviewSource
   rating            Int
-  locale            LocaleCode
+  locale            String
   title             String?
   body              String
   bodyTranslations  LocalizedText?
@@ -652,6 +683,8 @@ model Review {
 
   @@index([propertyId, publishedAt])
   @@check(expression: sql`"rating" BETWEEN 1 AND 10`, name: "review_rating")
+  @@check(expression: sql`"locale" ~ '^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$'`, name: "review_locale")
+  @@check(expression: sql`"bodyTranslations" IS NULL OR (jsonb_typeof("bodyTranslations") = 'object' AND "bodyTranslations" <> '{}'::jsonb AND NOT jsonb_path_exists("bodyTranslations", 'strict $.keyvalue() ? (@.value.type() != "string" || !(@.key like_regex "^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$"))'))`, name: "review_body_translations_text")
 }
 
 // Outbox: rows are written in the booking transaction and delivered later by the consumer's mail transport.
@@ -660,7 +693,7 @@ model OutboundMessage {
   kind        MessageKind
   status      MessageStatus
   dedupeKey   String               @unique
-  locale      LocaleCode
+  locale      String
   toEmail     String?
   bookingId   Id?
   booking     Booking?             @relation(fields: [bookingId], references: [id])
@@ -677,4 +710,5 @@ model OutboundMessage {
   @@index([bookingId])
   @@check(expression: sql`"status" NOT IN ('pending', 'sending') OR "toEmail" IS NOT NULL`, name: "outbound_message_recipient")
   @@check(expression: sql`"redactedAt" IS NULL OR ("toEmail" IS NULL AND "payload" = '{}'::jsonb)`, name: "outbound_message_redacted")
+  @@check(expression: sql`"locale" ~ '^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$'`, name: "outbound_message_locale")
 }

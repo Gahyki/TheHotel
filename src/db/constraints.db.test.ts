@@ -8,6 +8,7 @@ import {
 } from '../testing/fixtures.ts';
 import { fixtureId } from '../testing/ids.ts';
 import { describeDb } from '../testing/vitest.ts';
+import type { JsonValue } from './json.ts';
 
 const d = (value: string) => value as IsoDate;
 
@@ -46,7 +47,7 @@ describeDb('database constraints', (database) => {
       violation(/^RoomTier_propertyId_rank_key/),
     );
     await expect(tier(9002, { rank: -1 })).rejects.toEqual(violation(/^room_tier_rank_/));
-    await expect(tier(9003, { rank: 2, kind: 'double_king' })).rejects.toEqual(
+    await expect(tier(9003, { rank: 2, kind: 'penthouse' })).rejects.toEqual(
       violation(/^RoomTier_kind_check_/),
     );
     await expect(tier(9004, { rank: 2, kind: 'deluxe' })).resolves.toBeDefined();
@@ -127,7 +128,7 @@ describeDb('ownership and privacy constraints', (database) => {
         rooms: 1,
         adults: 1,
         children: 0,
-        quotedTotalYen: 1000,
+        quotedTotal: 1000,
         clientKey,
         status,
         expiresAt: now,
@@ -154,10 +155,12 @@ describeDb('ownership and privacy constraints', (database) => {
       children: 0,
       locale: 'ja',
       guestEmail: 'owner@example.com',
-      roomSubtotalYen: 1000,
-      feesYen: 0,
-      taxYen: 0,
-      totalYen: 1000,
+      currency: 'USD',
+      taxIncluded: false,
+      roomSubtotal: 1000,
+      feeTotal: 0,
+      taxAmount: 0,
+      total: 1000,
       priceBreakdown: {},
       policyText: 'x',
       policyLocale: 'ja',
@@ -257,9 +260,10 @@ describeDb('ownership and privacy constraints', (database) => {
         bookingId: booking.id,
         operation: 'authorize',
         attemptNo: n,
-        method: 'alipay',
+        method: 'qr_wallet',
         status: 'requires_action',
-        amountYen: 1000,
+        amount: 1000,
+        currency: 'USD',
         idempotencyKey: `constraint:${booking.id}:${n}`,
         action,
         requestedAt: now,
@@ -277,9 +281,10 @@ describeDb('ownership and privacy constraints', (database) => {
         bookingId: booking.id,
         operation: 'authorize',
         attemptNo: n,
-        method: 'kakao_pay',
+        method: 'redirect_wallet',
         status: 'failed',
-        amountYen: 1000,
+        amount: 1000,
+        currency: 'USD',
         idempotencyKey: `constraint:${booking.id}:return:${n}`,
         requestedAt: now,
         ...values,
@@ -287,10 +292,10 @@ describeDb('ownership and privacy constraints', (database) => {
     await expect(attempt(10, { status: 'timed_out', retryable: true })).rejects.toThrow();
     await expect(attempt(11, { retryable: true })).resolves.toMatchObject({ retryable: true });
     await expect(
-      attempt(12, { operation: 'refund', providerReturn: { pg_token: 't' } }),
+      attempt(12, { operation: 'refund', providerReturn: { return_token: 't' } }),
     ).rejects.toThrow();
     await expect(attempt(13, { providerReturn: ['t'] })).rejects.toThrow();
-    await expect(attempt(14, { providerReturn: { pg_token: 't' } })).resolves.toBeDefined();
+    await expect(attempt(14, { providerReturn: { return_token: 't' } })).resolves.toBeDefined();
   });
 
   it('gives every cancelled booking a cancellation code', async () => {
@@ -308,5 +313,55 @@ describeDb('ownership and privacy constraints', (database) => {
     await expect(
       target.updateFirst({ status: 'confirmed', cancelledAt: null, cancelledBy: null }),
     ).rejects.toThrow();
+  });
+});
+
+describeDb('zone, currency, tax and text constraints', (database) => {
+  const fixture = buildPropertyFixture({ n: 7 });
+  const violation = (constraint: RegExp) =>
+    expect.objectContaining({ constraint: expect.stringMatching(constraint) });
+
+  it("takes any IANA-shaped zone and ISO codes, and refuses others and Japan's old pins", async () => {
+    const { db } = database();
+    await insertPropertyFixture(db, fixture);
+    const property = db.orm.public.Property.where({ id: fixture.property.id });
+    for (const [values, constraint] of [
+      [{ timezone: '+09:00' }, /^property_timezone_/],
+      [{ timezone: 'Asia/Tokyo; DROP' }, /^property_timezone_/],
+      [{ currency: 'usd' }, /^property_currency_/],
+      [{ countryCode: 'USA' }, /^property_country_/],
+      [{ addressLine1: '' }, /^property_address_/],
+      [{ taxBasisPoints: 10_001 }, /^property_tax_rate_/],
+      [{ latitude: 91 }, /^property_location_/],
+    ] as const) {
+      await expect(property.updateFirst(values)).rejects.toEqual(violation(constraint));
+    }
+    for (const values of [
+      { timezone: 'America/Argentina/Buenos_Aires', currency: 'KWD', countryCode: 'KW' },
+      { timezone: 'Australia/Lord_Howe', currency: 'AUD', countryCode: 'AU' },
+      { timezone: 'Etc/GMT+5', postalCode: null, administrativeArea: null, locality: null },
+      { latitude: -45.5, longitude: -170.25, taxBasisPoints: 0 },
+    ]) {
+      await expect(property.updateFirst(values)).resolves.toMatchObject(values);
+    }
+  });
+
+  it('keeps LocalizedText an object of strings keyed by locale tag', async () => {
+    const { db } = database();
+    const property = db.orm.public.Property.where({ id: fixture.property.id });
+    const bad: JsonValue[] = [{}, [], 'Example', { en: 5 }, { 'not a tag': 'x' }, { en_US: 'x' }];
+    for (const name of bad) {
+      await expect(property.updateFirst({ name })).rejects.toEqual(
+        violation(/^property_name_text_/),
+      );
+    }
+    await expect(property.updateFirst({ addressForms: {} })).rejects.toEqual(
+      violation(/^property_address_forms_text_/),
+    );
+    const name = { 'zh-Hant-TW': '示例', 'de-CH': 'Beispiel', fil: 'Halimbawa' };
+    await expect(property.updateFirst({ name, addressForms: null })).resolves.toMatchObject({
+      name,
+      addressForms: null,
+    });
   });
 });

@@ -19,7 +19,7 @@ import type {
 } from '@prisma/orm-postgres/contract-types';
 
 export type StorageHash =
-  StorageHashBase<'fdb28213c28791b5a6b192e2b25e82339a585e4f074f007b8097388cb872cb50'>;
+  StorageHashBase<'816c0c0d105b55556fda29a870a6262922eece79bc1b95169b1c3153a2e2a61e'>;
 export type ExecutionHash =
   ExecutionHashBase<'6932778e3d21e3d8cc87df496c59d661a2d477932038354c299a85c4e98ce916'>;
 export type ProfileHash =
@@ -306,8 +306,6 @@ type ValueObjectInputTypes = ValueObjectTypesFromStorage<
 >;
 export type CancellationRuleOutput = ValueObjectOutputTypes['public']['CancellationRule'];
 export type CancellationRuleInput = ValueObjectInputTypes['public']['CancellationRule'];
-export type LocalizedTextOutput = ValueObjectOutputTypes['public']['LocalizedText'];
-export type LocalizedTextInput = ValueObjectInputTypes['public']['LocalizedText'];
 type FieldTypeOverrides = {
   readonly public: {
     readonly models: {
@@ -332,18 +330,6 @@ type FieldTypeOverrides = {
           readonly output: 'guest' | 'admin' | 'system';
           readonly input: 'guest' | 'admin' | 'system';
         };
-        readonly locale: {
-          readonly output: 'en' | 'ja' | 'zh-CN' | 'zh-TW' | 'ko';
-          readonly input: 'en' | 'ja' | 'zh-CN' | 'zh-TW' | 'ko';
-        };
-        readonly paymentMethod: {
-          readonly output: 'card' | 'alipay' | 'wechat_pay' | 'kakao_pay';
-          readonly input: 'card' | 'alipay' | 'wechat_pay' | 'kakao_pay';
-        };
-        readonly policyLocale: {
-          readonly output: 'en' | 'ja' | 'zh-CN' | 'zh-TW' | 'ko';
-          readonly input: 'en' | 'ja' | 'zh-CN' | 'zh-TW' | 'ko';
-        };
         readonly status: {
           readonly output:
             'pending' | 'confirmed' | 'cancelled' | 'no_show' | 'checked_in' | 'checked_out';
@@ -355,10 +341,6 @@ type FieldTypeOverrides = {
         readonly nameScript: {
           readonly output: 'latin' | 'han' | 'kana' | 'hangul' | 'mixed' | 'other';
           readonly input: 'latin' | 'han' | 'kana' | 'hangul' | 'mixed' | 'other';
-        };
-        readonly preferredLocale: {
-          readonly output: 'en' | 'ja' | 'zh-CN' | 'zh-TW' | 'ko';
-          readonly input: 'en' | 'ja' | 'zh-CN' | 'zh-TW' | 'ko';
         };
       };
       readonly Hold: {
@@ -384,20 +366,12 @@ type FieldTypeOverrides = {
           readonly output: 'booking_confirmation' | 'booking_cancellation';
           readonly input: 'booking_confirmation' | 'booking_cancellation';
         };
-        readonly locale: {
-          readonly output: 'en' | 'ja' | 'zh-CN' | 'zh-TW' | 'ko';
-          readonly input: 'en' | 'ja' | 'zh-CN' | 'zh-TW' | 'ko';
-        };
         readonly status: {
           readonly output: 'pending' | 'sending' | 'sent' | 'failed' | 'cancelled';
           readonly input: 'pending' | 'sending' | 'sent' | 'failed' | 'cancelled';
         };
       };
       readonly PaymentAttempt: {
-        readonly method: {
-          readonly output: 'card' | 'alipay' | 'wechat_pay' | 'kakao_pay';
-          readonly input: 'card' | 'alipay' | 'wechat_pay' | 'kakao_pay';
-        };
         readonly operation: {
           readonly output: 'authorize' | 'capture' | 'cancel_authorization' | 'refund';
           readonly input: 'authorize' | 'capture' | 'cancel_authorization' | 'refund';
@@ -409,6 +383,12 @@ type FieldTypeOverrides = {
             'pending' | 'requires_action' | 'succeeded' | 'declined' | 'timed_out' | 'failed';
         };
       };
+      readonly Property: {
+        readonly taxRounding: {
+          readonly output: 'floor' | 'half_up' | 'ceil';
+          readonly input: 'floor' | 'half_up' | 'ceil';
+        };
+      };
       readonly PropertyFee: {
         readonly kind: {
           readonly output: 'per_stay' | 'per_night' | 'per_guest_night';
@@ -416,10 +396,6 @@ type FieldTypeOverrides = {
         };
       };
       readonly Review: {
-        readonly locale: {
-          readonly output: 'en' | 'ja' | 'zh-CN' | 'zh-TW' | 'ko';
-          readonly input: 'en' | 'ja' | 'zh-CN' | 'zh-TW' | 'ko';
-        };
         readonly source: {
           readonly output: 'sample' | 'verified';
           readonly input: 'sample' | 'verified';
@@ -473,18 +449,6 @@ type ColumnTypeOverrides = {
         readonly output: 'guest' | 'admin' | 'system';
         readonly input: 'guest' | 'admin' | 'system';
       };
-      readonly locale: {
-        readonly output: 'en' | 'ja' | 'zh-CN' | 'zh-TW' | 'ko';
-        readonly input: 'en' | 'ja' | 'zh-CN' | 'zh-TW' | 'ko';
-      };
-      readonly paymentMethod: {
-        readonly output: 'card' | 'alipay' | 'wechat_pay' | 'kakao_pay';
-        readonly input: 'card' | 'alipay' | 'wechat_pay' | 'kakao_pay';
-      };
-      readonly policyLocale: {
-        readonly output: 'en' | 'ja' | 'zh-CN' | 'zh-TW' | 'ko';
-        readonly input: 'en' | 'ja' | 'zh-CN' | 'zh-TW' | 'ko';
-      };
       readonly status: {
         readonly output:
           'pending' | 'confirmed' | 'cancelled' | 'no_show' | 'checked_in' | 'checked_out';
@@ -496,10 +460,6 @@ type ColumnTypeOverrides = {
       readonly nameScript: {
         readonly output: 'latin' | 'han' | 'kana' | 'hangul' | 'mixed' | 'other';
         readonly input: 'latin' | 'han' | 'kana' | 'hangul' | 'mixed' | 'other';
-      };
-      readonly preferredLocale: {
-        readonly output: 'en' | 'ja' | 'zh-CN' | 'zh-TW' | 'ko';
-        readonly input: 'en' | 'ja' | 'zh-CN' | 'zh-TW' | 'ko';
       };
     };
     readonly Hold: {
@@ -522,20 +482,12 @@ type ColumnTypeOverrides = {
         readonly output: 'booking_confirmation' | 'booking_cancellation';
         readonly input: 'booking_confirmation' | 'booking_cancellation';
       };
-      readonly locale: {
-        readonly output: 'en' | 'ja' | 'zh-CN' | 'zh-TW' | 'ko';
-        readonly input: 'en' | 'ja' | 'zh-CN' | 'zh-TW' | 'ko';
-      };
       readonly status: {
         readonly output: 'pending' | 'sending' | 'sent' | 'failed' | 'cancelled';
         readonly input: 'pending' | 'sending' | 'sent' | 'failed' | 'cancelled';
       };
     };
     readonly PaymentAttempt: {
-      readonly method: {
-        readonly output: 'card' | 'alipay' | 'wechat_pay' | 'kakao_pay';
-        readonly input: 'card' | 'alipay' | 'wechat_pay' | 'kakao_pay';
-      };
       readonly operation: {
         readonly output: 'authorize' | 'capture' | 'cancel_authorization' | 'refund';
         readonly input: 'authorize' | 'capture' | 'cancel_authorization' | 'refund';
@@ -547,6 +499,12 @@ type ColumnTypeOverrides = {
           'pending' | 'requires_action' | 'succeeded' | 'declined' | 'timed_out' | 'failed';
       };
     };
+    readonly Property: {
+      readonly taxRounding: {
+        readonly output: 'floor' | 'half_up' | 'ceil';
+        readonly input: 'floor' | 'half_up' | 'ceil';
+      };
+    };
     readonly PropertyFee: {
       readonly kind: {
         readonly output: 'per_stay' | 'per_night' | 'per_guest_night';
@@ -554,10 +512,6 @@ type ColumnTypeOverrides = {
       };
     };
     readonly Review: {
-      readonly locale: {
-        readonly output: 'en' | 'ja' | 'zh-CN' | 'zh-TW' | 'ko';
-        readonly input: 'en' | 'ja' | 'zh-CN' | 'zh-TW' | 'ko';
-      };
       readonly source: {
         readonly output: 'sample' | 'verified';
         readonly input: 'sample' | 'verified';
@@ -610,7 +564,7 @@ export namespace Models {
     adults: FieldOutputTypes['public']['Booking']['adults'];
     anonymizedAt: FieldOutputTypes['public']['Booking']['anonymizedAt'];
     cancellationCode: FieldOutputTypes['public']['Booking']['cancellationCode'];
-    cancellationFeeYen: FieldOutputTypes['public']['Booking']['cancellationFeeYen'];
+    cancellationFee: FieldOutputTypes['public']['Booking']['cancellationFee'];
     cancellationReason: FieldOutputTypes['public']['Booking']['cancellationReason'];
     cancelledAt: FieldOutputTypes['public']['Booking']['cancelledAt'];
     cancelledBy: FieldOutputTypes['public']['Booking']['cancelledBy'];
@@ -622,7 +576,8 @@ export namespace Models {
     children: FieldOutputTypes['public']['Booking']['children'];
     confirmedAt: FieldOutputTypes['public']['Booking']['confirmedAt'];
     createdAt: FieldOutputTypes['public']['Booking']['createdAt'];
-    feesYen: FieldOutputTypes['public']['Booking']['feesYen'];
+    currency: FieldOutputTypes['public']['Booking']['currency'];
+    feeTotal: FieldOutputTypes['public']['Booking']['feeTotal'];
     guestEmail: FieldOutputTypes['public']['Booking']['guestEmail'];
     guestFamilyName: FieldOutputTypes['public']['Booking']['guestFamilyName'];
     guestFamilyNameLatin: FieldOutputTypes['public']['Booking']['guestFamilyNameLatin'];
@@ -636,7 +591,7 @@ export namespace Models {
     marketingEmailConsent: FieldOutputTypes['public']['Booking']['marketingEmailConsent'];
     nights: FieldOutputTypes['public']['Booking']['nights'];
     noShowAt: FieldOutputTypes['public']['Booking']['noShowAt'];
-    paidYen: FieldOutputTypes['public']['Booking']['paidYen'];
+    paidAmount: FieldOutputTypes['public']['Booking']['paidAmount'];
     paymentMethod: FieldOutputTypes['public']['Booking']['paymentMethod'];
     policyLocale: FieldOutputTypes['public']['Booking']['policyLocale'];
     policySnapshot: FieldOutputTypes['public']['Booking']['policySnapshot'];
@@ -645,14 +600,15 @@ export namespace Models {
     propertyId: FieldOutputTypes['public']['Booking']['propertyId'];
     ratePlanId: FieldOutputTypes['public']['Booking']['ratePlanId'];
     reference: FieldOutputTypes['public']['Booking']['reference'];
-    refundedYen: FieldOutputTypes['public']['Booking']['refundedYen'];
-    roomSubtotalYen: FieldOutputTypes['public']['Booking']['roomSubtotalYen'];
+    refundedAmount: FieldOutputTypes['public']['Booking']['refundedAmount'];
+    roomSubtotal: FieldOutputTypes['public']['Booking']['roomSubtotal'];
     roomTypeId: FieldOutputTypes['public']['Booking']['roomTypeId'];
     rooms: FieldOutputTypes['public']['Booking']['rooms'];
     specialRequests: FieldOutputTypes['public']['Booking']['specialRequests'];
     status: FieldOutputTypes['public']['Booking']['status'];
-    taxYen: FieldOutputTypes['public']['Booking']['taxYen'];
-    totalYen: FieldOutputTypes['public']['Booking']['totalYen'];
+    taxAmount: FieldOutputTypes['public']['Booking']['taxAmount'];
+    taxIncluded: FieldOutputTypes['public']['Booking']['taxIncluded'];
+    total: FieldOutputTypes['public']['Booking']['total'];
     updatedAt: FieldOutputTypes['public']['Booking']['updatedAt'];
     allocations: public_NightAllocation[];
     guestProfile: public_GuestProfile;
@@ -716,7 +672,7 @@ export namespace Models {
     id: FieldOutputTypes['public']['Hold']['id'];
     policySnapshot: FieldOutputTypes['public']['Hold']['policySnapshot'];
     propertyId: FieldOutputTypes['public']['Hold']['propertyId'];
-    quotedTotalYen: FieldOutputTypes['public']['Hold']['quotedTotalYen'];
+    quotedTotal: FieldOutputTypes['public']['Hold']['quotedTotal'];
     ratePlanId: FieldOutputTypes['public']['Hold']['ratePlanId'];
     releaseReason: FieldOutputTypes['public']['Hold']['releaseReason'];
     releasedAt: FieldOutputTypes['public']['Hold']['releasedAt'];
@@ -792,7 +748,7 @@ export namespace Models {
   };
   export type public_PaymentAttempt = {
     action: FieldOutputTypes['public']['PaymentAttempt']['action'];
-    amountYen: FieldOutputTypes['public']['PaymentAttempt']['amountYen'];
+    amount: FieldOutputTypes['public']['PaymentAttempt']['amount'];
     attemptNo: FieldOutputTypes['public']['PaymentAttempt']['attemptNo'];
     bookingId: FieldOutputTypes['public']['PaymentAttempt']['bookingId'];
     completedAt: FieldOutputTypes['public']['PaymentAttempt']['completedAt'];
@@ -830,25 +786,30 @@ export namespace Models {
   };
   export type public_Property = {
     active: FieldOutputTypes['public']['Property']['active'];
+    addressForms: FieldOutputTypes['public']['Property']['addressForms'];
+    addressLine1: FieldOutputTypes['public']['Property']['addressLine1'];
+    addressLine2: FieldOutputTypes['public']['Property']['addressLine2'];
+    administrativeArea: FieldOutputTypes['public']['Property']['administrativeArea'];
     area: FieldOutputTypes['public']['Property']['area'];
-    building: FieldOutputTypes['public']['Property']['building'];
     checkInTime: FieldOutputTypes['public']['Property']['checkInTime'];
     checkOutTime: FieldOutputTypes['public']['Property']['checkOutTime'];
-    consumptionTaxBasisPoints: FieldOutputTypes['public']['Property']['consumptionTaxBasisPoints'];
+    countryCode: FieldOutputTypes['public']['Property']['countryCode'];
     createdAt: FieldOutputTypes['public']['Property']['createdAt'];
+    currency: FieldOutputTypes['public']['Property']['currency'];
     description: FieldOutputTypes['public']['Property']['description'];
     id: FieldOutputTypes['public']['Property']['id'];
     latitude: FieldOutputTypes['public']['Property']['latitude'];
+    locality: FieldOutputTypes['public']['Property']['locality'];
     longitude: FieldOutputTypes['public']['Property']['longitude'];
-    municipality: FieldOutputTypes['public']['Property']['municipality'];
     name: FieldOutputTypes['public']['Property']['name'];
     postalCode: FieldOutputTypes['public']['Property']['postalCode'];
-    prefecture: FieldOutputTypes['public']['Property']['prefecture'];
+    pricesIncludeTax: FieldOutputTypes['public']['Property']['pricesIncludeTax'];
     region: FieldOutputTypes['public']['Property']['region'];
-    romanizedAddress: FieldOutputTypes['public']['Property']['romanizedAddress'];
     slug: FieldOutputTypes['public']['Property']['slug'];
-    streetAddress: FieldOutputTypes['public']['Property']['streetAddress'];
     tagline: FieldOutputTypes['public']['Property']['tagline'];
+    taxBasisPoints: FieldOutputTypes['public']['Property']['taxBasisPoints'];
+    taxName: FieldOutputTypes['public']['Property']['taxName'];
+    taxRounding: FieldOutputTypes['public']['Property']['taxRounding'];
     timezone: FieldOutputTypes['public']['Property']['timezone'];
     updatedAt: FieldOutputTypes['public']['Property']['updatedAt'];
     amenities: public_PropertyAmenity[];
@@ -883,7 +844,7 @@ export namespace Models {
     readonly [RelationKeys]?: 'amenity' | 'property';
   };
   export type public_PropertyFee = {
-    amountYen: FieldOutputTypes['public']['PropertyFee']['amountYen'];
+    amount: FieldOutputTypes['public']['PropertyFee']['amount'];
     code: FieldOutputTypes['public']['PropertyFee']['code'];
     id: FieldOutputTypes['public']['PropertyFee']['id'];
     kind: FieldOutputTypes['public']['PropertyFee']['kind'];
@@ -895,7 +856,7 @@ export namespace Models {
   };
   export type public_RateDay = {
     date: FieldOutputTypes['public']['RateDay']['date'];
-    nightlyRateYen: FieldOutputTypes['public']['RateDay']['nightlyRateYen'];
+    nightlyRate: FieldOutputTypes['public']['RateDay']['nightlyRate'];
     ratePlanId: FieldOutputTypes['public']['RateDay']['ratePlanId'];
     ratePlan: public_RatePlan;
     readonly [RelationKeys]?: 'ratePlan';
@@ -907,7 +868,7 @@ export namespace Models {
     createdAt: FieldOutputTypes['public']['RatePlan']['createdAt'];
     id: FieldOutputTypes['public']['RatePlan']['id'];
     name: FieldOutputTypes['public']['RatePlan']['name'];
-    nightlyRateYen: FieldOutputTypes['public']['RatePlan']['nightlyRateYen'];
+    nightlyRate: FieldOutputTypes['public']['RatePlan']['nightlyRate'];
     refundable: FieldOutputTypes['public']['RatePlan']['refundable'];
     roomTypeId: FieldOutputTypes['public']['RatePlan']['roomTypeId'];
     updatedAt: FieldOutputTypes['public']['RatePlan']['updatedAt'];
@@ -1162,9 +1123,9 @@ type ContractBase = Omit<
                   readonly nullable: true;
                   readonly many: false;
                 };
-                readonly cancellationFeeYen: {
-                  readonly dataType: 'pg/int4';
-                  readonly codecId: 'pg/int4@1';
+                readonly cancellationFee: {
+                  readonly dataType: 'pg/int8';
+                  readonly codecId: 'pg/int8number@1';
                   readonly nullable: true;
                   readonly many: false;
                 };
@@ -1241,9 +1202,15 @@ type ContractBase = Omit<
                   readonly typeParams: { readonly precision: 3 };
                   readonly many: false;
                 };
-                readonly feesYen: {
-                  readonly dataType: 'pg/int4';
-                  readonly codecId: 'pg/int4@1';
+                readonly currency: {
+                  readonly dataType: 'pg/text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: false;
+                  readonly many: false;
+                };
+                readonly feeTotal: {
+                  readonly dataType: 'pg/int8';
+                  readonly codecId: 'pg/int8number@1';
                   readonly nullable: false;
                   readonly many: false;
                 };
@@ -1330,13 +1297,13 @@ type ContractBase = Omit<
                   readonly typeParams: { readonly precision: 3 };
                   readonly many: false;
                 };
-                readonly paidYen: {
-                  readonly dataType: 'pg/int4';
-                  readonly codecId: 'pg/int4@1';
+                readonly paidAmount: {
+                  readonly dataType: 'pg/int8';
+                  readonly codecId: 'pg/int8number@1';
                   readonly nullable: false;
                   readonly default: {
                     readonly kind: 'literal';
-                    readonly value: DefaultLiteralValue<'pg/int4@1', 0>;
+                    readonly value: DefaultLiteralValue<'pg/int8number@1', '0'>;
                   };
                   readonly many: false;
                 };
@@ -1388,19 +1355,19 @@ type ContractBase = Omit<
                   readonly nullable: false;
                   readonly many: false;
                 };
-                readonly refundedYen: {
-                  readonly dataType: 'pg/int4';
-                  readonly codecId: 'pg/int4@1';
+                readonly refundedAmount: {
+                  readonly dataType: 'pg/int8';
+                  readonly codecId: 'pg/int8number@1';
                   readonly nullable: false;
                   readonly default: {
                     readonly kind: 'literal';
-                    readonly value: DefaultLiteralValue<'pg/int4@1', 0>;
+                    readonly value: DefaultLiteralValue<'pg/int8number@1', '0'>;
                   };
                   readonly many: false;
                 };
-                readonly roomSubtotalYen: {
-                  readonly dataType: 'pg/int4';
-                  readonly codecId: 'pg/int4@1';
+                readonly roomSubtotal: {
+                  readonly dataType: 'pg/int8';
+                  readonly codecId: 'pg/int8number@1';
                   readonly nullable: false;
                   readonly many: false;
                 };
@@ -1428,15 +1395,21 @@ type ContractBase = Omit<
                   readonly nullable: false;
                   readonly many: false;
                 };
-                readonly taxYen: {
-                  readonly dataType: 'pg/int4';
-                  readonly codecId: 'pg/int4@1';
+                readonly taxAmount: {
+                  readonly dataType: 'pg/int8';
+                  readonly codecId: 'pg/int8number@1';
                   readonly nullable: false;
                   readonly many: false;
                 };
-                readonly totalYen: {
-                  readonly dataType: 'pg/int4';
-                  readonly codecId: 'pg/int4@1';
+                readonly taxIncluded: {
+                  readonly dataType: 'pg/bool';
+                  readonly codecId: 'pg/bool@1';
+                  readonly nullable: false;
+                  readonly many: false;
+                };
+                readonly total: {
+                  readonly dataType: 'pg/int8';
+                  readonly codecId: 'pg/int8number@1';
                   readonly nullable: false;
                   readonly many: false;
                 };
@@ -1812,9 +1785,9 @@ type ContractBase = Omit<
                   readonly nullable: false;
                   readonly many: false;
                 };
-                readonly quotedTotalYen: {
-                  readonly dataType: 'pg/int4';
-                  readonly codecId: 'pg/int4@1';
+                readonly quotedTotal: {
+                  readonly dataType: 'pg/int8';
+                  readonly codecId: 'pg/int8number@1';
                   readonly nullable: false;
                   readonly many: false;
                 };
@@ -2371,9 +2344,9 @@ type ContractBase = Omit<
                   readonly nullable: true;
                   readonly many: false;
                 };
-                readonly amountYen: {
-                  readonly dataType: 'pg/int4';
-                  readonly codecId: 'pg/int4@1';
+                readonly amount: {
+                  readonly dataType: 'pg/int8';
+                  readonly codecId: 'pg/int8number@1';
                   readonly nullable: false;
                   readonly many: false;
                 };
@@ -2400,10 +2373,6 @@ type ContractBase = Omit<
                   readonly dataType: 'pg/text';
                   readonly codecId: 'pg/text@1';
                   readonly nullable: false;
-                  readonly default: {
-                    readonly kind: 'literal';
-                    readonly value: DefaultLiteralValue<'pg/text@1', 'JPY'>;
-                  };
                   readonly many: false;
                 };
                 readonly declineCode: {
@@ -2652,16 +2621,34 @@ type ContractBase = Omit<
                   };
                   readonly many: false;
                 };
-                readonly area: {
+                readonly addressForms: {
+                  readonly dataType: 'pg/jsonb';
+                  readonly codecId: 'pg/jsonb@1';
+                  readonly nullable: true;
+                  readonly many: false;
+                };
+                readonly addressLine1: {
                   readonly dataType: 'pg/text';
                   readonly codecId: 'pg/text@1';
                   readonly nullable: false;
                   readonly many: false;
                 };
-                readonly building: {
+                readonly addressLine2: {
                   readonly dataType: 'pg/text';
                   readonly codecId: 'pg/text@1';
                   readonly nullable: true;
+                  readonly many: false;
+                };
+                readonly administrativeArea: {
+                  readonly dataType: 'pg/text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: true;
+                  readonly many: false;
+                };
+                readonly area: {
+                  readonly dataType: 'pg/text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: false;
                   readonly many: false;
                 };
                 readonly checkInTime: {
@@ -2684,14 +2671,10 @@ type ContractBase = Omit<
                   };
                   readonly many: false;
                 };
-                readonly consumptionTaxBasisPoints: {
-                  readonly dataType: 'pg/int4';
-                  readonly codecId: 'pg/int4@1';
+                readonly countryCode: {
+                  readonly dataType: 'pg/text';
+                  readonly codecId: 'pg/text@1';
                   readonly nullable: false;
-                  readonly default: {
-                    readonly kind: 'literal';
-                    readonly value: DefaultLiteralValue<'pg/int4@1', 1000>;
-                  };
                   readonly many: false;
                 };
                 readonly createdAt: {
@@ -2700,6 +2683,12 @@ type ContractBase = Omit<
                   readonly nullable: false;
                   readonly default: { readonly kind: 'function'; readonly expression: 'now()' };
                   readonly typeParams: { readonly precision: 3 };
+                  readonly many: false;
+                };
+                readonly currency: {
+                  readonly dataType: 'pg/text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: false;
                   readonly many: false;
                 };
                 readonly description: {
@@ -2720,15 +2709,15 @@ type ContractBase = Omit<
                   readonly nullable: false;
                   readonly many: false;
                 };
+                readonly locality: {
+                  readonly dataType: 'pg/text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: true;
+                  readonly many: false;
+                };
                 readonly longitude: {
                   readonly dataType: 'pg/float8';
                   readonly codecId: 'pg/float8@1';
-                  readonly nullable: false;
-                  readonly many: false;
-                };
-                readonly municipality: {
-                  readonly dataType: 'pg/text';
-                  readonly codecId: 'pg/text@1';
                   readonly nullable: false;
                   readonly many: false;
                 };
@@ -2741,22 +2730,16 @@ type ContractBase = Omit<
                 readonly postalCode: {
                   readonly dataType: 'pg/text';
                   readonly codecId: 'pg/text@1';
-                  readonly nullable: false;
+                  readonly nullable: true;
                   readonly many: false;
                 };
-                readonly prefecture: {
-                  readonly dataType: 'pg/text';
-                  readonly codecId: 'pg/text@1';
+                readonly pricesIncludeTax: {
+                  readonly dataType: 'pg/bool';
+                  readonly codecId: 'pg/bool@1';
                   readonly nullable: false;
                   readonly many: false;
                 };
                 readonly region: {
-                  readonly dataType: 'pg/text';
-                  readonly codecId: 'pg/text@1';
-                  readonly nullable: false;
-                  readonly many: false;
-                };
-                readonly romanizedAddress: {
                   readonly dataType: 'pg/text';
                   readonly codecId: 'pg/text@1';
                   readonly nullable: false;
@@ -2768,15 +2751,27 @@ type ContractBase = Omit<
                   readonly nullable: false;
                   readonly many: false;
                 };
-                readonly streetAddress: {
-                  readonly dataType: 'pg/text';
-                  readonly codecId: 'pg/text@1';
-                  readonly nullable: false;
-                  readonly many: false;
-                };
                 readonly tagline: {
                   readonly dataType: 'pg/jsonb';
                   readonly codecId: 'pg/jsonb@1';
+                  readonly nullable: false;
+                  readonly many: false;
+                };
+                readonly taxBasisPoints: {
+                  readonly dataType: 'pg/int4';
+                  readonly codecId: 'pg/int4@1';
+                  readonly nullable: false;
+                  readonly many: false;
+                };
+                readonly taxName: {
+                  readonly dataType: 'pg/jsonb';
+                  readonly codecId: 'pg/jsonb@1';
+                  readonly nullable: false;
+                  readonly many: false;
+                };
+                readonly taxRounding: {
+                  readonly dataType: 'pg/text';
+                  readonly codecId: 'pg/text@1';
                   readonly nullable: false;
                   readonly many: false;
                 };
@@ -2784,10 +2779,6 @@ type ContractBase = Omit<
                   readonly dataType: 'pg/text';
                   readonly codecId: 'pg/text@1';
                   readonly nullable: false;
-                  readonly default: {
-                    readonly kind: 'literal';
-                    readonly value: DefaultLiteralValue<'pg/text@1', 'Asia/Tokyo'>;
-                  };
                   readonly many: false;
                 };
                 readonly updatedAt: {
@@ -2883,9 +2874,9 @@ type ContractBase = Omit<
             };
             readonly PropertyFee: {
               columns: {
-                readonly amountYen: {
-                  readonly dataType: 'pg/int4';
-                  readonly codecId: 'pg/int4@1';
+                readonly amount: {
+                  readonly dataType: 'pg/int8';
+                  readonly codecId: 'pg/int8number@1';
                   readonly nullable: false;
                   readonly many: false;
                 };
@@ -2959,9 +2950,9 @@ type ContractBase = Omit<
                   readonly nullable: false;
                   readonly many: false;
                 };
-                readonly nightlyRateYen: {
-                  readonly dataType: 'pg/int4';
-                  readonly codecId: 'pg/int4@1';
+                readonly nightlyRate: {
+                  readonly dataType: 'pg/int8';
+                  readonly codecId: 'pg/int8number@1';
                   readonly nullable: false;
                   readonly many: false;
                 };
@@ -3041,9 +3032,9 @@ type ContractBase = Omit<
                   readonly nullable: false;
                   readonly many: false;
                 };
-                readonly nightlyRateYen: {
-                  readonly dataType: 'pg/int4';
-                  readonly codecId: 'pg/int4@1';
+                readonly nightlyRate: {
+                  readonly dataType: 'pg/int8';
+                  readonly codecId: 'pg/int8number@1';
                   readonly nullable: false;
                   readonly many: false;
                 };
@@ -3609,10 +3600,6 @@ type ContractBase = Omit<
               readonly kind: 'valueSet';
               readonly values: readonly ['active', 'converted', 'released'];
             };
-            readonly LocaleCode: {
-              readonly kind: 'valueSet';
-              readonly values: readonly ['en', 'ja', 'zh-CN', 'zh-TW', 'ko'];
-            };
             readonly MessageKind: {
               readonly kind: 'valueSet';
               readonly values: readonly ['booking_confirmation', 'booking_cancellation'];
@@ -3636,10 +3623,6 @@ type ContractBase = Omit<
                 'failed',
               ];
             };
-            readonly PaymentMethod: {
-              readonly kind: 'valueSet';
-              readonly values: readonly ['card', 'alipay', 'wechat_pay', 'kakao_pay'];
-            };
             readonly PaymentOperation: {
               readonly kind: 'valueSet';
               readonly values: readonly ['authorize', 'capture', 'cancel_authorization', 'refund'];
@@ -3647,6 +3630,10 @@ type ContractBase = Omit<
             readonly ReviewSource: {
               readonly kind: 'valueSet';
               readonly values: readonly ['sample', 'verified'];
+            };
+            readonly TaxRounding: {
+              readonly kind: 'valueSet';
+              readonly values: readonly ['floor', 'half_up', 'ceil'];
             };
             readonly TierKind: {
               readonly kind: 'valueSet';
@@ -3667,30 +3654,6 @@ type ContractBase = Omit<
                 readonly hoursBeforeCheckIn: {
                   readonly nullable: false;
                   readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/int4@1' };
-                };
-              };
-            };
-            readonly LocalizedText: {
-              readonly fields: {
-                readonly en: {
-                  readonly nullable: false;
-                  readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
-                };
-                readonly ja: {
-                  readonly nullable: false;
-                  readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
-                };
-                readonly ko: {
-                  readonly nullable: false;
-                  readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
-                };
-                readonly zhCN: {
-                  readonly nullable: false;
-                  readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
-                };
-                readonly zhTW: {
-                  readonly nullable: false;
-                  readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
                 };
               };
             };
@@ -3778,13 +3741,7 @@ type ContractBase = Omit<
               };
               readonly name: {
                 readonly nullable: false;
-                readonly type: {
-                  readonly kind: 'valueObject';
-                  readonly plane: 'storage';
-                  readonly namespaceId: 'public';
-                  readonly entityKind: 'valueObject';
-                  readonly entityName: 'LocalizedText';
-                };
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/jsonb@1' };
               };
               readonly sortOrder: {
                 readonly nullable: false;
@@ -3835,13 +3792,7 @@ type ContractBase = Omit<
               };
               readonly name: {
                 readonly nullable: false;
-                readonly type: {
-                  readonly kind: 'valueObject';
-                  readonly plane: 'storage';
-                  readonly namespaceId: 'public';
-                  readonly entityKind: 'valueObject';
-                  readonly entityName: 'LocalizedText';
-                };
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/jsonb@1' };
               };
               readonly regionCode: {
                 readonly nullable: false;
@@ -3906,9 +3857,9 @@ type ContractBase = Omit<
                 readonly nullable: true;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
               };
-              readonly cancellationFeeYen: {
+              readonly cancellationFee: {
                 readonly nullable: true;
-                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/int4@1' };
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/int8number@1' };
               };
               readonly cancellationReason: {
                 readonly nullable: true;
@@ -3978,9 +3929,13 @@ type ContractBase = Omit<
                   readonly typeParams: { readonly precision: 3 };
                 };
               };
-              readonly feesYen: {
+              readonly currency: {
                 readonly nullable: false;
-                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/int4@1' };
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
+              readonly feeTotal: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/int8number@1' };
               };
               readonly guestEmail: {
                 readonly nullable: true;
@@ -4038,9 +3993,9 @@ type ContractBase = Omit<
                   readonly typeParams: { readonly precision: 3 };
                 };
               };
-              readonly paidYen: {
+              readonly paidAmount: {
                 readonly nullable: false;
-                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/int4@1' };
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/int8number@1' };
               };
               readonly paymentMethod: {
                 readonly nullable: false;
@@ -4074,13 +4029,13 @@ type ContractBase = Omit<
                 readonly nullable: false;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
               };
-              readonly refundedYen: {
+              readonly refundedAmount: {
                 readonly nullable: false;
-                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/int4@1' };
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/int8number@1' };
               };
-              readonly roomSubtotalYen: {
+              readonly roomSubtotal: {
                 readonly nullable: false;
-                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/int4@1' };
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/int8number@1' };
               };
               readonly roomTypeId: {
                 readonly nullable: false;
@@ -4098,13 +4053,17 @@ type ContractBase = Omit<
                 readonly nullable: false;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
               };
-              readonly taxYen: {
+              readonly taxAmount: {
                 readonly nullable: false;
-                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/int4@1' };
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/int8number@1' };
               };
-              readonly totalYen: {
+              readonly taxIncluded: {
                 readonly nullable: false;
-                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/int4@1' };
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/bool@1' };
+              };
+              readonly total: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/int8number@1' };
               };
               readonly updatedAt: {
                 readonly nullable: false;
@@ -4214,7 +4173,7 @@ type ContractBase = Omit<
                 readonly adults: { readonly column: 'adults' };
                 readonly anonymizedAt: { readonly column: 'anonymizedAt' };
                 readonly cancellationCode: { readonly column: 'cancellationCode' };
-                readonly cancellationFeeYen: { readonly column: 'cancellationFeeYen' };
+                readonly cancellationFee: { readonly column: 'cancellationFee' };
                 readonly cancellationReason: { readonly column: 'cancellationReason' };
                 readonly cancelledAt: { readonly column: 'cancelledAt' };
                 readonly cancelledBy: { readonly column: 'cancelledBy' };
@@ -4226,7 +4185,8 @@ type ContractBase = Omit<
                 readonly children: { readonly column: 'children' };
                 readonly confirmedAt: { readonly column: 'confirmedAt' };
                 readonly createdAt: { readonly column: 'createdAt' };
-                readonly feesYen: { readonly column: 'feesYen' };
+                readonly currency: { readonly column: 'currency' };
+                readonly feeTotal: { readonly column: 'feeTotal' };
                 readonly guestEmail: { readonly column: 'guestEmail' };
                 readonly guestFamilyName: { readonly column: 'guestFamilyName' };
                 readonly guestFamilyNameLatin: { readonly column: 'guestFamilyNameLatin' };
@@ -4240,7 +4200,7 @@ type ContractBase = Omit<
                 readonly marketingEmailConsent: { readonly column: 'marketingEmailConsent' };
                 readonly nights: { readonly column: 'nights' };
                 readonly noShowAt: { readonly column: 'noShowAt' };
-                readonly paidYen: { readonly column: 'paidYen' };
+                readonly paidAmount: { readonly column: 'paidAmount' };
                 readonly paymentMethod: { readonly column: 'paymentMethod' };
                 readonly policyLocale: { readonly column: 'policyLocale' };
                 readonly policySnapshot: { readonly column: 'policySnapshot' };
@@ -4249,14 +4209,15 @@ type ContractBase = Omit<
                 readonly propertyId: { readonly column: 'propertyId' };
                 readonly ratePlanId: { readonly column: 'ratePlanId' };
                 readonly reference: { readonly column: 'reference' };
-                readonly refundedYen: { readonly column: 'refundedYen' };
-                readonly roomSubtotalYen: { readonly column: 'roomSubtotalYen' };
+                readonly refundedAmount: { readonly column: 'refundedAmount' };
+                readonly roomSubtotal: { readonly column: 'roomSubtotal' };
                 readonly roomTypeId: { readonly column: 'roomTypeId' };
                 readonly rooms: { readonly column: 'rooms' };
                 readonly specialRequests: { readonly column: 'specialRequests' };
                 readonly status: { readonly column: 'status' };
-                readonly taxYen: { readonly column: 'taxYen' };
-                readonly totalYen: { readonly column: 'totalYen' };
+                readonly taxAmount: { readonly column: 'taxAmount' };
+                readonly taxIncluded: { readonly column: 'taxIncluded' };
+                readonly total: { readonly column: 'total' };
                 readonly updatedAt: { readonly column: 'updatedAt' };
               };
             };
@@ -4281,13 +4242,7 @@ type ContractBase = Omit<
               };
               readonly name: {
                 readonly nullable: false;
-                readonly type: {
-                  readonly kind: 'valueObject';
-                  readonly plane: 'storage';
-                  readonly namespaceId: 'public';
-                  readonly entityKind: 'valueObject';
-                  readonly entityName: 'LocalizedText';
-                };
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/jsonb@1' };
               };
               readonly propertyId: {
                 readonly nullable: false;
@@ -4530,9 +4485,9 @@ type ContractBase = Omit<
                 readonly nullable: false;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/uuid@1' };
               };
-              readonly quotedTotalYen: {
+              readonly quotedTotal: {
                 readonly nullable: false;
-                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/int4@1' };
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/int8number@1' };
               };
               readonly ratePlanId: {
                 readonly nullable: false;
@@ -4646,7 +4601,7 @@ type ContractBase = Omit<
                 readonly id: { readonly column: 'id' };
                 readonly policySnapshot: { readonly column: 'policySnapshot' };
                 readonly propertyId: { readonly column: 'propertyId' };
-                readonly quotedTotalYen: { readonly column: 'quotedTotalYen' };
+                readonly quotedTotal: { readonly column: 'quotedTotal' };
                 readonly ratePlanId: { readonly column: 'ratePlanId' };
                 readonly releaseReason: { readonly column: 'releaseReason' };
                 readonly releasedAt: { readonly column: 'releasedAt' };
@@ -4763,13 +4718,7 @@ type ContractBase = Omit<
               };
               readonly name: {
                 readonly nullable: false;
-                readonly type: {
-                  readonly kind: 'valueObject';
-                  readonly plane: 'storage';
-                  readonly namespaceId: 'public';
-                  readonly entityKind: 'valueObject';
-                  readonly entityName: 'LocalizedText';
-                };
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/jsonb@1' };
               };
               readonly propertyId: {
                 readonly nullable: false;
@@ -5029,9 +4978,9 @@ type ContractBase = Omit<
                 readonly nullable: true;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/jsonb@1' };
               };
-              readonly amountYen: {
+              readonly amount: {
                 readonly nullable: false;
-                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/int4@1' };
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/int8number@1' };
               };
               readonly attemptNo: {
                 readonly nullable: false;
@@ -5133,7 +5082,7 @@ type ContractBase = Omit<
               readonly namespaceId: 'public';
               readonly fields: {
                 readonly action: { readonly column: 'action' };
-                readonly amountYen: { readonly column: 'amountYen' };
+                readonly amount: { readonly column: 'amount' };
                 readonly attemptNo: { readonly column: 'attemptNo' };
                 readonly bookingId: { readonly column: 'bookingId' };
                 readonly completedAt: { readonly column: 'completedAt' };
@@ -5159,13 +5108,7 @@ type ContractBase = Omit<
             readonly fields: {
               readonly alt: {
                 readonly nullable: false;
-                readonly type: {
-                  readonly kind: 'valueObject';
-                  readonly plane: 'storage';
-                  readonly namespaceId: 'public';
-                  readonly entityKind: 'valueObject';
-                  readonly entityName: 'LocalizedText';
-                };
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/jsonb@1' };
               };
               readonly credit: {
                 readonly nullable: true;
@@ -5248,12 +5191,24 @@ type ContractBase = Omit<
                 readonly nullable: false;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/bool@1' };
               };
-              readonly area: {
+              readonly addressForms: {
+                readonly nullable: true;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/jsonb@1' };
+              };
+              readonly addressLine1: {
                 readonly nullable: false;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
               };
-              readonly building: {
+              readonly addressLine2: {
                 readonly nullable: true;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
+              readonly administrativeArea: {
+                readonly nullable: true;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
+              readonly area: {
+                readonly nullable: false;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
               };
               readonly checkInTime: {
@@ -5264,9 +5219,9 @@ type ContractBase = Omit<
                 readonly nullable: false;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
               };
-              readonly consumptionTaxBasisPoints: {
+              readonly countryCode: {
                 readonly nullable: false;
-                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/int4@1' };
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
               };
               readonly createdAt: {
                 readonly nullable: false;
@@ -5276,15 +5231,13 @@ type ContractBase = Omit<
                   readonly typeParams: { readonly precision: 3 };
                 };
               };
+              readonly currency: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
               readonly description: {
                 readonly nullable: false;
-                readonly type: {
-                  readonly kind: 'valueObject';
-                  readonly plane: 'storage';
-                  readonly namespaceId: 'public';
-                  readonly entityKind: 'valueObject';
-                  readonly entityName: 'LocalizedText';
-                };
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/jsonb@1' };
               };
               readonly id: {
                 readonly nullable: false;
@@ -5294,37 +5247,27 @@ type ContractBase = Omit<
                 readonly nullable: false;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/float8@1' };
               };
+              readonly locality: {
+                readonly nullable: true;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
               readonly longitude: {
                 readonly nullable: false;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/float8@1' };
               };
-              readonly municipality: {
-                readonly nullable: false;
-                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
-              };
               readonly name: {
                 readonly nullable: false;
-                readonly type: {
-                  readonly kind: 'valueObject';
-                  readonly plane: 'storage';
-                  readonly namespaceId: 'public';
-                  readonly entityKind: 'valueObject';
-                  readonly entityName: 'LocalizedText';
-                };
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/jsonb@1' };
               };
               readonly postalCode: {
-                readonly nullable: false;
+                readonly nullable: true;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
               };
-              readonly prefecture: {
+              readonly pricesIncludeTax: {
                 readonly nullable: false;
-                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/bool@1' };
               };
               readonly region: {
-                readonly nullable: false;
-                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
-              };
-              readonly romanizedAddress: {
                 readonly nullable: false;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
               };
@@ -5332,19 +5275,21 @@ type ContractBase = Omit<
                 readonly nullable: false;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
               };
-              readonly streetAddress: {
-                readonly nullable: false;
-                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
-              };
               readonly tagline: {
                 readonly nullable: false;
-                readonly type: {
-                  readonly kind: 'valueObject';
-                  readonly plane: 'storage';
-                  readonly namespaceId: 'public';
-                  readonly entityKind: 'valueObject';
-                  readonly entityName: 'LocalizedText';
-                };
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/jsonb@1' };
+              };
+              readonly taxBasisPoints: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/int4@1' };
+              };
+              readonly taxName: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/jsonb@1' };
+              };
+              readonly taxRounding: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
               };
               readonly timezone: {
                 readonly nullable: false;
@@ -5482,27 +5427,30 @@ type ContractBase = Omit<
               readonly namespaceId: 'public';
               readonly fields: {
                 readonly active: { readonly column: 'active' };
+                readonly addressForms: { readonly column: 'addressForms' };
+                readonly addressLine1: { readonly column: 'addressLine1' };
+                readonly addressLine2: { readonly column: 'addressLine2' };
+                readonly administrativeArea: { readonly column: 'administrativeArea' };
                 readonly area: { readonly column: 'area' };
-                readonly building: { readonly column: 'building' };
                 readonly checkInTime: { readonly column: 'checkInTime' };
                 readonly checkOutTime: { readonly column: 'checkOutTime' };
-                readonly consumptionTaxBasisPoints: {
-                  readonly column: 'consumptionTaxBasisPoints';
-                };
+                readonly countryCode: { readonly column: 'countryCode' };
                 readonly createdAt: { readonly column: 'createdAt' };
+                readonly currency: { readonly column: 'currency' };
                 readonly description: { readonly column: 'description' };
                 readonly id: { readonly column: 'id' };
                 readonly latitude: { readonly column: 'latitude' };
+                readonly locality: { readonly column: 'locality' };
                 readonly longitude: { readonly column: 'longitude' };
-                readonly municipality: { readonly column: 'municipality' };
                 readonly name: { readonly column: 'name' };
                 readonly postalCode: { readonly column: 'postalCode' };
-                readonly prefecture: { readonly column: 'prefecture' };
+                readonly pricesIncludeTax: { readonly column: 'pricesIncludeTax' };
                 readonly region: { readonly column: 'region' };
-                readonly romanizedAddress: { readonly column: 'romanizedAddress' };
                 readonly slug: { readonly column: 'slug' };
-                readonly streetAddress: { readonly column: 'streetAddress' };
                 readonly tagline: { readonly column: 'tagline' };
+                readonly taxBasisPoints: { readonly column: 'taxBasisPoints' };
+                readonly taxName: { readonly column: 'taxName' };
+                readonly taxRounding: { readonly column: 'taxRounding' };
                 readonly timezone: { readonly column: 'timezone' };
                 readonly updatedAt: { readonly column: 'updatedAt' };
               };
@@ -5556,9 +5504,9 @@ type ContractBase = Omit<
           };
           readonly PropertyFee: {
             readonly fields: {
-              readonly amountYen: {
+              readonly amount: {
                 readonly nullable: false;
-                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/int4@1' };
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/int8number@1' };
               };
               readonly code: {
                 readonly nullable: false;
@@ -5574,13 +5522,7 @@ type ContractBase = Omit<
               };
               readonly name: {
                 readonly nullable: false;
-                readonly type: {
-                  readonly kind: 'valueObject';
-                  readonly plane: 'storage';
-                  readonly namespaceId: 'public';
-                  readonly entityKind: 'valueObject';
-                  readonly entityName: 'LocalizedText';
-                };
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/jsonb@1' };
               };
               readonly propertyId: {
                 readonly nullable: false;
@@ -5609,7 +5551,7 @@ type ContractBase = Omit<
               readonly table: 'PropertyFee';
               readonly namespaceId: 'public';
               readonly fields: {
-                readonly amountYen: { readonly column: 'amountYen' };
+                readonly amount: { readonly column: 'amount' };
                 readonly code: { readonly column: 'code' };
                 readonly id: { readonly column: 'id' };
                 readonly kind: { readonly column: 'kind' };
@@ -5625,9 +5567,9 @@ type ContractBase = Omit<
                 readonly nullable: false;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/date-string@1' };
               };
-              readonly nightlyRateYen: {
+              readonly nightlyRate: {
                 readonly nullable: false;
-                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/int4@1' };
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/int8number@1' };
               };
               readonly ratePlanId: {
                 readonly nullable: false;
@@ -5653,7 +5595,7 @@ type ContractBase = Omit<
               readonly namespaceId: 'public';
               readonly fields: {
                 readonly date: { readonly column: 'date' };
-                readonly nightlyRateYen: { readonly column: 'nightlyRateYen' };
+                readonly nightlyRate: { readonly column: 'nightlyRate' };
                 readonly ratePlanId: { readonly column: 'ratePlanId' };
               };
             };
@@ -5686,17 +5628,11 @@ type ContractBase = Omit<
               };
               readonly name: {
                 readonly nullable: false;
-                readonly type: {
-                  readonly kind: 'valueObject';
-                  readonly plane: 'storage';
-                  readonly namespaceId: 'public';
-                  readonly entityKind: 'valueObject';
-                  readonly entityName: 'LocalizedText';
-                };
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/jsonb@1' };
               };
-              readonly nightlyRateYen: {
+              readonly nightlyRate: {
                 readonly nullable: false;
-                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/int4@1' };
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/int8number@1' };
               };
               readonly refundable: {
                 readonly nullable: false;
@@ -5781,7 +5717,7 @@ type ContractBase = Omit<
                 readonly createdAt: { readonly column: 'createdAt' };
                 readonly id: { readonly column: 'id' };
                 readonly name: { readonly column: 'name' };
-                readonly nightlyRateYen: { readonly column: 'nightlyRateYen' };
+                readonly nightlyRate: { readonly column: 'nightlyRate' };
                 readonly refundable: { readonly column: 'refundable' };
                 readonly roomTypeId: { readonly column: 'roomTypeId' };
                 readonly updatedAt: { readonly column: 'updatedAt' };
@@ -5796,13 +5732,7 @@ type ContractBase = Omit<
               };
               readonly name: {
                 readonly nullable: false;
-                readonly type: {
-                  readonly kind: 'valueObject';
-                  readonly plane: 'storage';
-                  readonly namespaceId: 'public';
-                  readonly entityKind: 'valueObject';
-                  readonly entityName: 'LocalizedText';
-                };
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/jsonb@1' };
               };
               readonly sortOrder: {
                 readonly nullable: false;
@@ -5845,13 +5775,7 @@ type ContractBase = Omit<
               };
               readonly bodyTranslations: {
                 readonly nullable: true;
-                readonly type: {
-                  readonly kind: 'valueObject';
-                  readonly plane: 'storage';
-                  readonly namespaceId: 'public';
-                  readonly entityKind: 'valueObject';
-                  readonly entityName: 'LocalizedText';
-                };
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/jsonb@1' };
               };
               readonly id: {
                 readonly nullable: false;
@@ -5947,13 +5871,7 @@ type ContractBase = Omit<
               };
               readonly name: {
                 readonly nullable: false;
-                readonly type: {
-                  readonly kind: 'valueObject';
-                  readonly plane: 'storage';
-                  readonly namespaceId: 'public';
-                  readonly entityKind: 'valueObject';
-                  readonly entityName: 'LocalizedText';
-                };
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/jsonb@1' };
               };
               readonly propertyId: {
                 readonly nullable: false;
@@ -6032,13 +5950,7 @@ type ContractBase = Omit<
               };
               readonly description: {
                 readonly nullable: false;
-                readonly type: {
-                  readonly kind: 'valueObject';
-                  readonly plane: 'storage';
-                  readonly namespaceId: 'public';
-                  readonly entityKind: 'valueObject';
-                  readonly entityName: 'LocalizedText';
-                };
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/jsonb@1' };
               };
               readonly doubleBeds: {
                 readonly nullable: false;
@@ -6058,13 +5970,7 @@ type ContractBase = Omit<
               };
               readonly name: {
                 readonly nullable: false;
-                readonly type: {
-                  readonly kind: 'valueObject';
-                  readonly plane: 'storage';
-                  readonly namespaceId: 'public';
-                  readonly entityKind: 'valueObject';
-                  readonly entityName: 'LocalizedText';
-                };
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/jsonb@1' };
               };
               readonly propertyId: {
                 readonly nullable: false;
@@ -6315,16 +6221,6 @@ type ContractBase = Omit<
               { readonly name: 'released'; readonly value: 'released' },
             ];
           };
-          readonly LocaleCode: {
-            readonly codecId: 'pg/text@1';
-            readonly members: readonly [
-              { readonly name: 'en'; readonly value: 'en' },
-              { readonly name: 'ja'; readonly value: 'ja' },
-              { readonly name: 'zhCN'; readonly value: 'zh-CN' },
-              { readonly name: 'zhTW'; readonly value: 'zh-TW' },
-              { readonly name: 'ko'; readonly value: 'ko' },
-            ];
-          };
           readonly MessageKind: {
             readonly codecId: 'pg/text@1';
             readonly members: readonly [
@@ -6364,15 +6260,6 @@ type ContractBase = Omit<
               { readonly name: 'failed'; readonly value: 'failed' },
             ];
           };
-          readonly PaymentMethod: {
-            readonly codecId: 'pg/text@1';
-            readonly members: readonly [
-              { readonly name: 'card'; readonly value: 'card' },
-              { readonly name: 'alipay'; readonly value: 'alipay' },
-              { readonly name: 'wechat_pay'; readonly value: 'wechat_pay' },
-              { readonly name: 'kakao_pay'; readonly value: 'kakao_pay' },
-            ];
-          };
           readonly PaymentOperation: {
             readonly codecId: 'pg/text@1';
             readonly members: readonly [
@@ -6387,6 +6274,14 @@ type ContractBase = Omit<
             readonly members: readonly [
               { readonly name: 'sample'; readonly value: 'sample' },
               { readonly name: 'verified'; readonly value: 'verified' },
+            ];
+          };
+          readonly TaxRounding: {
+            readonly codecId: 'pg/text@1';
+            readonly members: readonly [
+              { readonly name: 'floor'; readonly value: 'floor' },
+              { readonly name: 'half_up'; readonly value: 'half_up' },
+              { readonly name: 'ceil'; readonly value: 'ceil' },
             ];
           };
           readonly TierKind: {
@@ -6445,13 +6340,6 @@ type ContractBase = Omit<
             { readonly name: 'converted'; readonly value: 'converted' },
             { readonly name: 'released'; readonly value: 'released' },
           ];
-          readonly LocaleCode: readonly [
-            { readonly name: 'en'; readonly value: 'en' },
-            { readonly name: 'ja'; readonly value: 'ja' },
-            { readonly name: 'zhCN'; readonly value: 'zh-CN' },
-            { readonly name: 'zhTW'; readonly value: 'zh-TW' },
-            { readonly name: 'ko'; readonly value: 'ko' },
-          ];
           readonly MessageKind: readonly [
             { readonly name: 'booking_confirmation'; readonly value: 'booking_confirmation' },
             { readonly name: 'booking_cancellation'; readonly value: 'booking_cancellation' },
@@ -6479,12 +6367,6 @@ type ContractBase = Omit<
             { readonly name: 'timed_out'; readonly value: 'timed_out' },
             { readonly name: 'failed'; readonly value: 'failed' },
           ];
-          readonly PaymentMethod: readonly [
-            { readonly name: 'card'; readonly value: 'card' },
-            { readonly name: 'alipay'; readonly value: 'alipay' },
-            { readonly name: 'wechat_pay'; readonly value: 'wechat_pay' },
-            { readonly name: 'kakao_pay'; readonly value: 'kakao_pay' },
-          ];
           readonly PaymentOperation: readonly [
             { readonly name: 'authorize'; readonly value: 'authorize' },
             { readonly name: 'capture'; readonly value: 'capture' },
@@ -6494,6 +6376,11 @@ type ContractBase = Omit<
           readonly ReviewSource: readonly [
             { readonly name: 'sample'; readonly value: 'sample' },
             { readonly name: 'verified'; readonly value: 'verified' },
+          ];
+          readonly TaxRounding: readonly [
+            { readonly name: 'floor'; readonly value: 'floor' },
+            { readonly name: 'half_up'; readonly value: 'half_up' },
+            { readonly name: 'ceil'; readonly value: 'ceil' },
           ];
           readonly TierKind: readonly [
             { readonly name: 'suite'; readonly value: 'suite' },
