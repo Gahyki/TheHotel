@@ -224,10 +224,11 @@ paymentGraceSeconds)` on the hold and its unreleased hold rows. If fewer rows th
 unreleased, the hold already lost rooms and the call is not made; nothing can then pay for the
 booking, so it is cancelled (`hold_expired`) and the answer is `failed` with that reason, the same
 answer every later retry gets (a resent attempt the provider never saw ends `failed` with
-`hold_expired`). Readers, writers and the sweep all go by `expiresAt`, so they agree that a payment
-in flight keeps its rooms. `resolveSettings` refuses a `paymentAttemptStaleSeconds` above
-`paymentGraceSeconds`, so an authorize from a crashed request keeps its rooms until it may be sent
-again.
+`hold_expired`; one it may have taken stays unsettled until `retrieve` answers, and each look-up
+that decides nothing moves its `requestedAt`). Readers, writers and the sweep all go by
+`expiresAt`, so they agree that a payment in flight keeps its rooms. `resolveSettings` refuses a
+`paymentAttemptStaleSeconds` above `paymentGraceSeconds`, so an authorize from a crashed request
+keeps its rooms until it may be sent again.
 
 `placeBooking` (hold -> payment -> confirm):
 
@@ -311,7 +312,8 @@ success goes through the conversion), captures, refunds and cancel_authorization
 `retrieve` then a resend with the same key. It takes the attempts that waited longest
 (`requestedAt`) first, at most `limit` (default 50) per run. `bookingId` limits it to one booking,
 so the consumer can run it right after a response. An attempt whose settling throws (an adapter that
-rejects, a bug) is counted in `failed` and passed to `onError`, and the run goes on with the others.
+rejects, a bug) is counted in `failed`, moves behind the others (its `requestedAt`) and is passed
+to `onError`, and the run goes on with the others.
 
 `cancelBooking` is staff-only for now (`CancelBookingInput.admin` is a `VerifiedAdmin`). It refuses
 with `PAYMENT_IN_PROGRESS` while an attempt is open or unsettled. One transaction cancels the
@@ -382,10 +384,11 @@ as the booking change (one per kind per booking). The confirmation is queued by 
 the cancellation by `cancelBooking`; a pending booking the system cancels (declines, expiry, a lost
 night) sends none, since the guest never had a confirmation. The payload is already in the guest's
 language, including each price line (fee names too), and its check-in time is the booking's own
-(from its policy snapshot). The greeting name is family name first only for Han, kana and Hangul
-names. The consumer runs `deliverPendingMessages` with its own `render` (copy and branding) and
-`MailTransport`; delivery claims rows with `SKIP LOCKED`, retries with backoff, and takes
-`bookingId` to deliver one booking's messages right away.
+(from its policy snapshot). The greeting name is family name first, with no space, only for a
+name whose letters are all Han, kana or Hangul (山田はなこ as well as 山田太郎). The consumer runs
+`deliverPendingMessages` with its own `render` (copy and branding) and `MailTransport`; delivery
+claims rows with `SKIP LOCKED`, retries with backoff, and takes `bookingId` to deliver one
+booking's messages right away.
 
 ## HTTP
 
@@ -410,7 +413,8 @@ at most 64 KiB of UTF-8.
   handler (`docs/consuming.md`).
 - `POST /bookings` and `POST /bookings/:id/payment` are idempotent (above); the latter takes
   `{ payment?, providerReturn? }`, where `providerReturn` is the provider's return query as string
-  pairs (at most 20; names up to 64, values up to 2,048 characters).
+  pairs (at most 20; names up to 64, values up to 2,048 characters). A `payment.token` is at most
+  2,048 characters.
 - After each successful write the API awaits `onChange(event, request)` with
   `{ type: 'hold_created', holdId }`, `{ type: 'hold_released', holdId }` or
   `{ type: 'booking_changed', bookingId, holdId }` (placing, paying, every admin booking action),

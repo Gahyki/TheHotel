@@ -754,6 +754,29 @@ describe('holds and bookings', () => {
     });
   });
 
+  it('takes a payment token of up to 2,048 characters that Postgres can store', async () => {
+    vi.mocked(place.placeBooking).mockResolvedValue({ outcome: 'confirmed', booking: bookingView });
+    const book = (token: unknown) =>
+      api().handle(
+        send('POST', '/bookings', {
+          holdId: HOLD_ID,
+          guest: guestBody(),
+          payment: { method: 'card', token },
+          acceptTerms: true,
+        }),
+      );
+    expect((await book('😀'.repeat(2048))).status).toBe(200);
+    expect(vi.mocked(place.placeBooking).mock.calls[0]?.[1].payment.token).toBe('😀'.repeat(2048));
+    for (const token of ['😀'.repeat(2049), 'tok\u0000x', 'tok\ud83dx']) {
+      const response = await book(token);
+      expect(response.status).toBe(400);
+      expect((await json(response)).error?.details).toEqual({
+        issues: [{ path: 'payment.token', code: 'VALIDATION_FAILED' }],
+      });
+    }
+    expect(place.placeBooking).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps every outcome field while dropping contact details', async () => {
     const declined: PlaceBookingResult = {
       outcome: 'declined',

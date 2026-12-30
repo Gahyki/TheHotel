@@ -4,14 +4,12 @@ import type {
   Locale,
   LocalizedText,
   LocalTime,
-  NameScript,
   PolicySnapshot,
 } from '../core/types.ts';
 import type { HotelTx } from '../db/client.ts';
 import { toJsonColumn } from '../db/json.ts';
 import { localize } from '../i18n/locale.ts';
 import type { PriceQuote } from '../pricing/types.ts';
-import { detectNameScript } from '../profiles/validation.ts';
 import type { BookingMessageLine, BookingMessagePayload, MessageKind } from './types.ts';
 
 export interface MessageSource {
@@ -49,18 +47,18 @@ export interface MessageSource {
   roomTypeName: LocalizedText;
 }
 
-const FAMILY_FIRST: ReadonlySet<NameScript> = new Set(['han', 'kana', 'hangul']);
+const FAMILY_FIRST =
+  /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Common}\p{Script=Inherited}]+$/u;
 
 /**
- * The name an email greets the guest by: Han, kana and Hangul names family name first with no
- * space, as written there; every other script (Latin, Cyrillic, Thai, Greek, ...) given name first.
+ * The name an email greets the guest by: a name whose letters are all Han, kana or Hangul (山田太郎,
+ * 山田はなこ, 김민준) family name first with no space, as written there; every other (Latin, Cyrillic,
+ * Thai, Greek, or mixed with one of them) given name first.
  */
 export function greetingName(booking: MessageSource['booking']): string {
   const given = booking.guestGivenName ?? booking.guestGivenNameLatin ?? '';
   const family = booking.guestFamilyName ?? booking.guestFamilyNameLatin ?? '';
-  return FAMILY_FIRST.has(detectNameScript(`${family}${given}`))
-    ? `${family}${given}`
-    : `${given} ${family}`.trim();
+  return FAMILY_FIRST.test(`${family}${given}`) ? `${family}${given}` : `${given} ${family}`.trim();
 }
 
 /** Readers of Japanese and Chinese get the address in Japanese; everyone else the romanized one. */

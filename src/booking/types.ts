@@ -29,7 +29,10 @@ export interface PaymentDeps extends HotelDeps {
 
 export interface PaymentInput {
   method: PaymentMethod;
-  /** Kept on the attempt: each resend of its key carries it; the same token again is a replay. */
+  /**
+   * Kept on the attempt: each resend of its key carries it; the same token again is a replay. At
+   * most 2,048 characters, none Postgres refuses (VALIDATION_FAILED at payment.token).
+   */
   token?: string | null;
 }
 
@@ -219,6 +222,6 @@ export interface ResolveResult {
   cancelled: number;
   captured: number;
   refunded: number;
-  /** Attempts whose settling threw; they are tried again on the next run. */
+  /** Attempts whose settling threw; a later run tries them again, after the others. */
   failed: number;
 }

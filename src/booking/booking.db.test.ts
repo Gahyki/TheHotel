@@ -296,7 +296,7 @@ describeDb('placeBooking and retryPayment', (database) => {
     expect(await s.free()).toBe(0);
   });
 
-  it('sends the guest, amount, method and booking to authorize', async () => {
+  it('sends the guest, amount, method, a token of the longest kind and booking to authorize', async () => {
     const s = await setup();
     const requests: unknown[] = [];
     const authorize = s.port.authorize;
@@ -307,14 +307,15 @@ describeDb('placeBooking and retryPayment', (database) => {
         return authorize(request);
       },
     };
-    const result = await s.place(await s.hold(), { payment: { method: 'alipay', token: 'tok_1' } });
+    const token = '😀'.repeat(2048);
+    const result = await s.place(await s.hold(), { payment: { method: 'alipay', token } });
     expect(requests).toEqual([
       {
         idempotencyKey: key(result.booking.id, 'authorize'),
         amountYen: TOTAL,
         currency: 'JPY',
         method: 'alipay',
-        paymentToken: 'tok_1',
+        paymentToken: token,
         bookingReference: result.booking.reference,
         description: `Test Property ${n}, 2028-02-28 to 2028-03-01`,
         customer: {
@@ -692,43 +693,54 @@ describeDb('placeBooking and retryPayment', (database) => {
     });
   });
 
-  it('keeps asking about an abandoned payment whose cancel failed until the provider answers', async () => {
-    const s = await setup();
-    s.port.queue('authorize', 'action_required');
-    s.port.queue('cancel_authorization', 'declined');
-    const placed = await s.place(await s.hold());
-    const bookingId = placed.booking.id;
-    s.clock.advance({ minutes: 15 });
-    const retrieve = s.port.retrieve;
-    vi.spyOn(s.port, 'retrieve').mockImplementationOnce(retrieve).mockResolvedValueOnce(TIMED_OUT);
-    const release = s.port.pause('cancel_authorization');
-    const resolving = resolvePendingPayments(s.deps);
-    await vi.waitFor(() => expect(s.calls('cancel_authorization')).toHaveLength(1));
-    s.port.completeAction(key(bookingId, 'authorize'), 'success');
-    release();
-    await resolving;
-    expect((await getBooking(s.deps, bookingId)).payment.attempts).toMatchObject([
-      { operation: 'authorize', status: 'failed', errorCode: 'action_expired', retryable: true },
-      { operation: 'cancel_authorization', status: 'declined' },
-    ]);
-    expect(await resolvePendingPayments(s.deps)).toMatchObject({ settled: 2, cancelled: 0 });
-    expect(await s.attempts(bookingId)).toEqual([
-      ['authorize', 1, 'succeeded'],
-      ['cancel_authorization', 1, 'declined'],
-      ['cancel_authorization', 2, 'succeeded'],
-    ]);
-    expect(s.port.applied('cancel_authorization')).toEqual([
-      key(bookingId, 'cancel_authorization', 2),
-    ]);
-    const calls = s.port.calls.length;
-    await resolvePendingPayments(s.deps);
-    expect(s.port.calls.length).toBe(calls);
-    expect(await getBooking(s.deps, bookingId)).toMatchObject({
-      status: 'cancelled',
-      cancellation: { code: 'hold_expired' },
-      payment: { paidYen: 0, refundedYen: 0 },
-    });
-  });
+  it.each([
+    ['times out', TIMED_OUT],
+    ['fails', LOOKUP_FAILED],
+  ])(
+    'keeps asking about an abandoned payment whose cancel failed while its lookup %s',
+    async (_, lookup) => {
+      const s = await setup();
+      s.port.queue('authorize', 'action_required');
+      s.port.queue('cancel_authorization', 'declined');
+      const placed = await s.place(await s.hold());
+      const bookingId = placed.booking.id;
+      s.clock.advance({ minutes: 15 });
+      const retrieve = s.port.retrieve;
+      vi.spyOn(s.port, 'retrieve').mockImplementationOnce(retrieve).mockResolvedValueOnce(lookup);
+      const release = s.port.pause('cancel_authorization');
+      const resolving = resolvePendingPayments(s.deps);
+      await vi.waitFor(() => expect(s.calls('cancel_authorization')).toHaveLength(1));
+      s.port.completeAction(key(bookingId, 'authorize'), 'success');
+      release();
+      await resolving;
+      expect((await getBooking(s.deps, bookingId)).payment.attempts).toMatchObject([
+        { operation: 'authorize', status: 'failed', errorCode: 'action_expired', retryable: true },
+        { operation: 'cancel_authorization', status: 'declined' },
+      ]);
+      const authorize = await s.db.orm.public.PaymentAttempt.where({
+        bookingId,
+        operation: 'authorize',
+      }).first();
+      expect(authorize?.requestedAt).toEqual(s.clock.now());
+      expect(await resolvePendingPayments(s.deps)).toMatchObject({ settled: 2, cancelled: 0 });
+      expect(await s.attempts(bookingId)).toEqual([
+        ['authorize', 1, 'succeeded'],
+        ['cancel_authorization', 1, 'declined'],
+        ['cancel_authorization', 2, 'succeeded'],
+      ]);
+      expect(s.port.applied('cancel_authorization')).toEqual([
+        key(bookingId, 'cancel_authorization', 2),
+      ]);
+      const calls = s.port.calls.length;
+      await resolvePendingPayments(s.deps);
+      expect(s.port.calls.length).toBe(calls);
+      expect(await getBooking(s.deps, bookingId)).toMatchObject({
+        status: 'cancelled',
+        cancellation: { code: 'hold_expired' },
+        payment: { paidYen: 0, refundedYen: 0 },
+      });
+    },
+  );
 
   it('waits for the guest at the wallet after a failed cancel and stops once they give up', async () => {
     const s = await setup();
@@ -1174,13 +1186,19 @@ describeDb('placeBooking and retryPayment', (database) => {
     });
   });
 
-  it('refuses a moved price, an expired or released hold, unaccepted terms and an unknown method', async () => {
+  it('refuses a moved price, an expired or released hold, unaccepted terms and a bad payment', async () => {
     const s = await setup({ total: 3 });
     const holdId = await s.hold({ clientKey: 'c'.repeat(64) });
     expect(await failure(s.place(holdId, { acceptTerms: false }))).toBe('VALIDATION_FAILED');
     expect(await failure(s.place(holdId, { payment: { method: 'paypal' as 'card' } }))).toBe(
       'VALIDATION_FAILED',
     );
+    for (const token of ['tok\u0000x', 'tok\ud83dx', '😀'.repeat(2049)]) {
+      await expect(s.place(holdId, { payment: { method: 'card', token } })).rejects.toMatchObject({
+        code: 'VALIDATION_FAILED',
+        details: { issues: [{ path: 'payment.token', code: 'VALIDATION_FAILED' }] },
+      });
+    }
     expect(await failure(s.place(holdId, { guest: guestInput({ givenNameLatin: null }) }))).toBe(
       'VALIDATION_FAILED',
     );
@@ -1460,6 +1478,54 @@ describeDb('placeBooking and retryPayment', (database) => {
     s.clock.advance({ seconds: 1 });
     expect(await resolvePendingPayments(s.deps, { limit: 3 })).toMatchObject({ refunded: 1 });
     expect((await getBooking(s.deps, bookingId)).payment.refundedYen).toBe(TOTAL);
+  });
+
+  it('puts timed-out payments of cancelled bookings whose lookups decide nothing behind a refund', async () => {
+    const s = await setup({ total: 4 });
+    s.port.queue('authorize', 'timeout', 'timeout', 'timeout');
+    const unknown: string[] = [];
+    for (let i = 0; i < 3; i++) {
+      unknown.push(key((await s.place(await s.hold())).booking.id, 'authorize'));
+    }
+    s.clock.advance({ minutes: 16 });
+    expect(await sweepExpiredHolds(s.deps)).toEqual({ released: 3 });
+    const retrieve = s.port.retrieve;
+    vi.spyOn(s.port, 'retrieve').mockImplementation((request) =>
+      unknown.includes(request.idempotencyKey) ? Promise.resolve(TIMED_OUT) : retrieve(request),
+    );
+    expect(await resolvePendingPayments(s.deps)).toMatchObject({ settled: 0, cancelled: 3 });
+    const bookingId = (await s.place(await s.hold())).booking.id;
+    s.clock.advance({ seconds: 1 });
+    s.port.queue('refund', 'timeout');
+    await cancelBooking(s.deps, { bookingId, admin: await createTestAdmin() });
+    s.clock.advance({ seconds: 1 });
+    expect(await resolvePendingPayments(s.deps, { limit: 3 })).toMatchObject({ refunded: 0 });
+    s.clock.advance({ seconds: 1 });
+    expect(await resolvePendingPayments(s.deps, { limit: 3 })).toMatchObject({ refunded: 1 });
+    expect((await getBooking(s.deps, bookingId)).payment.refundedYen).toBe(TOTAL);
+    expect(s.calls('authorize')).toHaveLength(4);
+  });
+
+  it('puts an attempt whose adapter call rejects behind the others', async () => {
+    const s = await setup({ total: 2 });
+    s.port.queue('authorize', 'timeout', 'timeout');
+    const first = (await s.place(await s.hold())).booking.id;
+    s.clock.advance({ seconds: 1 });
+    const second = (await s.place(await s.hold())).booking.id;
+    s.clock.advance({ seconds: 1 });
+    const retrieve = s.port.retrieve;
+    vi.spyOn(s.port, 'retrieve').mockImplementation((request) =>
+      request.idempotencyKey === key(first, 'authorize')
+        ? Promise.reject(new Error('adapter bug'))
+        : retrieve(request),
+    );
+    expect(await resolvePendingPayments(s.deps, { limit: 1 })).toMatchObject({ failed: 1 });
+    expect(await resolvePendingPayments(s.deps, { limit: 1 })).toMatchObject({
+      confirmed: 1,
+      failed: 0,
+    });
+    expect((await getBooking(s.deps, second)).status).toBe('confirmed');
+    expect(await s.attempts(first)).toEqual([['authorize', 1, 'timed_out']]);
   });
 });
 

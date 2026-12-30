@@ -274,7 +274,7 @@ TheHotel resends a key whenever an answer is unknown, so each answer has to say 
   the provider never saw the key. A lookup that fails answers `timeout` or `error`; TheHotel never
   takes either as the record and sends the same key again instead.
 - Reject only on a programming error. The resolver counts such a rejection in `failed`, passes it
-  to `onError`, and settles the other attempts.
+  to `onError`, moves that attempt behind the others and settles the rest.
 
 `retrieve` reports the provider's record for a key, including an open action. It gets the
 attempt's `providerReference`, `method` and `amountYen`, and for an authorize the `providerReturn`
@@ -350,8 +350,8 @@ export.
   });
   ```
 
-  `onError` is the place to log an attempt the resolver could not settle (its adapter threw); the
-  next run tries it again.
+  `onError` is the place to log an attempt the resolver could not settle (its adapter threw); a
+  later run tries it again, after the attempts that waited longer.
 
 ## What was proven
 

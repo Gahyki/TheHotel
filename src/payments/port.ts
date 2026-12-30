@@ -2,6 +2,8 @@ import type { Yen } from '../core/types.ts';
 
 export const PAYMENT_METHODS = ['card', 'alipay', 'wechat_pay', 'kakao_pay'] as const;
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
+/** Characters a payment token may have; it is stored with its attempt. */
+export const PAYMENT_TOKEN_MAX_LENGTH = 2_048;
 
 export type PaymentOperation = 'authorize' | 'capture' | 'cancel_authorization' | 'refund';
 

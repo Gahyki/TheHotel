@@ -178,12 +178,16 @@ describe('buildBookingMessagePayload', () => {
 });
 
 describe('greetingName', () => {
-  it('puts the family name first only for Han, kana and Hangul names', () => {
+  it('puts the family name first only for names written in Han, kana and Hangul', () => {
     const name = (guestGivenName: string, guestFamilyName: string) =>
       greetingName(source({ guestGivenName, guestFamilyName }).booking);
     expect(greetingName(source().booking)).toBe('김민준');
     expect(name('太郎', '山田')).toBe('山田太郎');
     expect(name('はなこ', 'さとう')).toBe('さとうはなこ');
+    expect(name('はなこ', '山田')).toBe('山田はなこ');
+    expect(name('エミ', '田中')).toBe('田中エミ');
+    expect(name('ユーリ', '佐々木')).toBe('佐々木ユーリ');
+    expect(name('Emi', '田中')).toBe('Emi 田中');
     expect(name('Anna', 'Müller')).toBe('Anna Müller');
     expect(name('Иван', 'Иванов')).toBe('Иван Иванов');
     expect(name('สมชาย', 'ใจดี')).toBe('สมชาย ใจดี');

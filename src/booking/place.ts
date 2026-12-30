@@ -1,5 +1,5 @@
 import { and, or } from '@prisma/orm-postgres/orm-client';
-import { HotelError, validationError } from '../core/errors.ts';
+import { type FieldIssue, HotelError, validationError } from '../core/errors.ts';
 import type { HotelSettings } from '../core/settings.ts';
 import type { IsoDate } from '../core/types.ts';
 import type { HotelTx } from '../db/client.ts';
@@ -18,6 +18,7 @@ import {
   DECLINE_CODES,
   type DeclineCode,
   PAYMENT_METHODS,
+  PAYMENT_TOKEN_MAX_LENGTH,
   type PaymentMethod,
   type ProviderReturn,
 } from '../payments/port.ts';
@@ -25,6 +26,7 @@ import { quoteRatePlan } from '../pricing/load.ts';
 import { ensureProfileForBooking } from '../profiles/store.ts';
 import type { ValidGuest } from '../profiles/types.ts';
 import { validateGuestInput } from '../profiles/validation.ts';
+import { isStorableText } from '../search/views.ts';
 import { type AttemptRow, casAttempt, insertAttempt, lastAttempt } from './attempts.ts';
 import { type BookingRow, loadBookingRow, withBookingLocked } from './records.ts';
 import { generateBookingReference } from './reference.ts';
@@ -48,14 +50,25 @@ import type {
 } from './types.ts';
 import { loadBookingView } from './view.ts';
 
+/** A known method, and a token of at most PAYMENT_TOKEN_MAX_LENGTH characters Postgres stores. */
 function parsePayment(payment: PaymentInput | undefined): {
   method: PaymentMethod;
   token: string | null;
 } {
+  const issues: FieldIssue[] = [];
   if (!(PAYMENT_METHODS as readonly unknown[]).includes(payment?.method)) {
-    throw validationError([{ path: 'payment.method', code: 'VALIDATION_FAILED' }]);
+    issues.push({ path: 'payment.method', code: 'VALIDATION_FAILED' });
   }
-  return { method: payment?.method as PaymentMethod, token: payment?.token ?? null };
+  const token = payment?.token ?? null;
+  const storable =
+    typeof token === 'string' &&
+    [...token].length <= PAYMENT_TOKEN_MAX_LENGTH &&
+    isStorableText(token);
+  if (token !== null && !storable) {
+    issues.push({ path: 'payment.token', code: 'VALIDATION_FAILED' });
+  }
+  if (issues.length > 0) throw validationError(issues);
+  return { method: payment?.method as PaymentMethod, token };
 }
 
 function parseProviderReturn(value: unknown): ProviderReturn | null {
@@ -338,6 +351,17 @@ export async function retryPayment(
   return answer(deps, booking.id);
 }
 
+/** Best effort: moves an attempt whose settling threw behind the others (its requestedAt). */
+async function deferAttempt(deps: PaymentDeps, attempt: AttemptRow): Promise<void> {
+  try {
+    await withBookingLocked(deps.db, attempt.bookingId, (tx) =>
+      casAttempt(tx, attempt, { requestedAt: deps.clock.now() }),
+    );
+  } catch {
+    // It keeps its place; the next run tries it again.
+  }
+}
+
 /**
  * Background settlement of every unsettled attempt and every open one older than
  * paymentAttemptStaleSeconds: authorizations of pending bookings,
@@ -356,8 +380,8 @@ export async function retryPayment(
  * on its key gives a final answer: a success is a late success on a cancelled booking and is undone
  * (refund when captured, a new cancel_authorization otherwise).
  * refundedYen and paidYen change only on a success. `bookingId` limits it to one booking. An
- * attempt whose settling throws (an adapter that rejects, a bug) is counted in `failed` and
- * reported to options.onError, and the others still run.
+ * attempt whose settling throws (an adapter that rejects, a bug) is counted in `failed`, moves
+ * behind the others (requestedAt) and is reported to options.onError, and the others still run.
  */
 export async function resolvePendingPayments(
   deps: PaymentDeps,
@@ -384,6 +408,7 @@ export async function resolvePendingPayments(
       else await settleOpenFollowUp(ctx, attempt);
     } catch (error) {
       ctx.tally.failed += 1;
+      await deferAttempt(deps, attempt);
       const { bookingId, operation, attemptNo } = attempt;
       try {
         options.onError?.(error, { bookingId, operation, attemptNo });

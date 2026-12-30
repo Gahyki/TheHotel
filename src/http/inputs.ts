@@ -3,7 +3,11 @@ import type { PaymentInput } from '../booking/types.ts';
 import type { Locale, Occupancy, Stay } from '../core/types.ts';
 import { parseStay } from '../dates/calendar.ts';
 import { isLocale } from '../i18n/locale.ts';
-import { PAYMENT_METHODS, type ProviderReturn } from '../payments/port.ts';
+import {
+  PAYMENT_METHODS,
+  PAYMENT_TOKEN_MAX_LENGTH,
+  type ProviderReturn,
+} from '../payments/port.ts';
 import type { GuestInput } from '../profiles/types.ts';
 import { isStorableText } from '../search/views.ts';
 import { Fields, type JsonObject } from './parse.ts';
@@ -115,6 +119,7 @@ function paymentInput(parent: Fields, body: JsonObject): PaymentInput {
   const method = fields.string('method', true);
   if (!(PAYMENT_METHODS as readonly string[]).includes(method)) fields.issue('method');
   const token = fields.nullableString('token') ?? null;
+  if (token !== null && !storable(token, PAYMENT_TOKEN_MAX_LENGTH)) fields.issue('token');
   return { method: method as PaymentInput['method'], token };
 }
 

@@ -195,8 +195,9 @@ async function onAuthorized(
  * Resends an unsettled or stale authorize with its own key, token and amount, after the payment
  * grace. When the rooms are gone it is not sent again: a pending booking is cancelled
  * (hold_expired). The attempt then ends (errorCode hold_expired) only if the provider never saw the
- * key (`unseen`); after an inconclusive lookup it stays unsettled, so a payment that went through
- * after all is undone once retrieve reports it.
+ * key (`unseen`); after an inconclusive lookup it stays unsettled and its requestedAt moves, so a
+ * payment that went through after all is undone once retrieve reports it, and it waits behind the
+ * others meanwhile.
  */
 async function resendAuthorize(
   ctx: PayContext,
@@ -219,7 +220,7 @@ async function resendAuthorize(
           retryable: false,
           completedAt: now,
         };
-        if (unseen && !(await casAttempt(tx, attempt, ended))) return null;
+        if (!(await casAttempt(tx, attempt, unseen ? ended : { requestedAt: now }))) return null;
         if (pending) {
           await releaseAndCancel(tx, hold, booking, {
             by: 'system',
