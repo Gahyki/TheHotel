@@ -17,8 +17,11 @@ export interface SearchQuery {
   area?: string;
   stay: Stay;
   occupancy: Occupancy;
-  /** Keeps room types whose tier class is this or better (tierKindAtLeast); omit for every tier. */
-  minTier?: TierKind;
+  /**
+   * A tier id (TierView.id): keeps room types whose tier is this one or better (tierAtLeast). In
+   * that tier's property its ladder decides, elsewhere the class (kind). Omit for every tier.
+   */
+  minTier?: string;
 }
 
 /** A region or an area: its code (as used in URLs and SearchQuery) and its name. */
@@ -48,10 +51,11 @@ export interface RatingSummary {
   includesSamples: boolean;
 }
 
+/** One step of a property's own ladder. Show guests its name; kind is the cross-property class. */
 export interface TierView {
   id: string;
   kind: TierKind;
-  /** 0 is the top tier (always Double King). */
+  /** 0 is the property's top tier. */
   rank: number;
   code: string;
   name: LocalizedText;
@@ -147,7 +151,7 @@ export interface PropertyDetail {
   timezone: 'Asia/Tokyo';
   checkInTime: string;
   checkOutTime: string;
-  /** Ordered top first: tiers[0] is the Double King tier. */
+  /** The property's ladder, top first: tiers[0] is its top tier. */
   tiers: TierView[];
   roomTypes: RoomTypeView[];
   amenities: AmenityView[];

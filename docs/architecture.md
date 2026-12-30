@@ -71,12 +71,17 @@ Rules the database itself enforces:
   keyed by their URL code (`^[a-z][a-z0-9-]*$`) and carry a localized name and a sort order.
   `NearbyPlace` rows (beach, supermarket, ...) have a localized name, coordinates in Japan, and 1 to
   600 minutes `on_foot` or by `drive`.
-- Tiers are ranked per property; rank 0 is the top and is Double King, and only Double King is rank 0
-  (`("kind" = 'double_king') = ("rank" = 0)`, unique `(propertyId, rank)`). A room type carries its
-  tier's kind through a composite foreign key, and a Double King room type has exactly two king beds.
-  A tier's kind is also its cross-property class, best first `double_king > suite > deluxe >
-  superior > standard`; that every property has its Double King tier and that the class never rises
-  as rank goes down is checked in code (`assertTierLadder`).
+- Each property has its own tier ladder: rank 0 is its top tier, one tier per rank (unique
+  `(propertyId, rank)`, `rank >= 0`), and the property names every tier itself (localized `name`,
+  e.g. Royal Family Suite > Large Family Suite > Family Suite). A room type's tier belongs to the
+  room type's own property (foreign key on `(tierId, propertyId)`), so a property never borrows
+  another's ladder. A tier also has a class (`kind`), best first `suite > deluxe > superior >
+  standard`, which guests never see; it only lets search compare tiers of different properties. Any
+  class may be on top. That ranks run 0, 1, 2, ... without gaps and that the class never rises as
+  rank goes down is checked in code (`assertTierLadder`, run by `insertPropertyFixture`).
+- The spec puts "Double King" on top of every property. By the owner's decision (2026-12-30) each
+  property names its own top tier instead: a property shows "Double King" only if it names a tier so
+  (the demo seed's Chatan property does), and no bed mix is tied to a tier.
 - A refundable rate plan has a cancellation policy; a non-refundable one has none.
 - `InventoryDay.allocated <= total`: overselling is impossible (next section).
 - A `NightAllocation` has exactly one owner: a hold row has `expiresAt` and no `bookingId`, a booked
@@ -389,7 +394,15 @@ area names, coordinates, cover photo (the property photo, not a room's, with the
 `sortOrder`) and rating, plus one rating over all of them, for a home page, a map or a region
 select. `searchProperties` needs a stay and returns only properties with free rooms.
 `getPropertyDetail` adds tiers, room types, amenities, photos and `nearby` places, and live offers
-when a stay is given. `getPropertyCalendar` reports, per night of a range of up to 92 nights, the
+when a stay is given.
+
+Search's `minTier` is a tier id (`TierView.id`), "this tier or better" (`tierAtLeast`): in that
+tier's own property, the tier and those ranked above it; in every other property, the tiers whose
+class is the chosen tier's class or better. So a site with one building offers its own tier names
+and gets exactly its ladder, and once buildings with other ladders exist the same choice reaches
+them through the classes their tiers were given. An id that names no tier is `VALIDATION_FAILED`
+(`minTier`). Ranks alone cannot compare ladders of different lengths, and tier codes need not be
+shared, so neither is used across properties. `getPropertyCalendar` reports, per night of a range of up to 92 nights, the
 room types open for an occupancy and the lowest nightly "from" price with consumption tax (before
 fees), so a date picker can grey out sold-out nights. Ratings are always computed from stored
 reviews; `includesSamples` says when sample reviews are among them.
@@ -479,11 +492,13 @@ flight (`pause`) so that a second call with the same key gets `idempotency_key_i
 every `retrieve` request.
 
 A whole site seeds through the same layer: `buildPropertyFixture` (names, check-in and check-out
-times, regions and areas, tier names, room types with any bed mix), `insertPropertyFixture` (one
-statement per table; a shared region or area is created once), `insertAmenities`,
-`insertPropertyContent` (amenity links, photos, reviews, nearby places, rate days), batched
-`insertInventory` (many ranges, 1,000 nights per statement) and `insertBookingFixture`. The demo
-seed (`seedDemoData`) is built from them, and a site's own seed uses them the same way.
+times, regions and areas, the tier ladder top first with each tier's class and name, room types
+with any bed mix), `insertPropertyFixture` (one statement per table; a shared region or area is
+created once), `insertAmenities`, `insertPropertyContent` (amenity links, photos, reviews, nearby
+places, rate days), batched `insertInventory` (many ranges, 1,000 nights per statement) and
+`insertBookingFixture`. The demo seed (`seedDemoData`) is built from them, with three ladders whose
+top tiers are Double King, Grand Loft (a deluxe-class top) and Reef Villa, and a site's own seed
+uses them the same way.
 
 ## Changing shared files
 

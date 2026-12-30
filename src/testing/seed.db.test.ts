@@ -65,7 +65,11 @@ describeDb('seedDemoData', (database) => {
     expect(result.hits.map((hit) => hit.slug)).toEqual(
       seed.properties.map((property) => property.property.slug),
     );
-    expect(result.hits[0]?.offers[0]?.tier.kind).toBe('double_king');
+    expect(result.hits.map((hit) => hit.offers[0]?.tier.name.en)).toEqual([
+      'Double King',
+      'Grand Loft',
+      'Reef Villa',
+    ]);
   });
 
   it('has same-day rooms and fully booked nights that search leaves out', async () => {

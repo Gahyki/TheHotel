@@ -15,7 +15,7 @@ export const errors: Record<ErrorCode, string> = {
   EMAIL_INVALID: '請輸入有效的電子郵件地址。',
   PHONE_INVALID: '請輸入包含國碼（例如 +886）的有效電話號碼。',
   CANCELLATION_RULES_INVALID: '取消政策無效，請檢查每個時段的小時數和收費比例。',
-  TIER_LADDER_INVALID: '房型等級順序無效，最高等級必須是雙特大床房。',
+  TIER_LADDER_INVALID: '房型等級順序無效，請從最高等級起依次排列，不要留空缺。',
   PROPERTY_NOT_FOUND: '找不到此住宿。',
   ROOM_TYPE_NOT_FOUND: '找不到此房型。',
   RATE_PLAN_NOT_FOUND: '此價格方案已不再提供。',

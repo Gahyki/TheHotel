@@ -17,7 +17,7 @@ export const errors: Record<ErrorCode, string> = {
   PHONE_INVALID: '国番号(例: +81)を含む有効な電話番号を入力してください。',
   CANCELLATION_RULES_INVALID:
     'キャンセルポリシーの設定が正しくありません。各期間の時間とキャンセル料を確認してください。',
-  TIER_LADDER_INVALID: '客室ランクの順序が正しくありません。最上位はダブルキングにしてください。',
+  TIER_LADDER_INVALID: '客室ランクの順序が正しくありません。最上位から欠番なく順に並べてください。',
   PROPERTY_NOT_FOUND: 'この施設が見つかりませんでした。',
   ROOM_TYPE_NOT_FOUND: 'この客室が見つかりませんでした。',
   RATE_PLAN_NOT_FOUND: 'この料金プランは現在提供していません。',

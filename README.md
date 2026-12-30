@@ -1,7 +1,7 @@
 # TheHotel
 
-A host-neutral TypeScript library for booking hotel rooms in Japan: properties and room tiers
-(Double King always on top), inventory with holds that cannot oversell, prices in integer yen with
+A host-neutral TypeScript library for booking hotel rooms in Japan: properties with tier ladders
+they name themselves, inventory with holds that cannot oversell, prices in integer yen with
 consumption tax, cancellation policies evaluated in Asia/Tokyo, guest profiles, an email outbox, and
 HTTP handlers that take a standard `Request` and return a standard `Response`. It stores data in
 Postgres through Prisma 8. It has no UI, no deployment and no login; a site such as ArahaStay

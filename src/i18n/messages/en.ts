@@ -18,7 +18,8 @@ export const errors: Record<ErrorCode, string> = {
   PHONE_INVALID: 'Please enter a valid phone number with its country code, for example +81.',
   CANCELLATION_RULES_INVALID:
     'This cancellation policy is not valid. Please check the hours and the charge of each window.',
-  TIER_LADDER_INVALID: 'The room tiers are not in a valid order. Double King must be the top tier.',
+  TIER_LADDER_INVALID:
+    'The room tiers are not in a valid order. Rank them from the top, without gaps.',
   PROPERTY_NOT_FOUND: 'We could not find this property.',
   ROOM_TYPE_NOT_FOUND: 'We could not find this room.',
   RATE_PLAN_NOT_FOUND: 'This rate is no longer offered.',

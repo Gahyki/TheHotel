@@ -1,7 +1,7 @@
 import type { HotelDeps } from '../core/deps.ts';
 import { isHotelError } from '../core/errors.ts';
-import { tierKindAtLeast } from '../core/tiers.ts';
-import type { LocalizedText, LocalTime, Occupancy, Stay, TierKind } from '../core/types.ts';
+import { type TierPlace, tierAtLeast } from '../core/tiers.ts';
+import type { LocalizedText, LocalTime, Occupancy, Stay } from '../core/types.ts';
 import { getAvailability } from '../inventory/availability.ts';
 import { type PlanWithPolicy, planPolicy } from '../inventory/hold-view.ts';
 import { fitsOccupancy } from '../inventory/occupancy.ts';
@@ -15,7 +15,7 @@ export interface OfferRequest {
   properties: ReadonlyArray<{ id: string; checkInTime: string }>;
   stay: Stay;
   occupancy: Occupancy;
-  minTier?: TierKind;
+  minTier?: TierPlace;
 }
 
 /**
@@ -52,7 +52,7 @@ export async function findOffers(
   ).filter(
     (room) =>
       fitsOccupancy(room.maxGuests, request.occupancy) &&
-      (request.minTier === undefined || tierKindAtLeast(room.tierKind, request.minTier)),
+      (request.minTier === undefined || tierAtLeast(room.tier, request.minTier)),
   );
   const availability = await getAvailability(deps, {
     roomTypeIds: roomTypes.map((room) => room.id),

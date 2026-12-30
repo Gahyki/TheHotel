@@ -19,7 +19,7 @@ const d = (value: string) => value as IsoDate;
 describeDb('site seeding helpers', (database) => {
   const first = buildPropertyFixture({ n: 11, area: { code: 'chatan', name: sameText('Chatan') } });
   const second = buildPropertyFixture({ n: 12, area: { code: 'chatan', name: sameText('Other') } });
-  const [doubleKing, twin] = first.roomTypes;
+  const [suite, twin] = first.roomTypes;
 
   it('shares one region and area between properties and keeps the first names', async () => {
     const { db } = database();
@@ -46,17 +46,17 @@ describeDb('site seeding helpers', (database) => {
 
   it('inserts long inventory ranges for several room types in batches', async () => {
     const { db } = database();
-    if (!doubleKing || !twin) throw new Error('fixture shape');
+    if (!suite || !twin) throw new Error('fixture shape');
     const from = d('2026-12-29');
     const inserted = await insertInventory(db, [
-      { roomTypeId: doubleKing.id, from, to: addDays(from, 540), total: 2 },
+      { roomTypeId: suite.id, from, to: addDays(from, 540), total: 2 },
       { roomTypeId: twin.id, from, to: addDays(from, 540), total: 3, stopSell: true },
     ]);
     expect(inserted).toBe(1080);
     const [dk, tw] = await getAvailability(
       { db, clock: createTestClock() },
       {
-        roomTypeIds: [doubleKing.id, twin.id],
+        roomTypeIds: [suite.id, twin.id],
         stay: { checkIn: d('2028-02-28'), checkOut: d('2028-03-01') },
       },
     );
@@ -66,7 +66,7 @@ describeDb('site seeding helpers', (database) => {
 
   it('loads amenities, photos, reviews, nearby places and rate days for a property', async () => {
     const { db } = database();
-    if (!doubleKing) throw new Error('fixture shape');
+    if (!suite) throw new Error('fixture shape');
     const amenity = (n: number, code: string) => ({
       id: fixtureId('amenity', n),
       code,
@@ -80,7 +80,7 @@ describeDb('site seeding helpers', (database) => {
     await insertPropertyContent(db, {
       propertyId: first.property.id,
       amenityCodes: ['parking', 'kitchen'],
-      roomTypeAmenityCodes: { [doubleKing.id]: ['kitchen', 'washer'] },
+      roomTypeAmenityCodes: { [suite.id]: ['kitchen', 'washer'] },
       photos: [
         {
           id: fixtureId('photo', 1),
@@ -91,11 +91,11 @@ describeDb('site seeding helpers', (database) => {
         },
         {
           id: fixtureId('photo', 2),
-          roomTypeId: doubleKing.id,
+          roomTypeId: suite.id,
           src: '/photos/dk.jpg',
           width: 1200,
           height: 800,
-          alt: sameText('Double King'),
+          alt: sameText('Suite'),
         },
       ],
       reviews: [
@@ -127,13 +127,13 @@ describeDb('site seeding helpers', (database) => {
     expect(await orm.PropertyAmenity.where({ propertyId: first.property.id }).all()).toHaveLength(
       2,
     );
-    expect(await orm.RoomTypeAmenity.where({ roomTypeId: doubleKing.id }).all()).toHaveLength(2);
+    expect(await orm.RoomTypeAmenity.where({ roomTypeId: suite.id }).all()).toHaveLength(2);
     const photos = await orm.Photo.where({ propertyId: first.property.id })
       .orderBy((p) => p.sortOrder.asc())
       .all();
     expect(photos.map((photo) => [photo.sortOrder, photo.roomTypeId])).toEqual([
       [0, null],
-      [1, doubleKing.id],
+      [1, suite.id],
     ]);
     expect(await orm.Review.where({ propertyId: first.property.id }).all()).toHaveLength(1);
     expect(await orm.NearbyPlace.where({ propertyId: first.property.id }).first()).toMatchObject({
@@ -170,7 +170,7 @@ describeDb('site seeding helpers', (database) => {
 
   it('expires a hold at once, so its rooms read as free before any sweep', async () => {
     const { db } = database();
-    if (!doubleKing) throw new Error('fixture shape');
+    if (!suite) throw new Error('fixture shape');
     const ratePlan = first.ratePlans[0];
     if (!ratePlan) throw new Error('fixture shape');
     const clock = createTestClock();
@@ -178,7 +178,7 @@ describeDb('site seeding helpers', (database) => {
     const later = new Date(clock.now().getTime() + 15 * 60_000);
     const hold = await db.orm.public.Hold.create({
       propertyId: first.property.id,
-      roomTypeId: doubleKing.id,
+      roomTypeId: suite.id,
       ratePlanId: ratePlan.id,
       checkIn: stay.checkIn,
       checkOut: stay.checkOut,
@@ -191,7 +191,7 @@ describeDb('site seeding helpers', (database) => {
     });
     for (const date of [stay.checkIn, d('2028-02-29')]) {
       const day = await db.orm.public.InventoryDay.where({
-        roomTypeId: doubleKing.id,
+        roomTypeId: suite.id,
         date,
       }).first();
       if (!day) throw new Error('missing day');
@@ -205,8 +205,7 @@ describeDb('site seeding helpers', (database) => {
       });
     }
     const available = async () =>
-      (await getAvailability({ db, clock }, { roomTypeIds: [doubleKing.id], stay }))[0]
-        ?.availableRooms;
+      (await getAvailability({ db, clock }, { roomTypeIds: [suite.id], stay }))[0]?.availableRooms;
     expect(await available()).toBe(0);
     await expireHoldNow(db, hold.id, clock.now());
     expect(await available()).toBe(2);

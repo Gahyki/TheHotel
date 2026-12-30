@@ -411,10 +411,6 @@
             "codecId": "pg/text@1",
             "members": [
               {
-                "name": "double_king",
-                "value": "double_king"
-              },
-              {
                 "name": "suite",
                 "value": "suite"
               },
@@ -4110,13 +4106,11 @@
                 "on": {
                   "localFields": [
                     "id",
-                    "propertyId",
-                    "kind"
+                    "propertyId"
                   ],
                   "targetFields": [
                     "tierId",
-                    "propertyId",
-                    "tierKind"
+                    "propertyId"
                   ]
                 },
                 "to": {
@@ -4272,19 +4266,6 @@
                   "kind": "scalar"
                 }
               },
-              "tierKind": {
-                "nullable": false,
-                "type": {
-                  "codecId": "pg/text@1",
-                  "kind": "scalar"
-                },
-                "valueSet": {
-                  "entityKind": "enum",
-                  "entityName": "TierKind",
-                  "namespaceId": "public",
-                  "plane": "domain"
-                }
-              },
               "updatedAt": {
                 "nullable": false,
                 "type": {
@@ -4409,13 +4390,11 @@
                 "on": {
                   "localFields": [
                     "tierId",
-                    "propertyId",
-                    "tierKind"
+                    "propertyId"
                   ],
                   "targetFields": [
                     "id",
-                    "propertyId",
-                    "kind"
+                    "propertyId"
                   ]
                 },
                 "to": {
@@ -4470,9 +4449,6 @@
                 },
                 "tierId": {
                   "column": "tierId"
-                },
-                "tierKind": {
-                  "column": "tierKind"
                 },
                 "updatedAt": {
                   "column": "updatedAt"
@@ -7625,19 +7601,14 @@
             "RoomTier": {
               "checks": [
                 {
-                  "expression": "\"kind\" IN ('double_king', 'suite', 'deluxe', 'superior', 'standard')",
-                  "name": "RoomTier_kind_check_6aea347c",
+                  "expression": "\"kind\" IN ('suite', 'deluxe', 'superior', 'standard')",
+                  "name": "RoomTier_kind_check_4df6a512",
                   "prefix": "RoomTier_kind_check"
                 },
                 {
                   "expression": "jsonb_path_match(\"name\", 'strict $.type() == \"object\" && exists($.keyvalue() ? (@.key == \"en\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"ja\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"ko\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"zhCN\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"zhTW\" && (@.value.type() == \"string\"))) && !exists($.keyvalue() ? (@.key != \"en\" && @.key != \"ja\" && @.key != \"ko\" && @.key != \"zhCN\" && @.key != \"zhTW\"))') IS TRUE",
                   "name": "RoomTier_name_shape_56208f23",
                   "prefix": "RoomTier_name_shape"
-                },
-                {
-                  "expression": "(\"kind\" = 'double_king') = (\"rank\" = 0)",
-                  "name": "room_tier_double_king_top_a3d2c7ea",
-                  "prefix": "room_tier_double_king_top"
                 },
                 {
                   "expression": "\"rank\" >= 0",
@@ -7744,8 +7715,7 @@
                 {
                   "columns": [
                     "id",
-                    "propertyId",
-                    "kind"
+                    "propertyId"
                   ]
                 },
                 {
@@ -7775,11 +7745,6 @@
                   "prefix": "RoomType_name_shape"
                 },
                 {
-                  "expression": "\"tierKind\" IN ('double_king', 'suite', 'deluxe', 'superior', 'standard')",
-                  "name": "RoomType_tierKind_check_c284f1f5",
-                  "prefix": "RoomType_tierKind_check"
-                },
-                {
                   "expression": "\"kingBeds\" >= 0 AND \"queenBeds\" >= 0 AND \"doubleBeds\" >= 0 AND \"singleBeds\" >= 0 AND \"sofaBeds\" >= 0",
                   "name": "room_type_beds_966b96d3",
                   "prefix": "room_type_beds"
@@ -7788,11 +7753,6 @@
                   "expression": "\"maxGuests\" >= 1 AND \"sizeSqm\" > 0",
                   "name": "room_type_capacity_d0c810e5",
                   "prefix": "room_type_capacity"
-                },
-                {
-                  "expression": "\"tierKind\" <> 'double_king' OR \"kingBeds\" = 2",
-                  "name": "room_type_double_king_beds_a5bca94a",
-                  "prefix": "room_type_double_king_beds"
                 }
               ],
               "columns": {
@@ -7902,17 +7862,6 @@
                   "dataType": "pg/uuid",
                   "nullable": false
                 },
-                "tierKind": {
-                  "codecId": "pg/text@1",
-                  "dataType": "pg/text",
-                  "nullable": false,
-                  "valueSet": {
-                    "entityKind": "valueSet",
-                    "entityName": "TierKind",
-                    "namespaceId": "public",
-                    "plane": "storage"
-                  }
-                },
                 "updatedAt": {
                   "codecId": "pg/timestamptz-date@1",
                   "dataType": "pg/timestamptz",
@@ -7945,14 +7894,12 @@
                 },
                 {
                   "index": {
-                    "name": "RoomType_tierId_propertyId_tierKind_idx_7ada64b4"
+                    "name": "RoomType_tierId_propertyId_idx_34d5271a"
                   },
-                  "onUpdate": "cascade",
                   "source": {
                     "columns": [
                       "tierId",
-                      "propertyId",
-                      "tierKind"
+                      "propertyId"
                     ],
                     "namespaceId": "public",
                     "tableName": "RoomType"
@@ -7960,8 +7907,7 @@
                   "target": {
                     "columns": [
                       "id",
-                      "propertyId",
-                      "kind"
+                      "propertyId"
                     ],
                     "namespaceId": "public",
                     "tableName": "RoomTier"
@@ -7988,11 +7934,10 @@
                 {
                   "columns": [
                     "tierId",
-                    "propertyId",
-                    "tierKind"
+                    "propertyId"
                   ],
-                  "name": "RoomType_tierId_propertyId_tierKind_idx_7ada64b4",
-                  "prefix": "RoomType_tierId_propertyId_tierKind_idx",
+                  "name": "RoomType_tierId_propertyId_idx_34d5271a",
+                  "prefix": "RoomType_tierId_propertyId_idx",
                   "unique": false
                 }
               ],
@@ -8285,7 +8230,6 @@
             "TierKind": {
               "kind": "valueSet",
               "values": [
-                "double_king",
                 "suite",
                 "deluxe",
                 "superior",
@@ -8305,7 +8249,7 @@
         "kind": "postgres-schema"
       }
     },
-    "storageHash": "3483aa516811394c40dce5d20c6b65ae3fcb5c232d48476557d7c378ade35963"
+    "storageHash": "fdb28213c28791b5a6b192e2b25e82339a585e4f074f007b8097388cb872cb50"
   },
   "execution": {
     "executionHash": "6932778e3d21e3d8cc87df496c59d661a2d477932038354c299a85c4e98ce916",

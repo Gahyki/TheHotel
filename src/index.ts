@@ -19,7 +19,9 @@ export {
 } from './core/settings.ts';
 export {
   assertTierLadder,
+  type TierPlace,
   type TierRank,
+  tierAtLeast,
   tierKindAtLeast,
   tierKindOrder,
 } from './core/tiers.ts';

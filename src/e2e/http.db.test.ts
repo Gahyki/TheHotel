@@ -100,7 +100,24 @@ describeDb('HTTP handlers over the demo seed', (database) => {
     expect(search.status).toBe(200);
     const hit = search.json.data.hits[0];
     const offer = hit.offers[0];
-    expect(offer.tier).toMatchObject({ kind: 'double_king', rank: 0 });
+    expect(offer.tier).toMatchObject({ code: 'double_king', kind: 'suite', rank: 0 });
+    const familySuite = seed.properties[0]?.tiers.find((tier) => tier.code === 'family_suite');
+    const atLeast = await call('GET', `/search?${query}&minTier=${familySuite?.id}`);
+    expect(
+      atLeast.json.data.hits.map(
+        (entry: { slug: string; offers: Array<{ tier: { code: string } }> }) => [
+          entry.slug,
+          entry.offers.map((room) => room.tier.code),
+        ],
+      ),
+    ).toEqual([
+      ['chatan-shore-residences', ['double_king', 'family_suite']],
+      ['miyako-reef-house', ['reef_villa', 'ocean_suite']],
+    ]);
+    expect((await call('GET', `/search?${query}&minTier=suite`)).json.error).toMatchObject({
+      code: 'VALIDATION_FAILED',
+      details: { issues: [{ path: 'minTier', code: 'VALIDATION_FAILED' }] },
+    });
     const plan = offer.ratePlans[0];
 
     const detail = await call('GET', `/properties/${hit.slug}?${query}`);

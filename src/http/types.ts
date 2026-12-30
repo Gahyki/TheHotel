@@ -67,7 +67,7 @@ export interface BookingApiOptions {
  * Routes (relative to basePath; JSON bodies; locale from ?locale= or Accept-Language):
  *   GET    /health
  *   GET    /properties?region&area                                   -> PropertyList
- *   GET    /search?region&area&checkIn&checkOut&adults&children&rooms&minTier
+ *   GET    /search?region&area&checkIn&checkOut&adults&children&rooms&minTier  (minTier: a tier id)
  *   GET    /properties/:slug?checkIn&checkOut&adults&children&rooms
  *   GET    /properties/:slug/reviews?limit&order
  *   GET    /properties/:slug/calendar?from&to&adults&children&rooms   -> PropertyCalendarNight[]

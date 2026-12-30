@@ -3,7 +3,6 @@ import {
   type IsoDate,
   type Locale,
   type LocalTime,
-  type TierKind,
   type Yen,
 } from '../core/types.ts';
 import { instantToHotelLocal, parseIsoDate, parseLocalTime } from '../dates/calendar.ts';
@@ -67,32 +66,6 @@ const COPY: Record<Locale, DateCopy> = {
   },
 };
 
-const TIER_LABELS: Record<TierKind, Record<Locale, string>> = {
-  double_king: {
-    en: 'Double King',
-    ja: 'ダブルキング',
-    'zh-CN': '双特大床房',
-    'zh-TW': '雙特大床房',
-    ko: '더블 킹',
-  },
-  suite: { en: 'Suite', ja: 'スイート', 'zh-CN': '套房', 'zh-TW': '套房', ko: '스위트' },
-  deluxe: { en: 'Deluxe', ja: 'デラックス', 'zh-CN': '豪华房', 'zh-TW': '豪華房', ko: '디럭스' },
-  superior: {
-    en: 'Superior',
-    ja: 'スーペリア',
-    'zh-CN': '高级房',
-    'zh-TW': '高級房',
-    ko: '슈페리어',
-  },
-  standard: {
-    en: 'Standard',
-    ja: 'スタンダード',
-    'zh-CN': '标准房',
-    'zh-TW': '標準房',
-    ko: '스탠다드',
-  },
-};
-
 function copyFor(locale: Locale): DateCopy {
   return Object.hasOwn(COPY, locale) ? COPY[locale] : COPY[DEFAULT_LOCALE];
 }
@@ -126,15 +99,4 @@ export function formatHotelDateTime(instant: Date, locale: Locale): string {
 /** "15:00 JST" in every locale (24-hour, as Japanese hotels state times). Throws TIME_INVALID. */
 export function formatHotelTime(time: LocalTime, _locale: Locale): string {
   return `${parseLocalTime(time)} JST`;
-}
-
-/**
- * The fixed label of a tier class (all five kinds); "Double King" for the top tier. Kinds are a
- * closed database enum with no honest fallback label, so, unlike a locale, an unknown kind throws
- * RangeError.
- */
-export function tierKindLabel(kind: TierKind, locale: Locale): string {
-  if (!Object.hasOwn(TIER_LABELS, kind)) throw new RangeError(`unknown tier kind: ${kind}`);
-  const labels = TIER_LABELS[kind];
-  return Object.hasOwn(labels, locale) ? labels[locale] : labels[DEFAULT_LOCALE];
 }

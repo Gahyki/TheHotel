@@ -43,7 +43,6 @@ export interface BedMix {
 export interface RoomTypeFixture extends BedMix {
   id: string;
   tierId: string;
-  tierKind: TierKind;
   code: string;
   name: LocalizedText;
   description: LocalizedText;
@@ -102,9 +101,11 @@ export interface PropertyFixture {
 /** A region or area by code (its name is the code, capitalized, in every locale) or in full. */
 export type PlaceOption = string | { code: string; name: LocalizedText; sortOrder?: number };
 
+/** One step of a ladder: its code, its cross-property class ('standard' by default) and its name. */
 export interface TierOption {
   code: string;
-  kind: Exclude<TierKind, 'double_king'>;
+  kind?: TierKind;
+  /** The name guests see; the code in every locale by default. */
   name?: LocalizedText;
 }
 
@@ -123,16 +124,17 @@ export interface PropertyFixtureOptions {
   slug?: string;
   region?: PlaceOption;
   area?: PlaceOption;
-  /** Tiers below Double King, best first: a code (class 'standard') or a code with its class and name. */
-  lowerTiers?: Array<string | TierOption>;
-  /** Name of the Double King tier; 'Double King' in every locale by default. */
-  topTierName?: LocalizedText;
-  /** Double King plan rate; lower tiers step down by 4,000 yen each. Tax-exclusive. */
+  /**
+   * The property's ladder, top first: a code (class 'standard') or a code with its class and name.
+   * By default a 'Suite' (class suite) over a standard twin.
+   */
+  tiers?: Array<string | TierOption>;
+  /** The top tier's plan rate; each tier below steps down by 4,000 yen. Tax-exclusive. */
   nightlyRateYen?: number;
   rules?: CancellationRule[];
   /** Replaces generated property fields: names, address, location, check-in and check-out times. */
   property?: Partial<Omit<PropertyFixture['property'], 'id' | 'slug' | 'region' | 'area'>>;
-  /** Per tier code ('double_king' for the top tier): that tier's room type, beds included. */
+  /** Per tier code: that tier's room type, beds included. */
   roomTypes?: Readonly<Record<string, RoomTypeOverride>>;
 }
 
@@ -144,36 +146,36 @@ function place(option: PlaceOption | undefined, fallback: string): PlaceFixture 
   return { code, name: sameText(code.charAt(0).toUpperCase() + code.slice(1)), sortOrder: 0 };
 }
 
-/** Pure, deterministic data for one property: Double King on top, a flexible and a non-refundable plan per room. */
+const DEFAULT_TIERS: TierOption[] = [
+  { code: 'suite', kind: 'suite', name: sameText('Suite') },
+  { code: 'standard_twin' },
+];
+
+/** Pure, deterministic data for one property: its ladder, one room type per tier, a flexible and a non-refundable plan per room. */
 export function buildPropertyFixture(options: PropertyFixtureOptions = {}): PropertyFixture {
   const n = options.n ?? 1;
   const slug = options.slug ?? `test-property-${n}`;
   const baseRate = options.nightlyRateYen ?? 30_000;
   const region = place(options.region, 'okinawa');
   const area = place(options.area, 'chatan');
-  const lower = (options.lowerTiers ?? ['standard_twin']).map((tier) =>
-    typeof tier === 'string' ? { code: tier, kind: 'standard' as const } : tier,
+  const ladder = (options.tiers ?? DEFAULT_TIERS).map((tier) =>
+    typeof tier === 'string' ? { code: tier } : tier,
   );
-  const ladder: Array<{ code: string; kind: TierKind; name?: LocalizedText }> = [
-    { code: 'double_king', kind: 'double_king', name: options.topTierName },
-    ...lower,
-  ];
   const sub = (index: number) => n * 1000 + index;
   const tiers: TierFixture[] = ladder.map(({ code, kind, name }, rank) => ({
     id: fixtureId('tier', sub(rank)),
-    kind,
+    kind: kind ?? 'standard',
     rank,
     code,
-    name: name ?? sameText(rank === 0 ? 'Double King' : code),
+    name: name ?? sameText(code),
   }));
   const overrides = tiers.map((tier) => options.roomTypes?.[tier.code] ?? {});
   const roomTypes: RoomTypeFixture[] = tiers.map((tier, index) => {
-    const top = tier.kind === 'double_king';
+    const top = tier.rank === 0;
     const { nightlyRateYen: _rate, ...override } = overrides[index] ?? {};
     return {
       id: fixtureId('roomType', sub(index)),
       tierId: tier.id,
-      tierKind: tier.kind,
       code: `${tier.code}_room`,
       name: sameText(`${tier.code} room`),
       description: sameText(`${tier.code} room description`),

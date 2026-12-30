@@ -34,8 +34,11 @@ export interface Occupancy {
   rooms: number;
 }
 
-/** Cross-property tier classes, best first. Double King is always a property's top tier. */
-export const TIER_KINDS = ['double_king', 'suite', 'deluxe', 'superior', 'standard'] as const;
+/**
+ * Cross-property tier classes, best first. A tier's guest-facing name is the property's own; the
+ * class only lets search compare tiers of different properties.
+ */
+export const TIER_KINDS = ['suite', 'deluxe', 'superior', 'standard'] as const;
 export type TierKind = (typeof TIER_KINDS)[number];
 
 export const BOOKING_STATUSES = [

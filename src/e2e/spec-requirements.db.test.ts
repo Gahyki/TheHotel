@@ -74,7 +74,7 @@ interface Setup {
 
 let n = 920;
 
-/** One property on a fresh database: Double King with `total` rooms a night over `range`. */
+/** One property on a fresh database: its top tier with `total` rooms a night over `range`. */
 async function setup(
   database: () => { db: HotelDb; truncate(): Promise<void> },
   options: {

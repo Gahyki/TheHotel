@@ -13,66 +13,68 @@ const d = (value: string) => value as IsoDate;
 
 describeDb('database constraints', (database) => {
   const fixture = buildPropertyFixture({ n: 1 });
-  const [doubleKing, twin] = fixture.roomTypes;
+  const other = buildPropertyFixture({ n: 2 });
+  const twin = fixture.roomTypes[1];
+  const violation = (constraint: RegExp) =>
+    expect.objectContaining({ constraint: expect.stringMatching(constraint) });
 
-  it('loads a fixture whose top tier is Double King', async () => {
+  it("loads a fixture with the property's own ladder", async () => {
     const { db } = database();
     await insertPropertyFixture(db, fixture);
+    await insertPropertyFixture(db, other);
     const tiers = await db.orm.public.RoomTier.where({ propertyId: fixture.property.id })
       .orderBy((t) => t.rank.asc())
       .all();
-    expect(tiers.map((t) => [t.rank, t.kind])).toEqual([
-      [0, 'double_king'],
-      [1, 'standard'],
+    expect(tiers.map((t) => [t.rank, t.kind, t.code])).toEqual([
+      [0, 'suite', 'suite'],
+      [1, 'standard', 'standard_twin'],
     ]);
   });
 
-  it('refuses a Double King tier below the top and a second top tier', async () => {
+  it('keeps one tier per rank in a property, ranks from 0 and only the known classes', async () => {
     const { db } = database();
-    const propertyId = fixture.property.id;
-    await expect(
+    const tier = (n: number, fields: { rank: number; kind?: string }) =>
       db.orm.public.RoomTier.create({
-        id: fixtureId('tier', 9001),
-        propertyId,
-        kind: 'double_king',
-        rank: 2,
-        code: 'second_dk',
-        name: sameText('Second'),
-      }),
-    ).rejects.toThrow();
-    await expect(
-      db.orm.public.RoomTier.create({
-        id: fixtureId('tier', 9002),
-        propertyId,
-        kind: 'standard',
-        rank: 0,
-        code: 'usurper',
-        name: sameText('Usurper'),
-      }),
-    ).rejects.toThrow();
+        id: fixtureId('tier', n),
+        propertyId: fixture.property.id,
+        code: `extra_${n}`,
+        name: sameText('Extra'),
+        ...fields,
+        kind: (fields.kind ?? 'standard') as 'standard',
+      });
+    await expect(tier(9001, { rank: 0 })).rejects.toEqual(
+      violation(/^RoomTier_propertyId_rank_key/),
+    );
+    await expect(tier(9002, { rank: -1 })).rejects.toEqual(violation(/^room_tier_rank_/));
+    await expect(tier(9003, { rank: 2, kind: 'double_king' })).rejects.toEqual(
+      violation(/^RoomTier_kind_check_/),
+    );
+    await expect(tier(9004, { rank: 2, kind: 'deluxe' })).resolves.toBeDefined();
   });
 
-  it('refuses a Double King room without two king beds', async () => {
+  it("refuses a room type on another property's tier, and takes any beds in any tier", async () => {
     const { db } = database();
-    await expect(
+    const roomType = (n: number, tierId: string) =>
       db.orm.public.RoomType.create({
-        id: fixtureId('roomType', 9001),
+        id: fixtureId('roomType', n),
         propertyId: fixture.property.id,
-        tierId: fixture.tiers[0]?.id ?? '',
-        tierKind: 'double_king',
-        code: 'one_king',
-        name: sameText('One king'),
-        description: sameText('One king'),
+        tierId,
+        code: `extra_${n}`,
+        name: sameText('Extra'),
+        description: sameText('Extra'),
         maxGuests: 2,
         sizeSqm: 30,
         kingBeds: 1,
-      }),
-    ).rejects.toThrow();
+      });
+    await expect(roomType(9001, other.tiers[0]?.id ?? '')).rejects.toEqual(
+      violation(/^RoomType_tierId_propertyId_fkey/),
+    );
+    await expect(roomType(9002, fixture.tiers[0]?.id ?? '')).resolves.toBeDefined();
   });
 
   it('makes allocating past the total impossible', async () => {
     const { db } = database();
-    if (!twin || !doubleKing) throw new Error('fixture shape');
+    if (!twin) throw new Error('fixture shape');
     await insertInventory(db, {
       roomTypeId: twin.id,
       from: d('2028-02-28'),
