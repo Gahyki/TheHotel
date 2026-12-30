@@ -6,14 +6,9 @@ import { assertBookableStay, eachNight, parseStay } from '../dates/calendar.ts';
 import type { HotelTx } from '../db/client.ts';
 import { runTransaction } from '../db/tx.ts';
 import { quoteRatePlan } from '../pricing/load.ts';
-import { lockHold, lockHoldDays, markHoldReleased } from './hold-rows.ts';
+import { lockHold, releaseHoldRooms } from './hold-rows.ts';
 import { isBookable, loadHoldView, loadOffer, policyFor, toHoldView } from './hold-view.ts';
-import {
-  allocateRooms,
-  lockInventoryDays,
-  releaseExpiredOnDays,
-  releaseHoldNights,
-} from './locking.ts';
+import { allocateRooms, lockInventoryDays, releaseExpiredOnDays } from './locking.ts';
 import { assertHoldOccupancy, assertOccupancyFits } from './occupancy.ts';
 import type { CreateHoldInput, HoldView, SweepResult } from './types.ts';
 
@@ -132,10 +127,7 @@ export async function releaseHold(
         bookingId: booking.id,
       });
     }
-    const days = await lockHoldDays(tx, hold);
-    await releaseExpiredOnDays(tx, days, now);
-    await releaseHoldNights(tx, hold.id, days, now);
-    await markHoldReleased(tx, hold, reason, now);
+    await releaseHoldRooms(tx, hold, reason, now);
     if (booking?.status === 'pending') {
       await cancelBookingRow(tx, booking, {
         by: reason === 'admin' ? 'admin' : 'guest',
@@ -169,10 +161,7 @@ export async function sweepExpiredHolds(
         .forNoKeyUpdate({ skipLocked: true })
         .first();
       if (!hold) return false;
-      const days = await lockHoldDays(tx, hold);
-      await releaseExpiredOnDays(tx, days, now);
-      await releaseHoldNights(tx, hold.id, days, now);
-      await markHoldReleased(tx, hold, 'expired', now);
+      await releaseHoldRooms(tx, hold, 'expired', now);
       const booking = await tx.orm.public.Booking.where({ holdId: hold.id, status: 'pending' })
         .select('id', 'status')
         .first();

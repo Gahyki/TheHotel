@@ -1,7 +1,12 @@
 import type { HoldReleaseReason, IsoDate } from '../core/types.ts';
 import { eachNight } from '../dates/calendar.ts';
 import type { HotelTx } from '../db/client.ts';
-import { type LockedDay, lockInventoryDays } from './locking.ts';
+import {
+  type LockedDay,
+  lockInventoryDays,
+  releaseExpiredOnDays,
+  releaseHoldNights,
+} from './locking.ts';
 
 /** Step 2 of the lock order: the Hold row, FOR NO KEY UPDATE. */
 export async function lockHold(tx: HotelTx, holdId: string) {
@@ -20,7 +25,7 @@ export function lockHoldDays(tx: HotelTx, hold: HoldRow): Promise<LockedDay[]> {
 }
 
 /** An active hold becomes released and loses its client key; other holds are left as they are. */
-export async function markHoldReleased(
+async function markHoldReleased(
   tx: HotelTx,
   hold: HoldRow,
   reason: HoldReleaseReason,
@@ -33,6 +38,22 @@ export async function markHoldReleased(
     releaseReason: reason,
     clientKey: null,
   });
+}
+
+/**
+ * With the Hold row locked, the writer protocol on its days (lock, release expired rows), then every
+ * night it still has is released and an active hold is marked released.
+ */
+export async function releaseHoldRooms(
+  tx: HotelTx,
+  hold: HoldRow,
+  reason: HoldReleaseReason,
+  now: Date,
+): Promise<void> {
+  const days = await lockHoldDays(tx, hold);
+  await releaseExpiredOnDays(tx, days, now);
+  await releaseHoldNights(tx, hold.id, days, now);
+  await markHoldReleased(tx, hold, reason, now);
 }
 
 export async function markHoldConverted(tx: HotelTx, holdId: string): Promise<void> {

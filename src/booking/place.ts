@@ -71,7 +71,8 @@ export function answerFor(
   }
   if (view.status !== 'pending') return { outcome: 'confirmed', booking: view };
   const last = view.payment.attempts.filter((a) => a.operation === 'authorize').at(-1);
-  const holdExpiresAt = view.holdExpiresAt ?? view.createdAt;
+  const { holdExpiresAt } = view;
+  if (!holdExpiresAt) throw new Error(`pending booking ${view.id} has no hold expiry`);
   if (last?.status === 'requires_action' && last.action) {
     return { outcome: 'action_required', booking: view, action: last.action, holdExpiresAt };
   }
@@ -254,16 +255,16 @@ export async function placeBooking(
   return answer(deps, opened.booking.id);
 }
 
+/** Null when another settler moved the attempt first; the booking's state then answers. */
 async function storeProviderReturn(
   deps: PaymentDeps,
   attempt: AttemptRow,
   providerReturn: ProviderReturn,
-): Promise<AttemptRow> {
+): Promise<AttemptRow | null> {
   const stored = await withBookingLocked(deps.db, attempt.bookingId, (tx) =>
     casAttempt(tx, attempt, { providerReturn }),
   );
-  if (stored) return { ...attempt, providerReturn: toJsonColumn(providerReturn) };
-  return (await lastAttempt(deps.db, attempt.bookingId, 'authorize')) ?? attempt;
+  return stored ? { ...attempt, providerReturn: toJsonColumn(providerReturn) } : null;
 }
 
 /**
@@ -271,7 +272,8 @@ async function storeProviderReturn(
  * no_show) answers { outcome: 'confirmed' } and a cancelled one { outcome: 'failed', reason: its
  * cancellation code }, with no port call. For a pending booking: a 'pending' last attempt younger
  * than paymentAttemptStaleSeconds throws PAYMENT_IN_PROGRESS. A 'requires_action' attempt first
- * stores input.providerReturn on it (compare-and-set, when given), then asks retrieve() with the
+ * stores input.providerReturn on it (compare-and-set, when given; if another settler moved the
+ * attempt first, the booking's state answers), then asks retrieve() with the
  * attempt's providerReference, method, amount and stored providerReturn: still action_required
  * returns the action again while the hold is unexpired, and ends the attempt as the resolver does
  * once it has expired. A stale 'pending', 'timed_out' or retryable 'failed' attempt is looked up
@@ -308,7 +310,7 @@ export async function retryPayment(
   }
   if (last.status === 'requires_action') {
     const attempt = providerReturn ? await storeProviderReturn(deps, last, providerReturn) : last;
-    await settleOpenAuthorize(ctx, attempt);
+    if (attempt) await settleOpenAuthorize(ctx, attempt);
   } else if (last.status === 'pending' || last.status === 'timed_out' || last.retryable) {
     await settleOpenAuthorize(ctx, last);
   } else if (last.status === 'declined') {
@@ -319,7 +321,7 @@ export async function retryPayment(
 
 /**
  * Background settlement of every unsettled attempt and every open one older than
- * paymentAttemptStaleSeconds ('requires_action' at any age): authorizations of pending bookings,
+ * paymentAttemptStaleSeconds: authorizations of pending bookings,
  * captures of confirmed bookings, refunds and cancel_authorizations of cancelled bookings. Each is
  * looked up with retrieve() (with the attempt's providerReference, method, amount and stored
  * providerReturn), then resent with the same key. A late authorize success confirms through the
@@ -331,9 +333,9 @@ export async function retryPayment(
  * 'failed' (errorCode 'action_expired', not retryable), the booking is cancelled (actor system,
  * code hold_expired), the hold and its nights are released, and a 'pending' cancel_authorization
  * for the attempt's providerReference is written; then cancelAuthorization expires the provider
- * session. When that cancel does not succeed, retrieve on the authorize key decides: a success is a
- * late success on a cancelled booking and is undone (refund when captured, a new
- * cancel_authorization otherwise).
+ * session. When that cancel does not succeed, the authorize becomes unsettled again until retrieve
+ * on its key gives a final answer: a success is a late success on a cancelled booking and is undone
+ * (refund when captured, a new cancel_authorization otherwise).
  * refundedYen and paidYen change only on a success. `bookingId` limits it to one booking.
  */
 export async function resolvePendingPayments(
@@ -345,8 +347,8 @@ export async function resolvePendingPayments(
   const staleBefore = new Date(now.getTime() - deps.settings.paymentAttemptStaleSeconds * 1000);
   const attempts = await deps.db.orm.public.PaymentAttempt.where((a) =>
     or(
-      and(a.status.eq('pending'), a.requestedAt.lte(staleBefore)),
-      a.status.in(['requires_action', 'timed_out']),
+      and(a.status.in(['pending', 'requires_action']), a.requestedAt.lte(staleBefore)),
+      a.status.eq('timed_out'),
       and(a.status.eq('failed'), a.retryable.eq(true)),
     ),
   )

@@ -8,8 +8,7 @@ import type {
 } from '../core/types.ts';
 import type { HotelDb, HotelQueryable, HotelTx } from '../db/client.ts';
 import { runTransaction } from '../db/tx.ts';
-import { type HoldRow, lockHold, lockHoldDays, markHoldReleased } from '../inventory/hold-rows.ts';
-import { releaseExpiredOnDays, releaseHoldNights } from '../inventory/locking.ts';
+import { type HoldRow, lockHold, releaseHoldRooms } from '../inventory/hold-rows.ts';
 import type { ValidGuest } from '../profiles/types.ts';
 import { detectNameScript, normalizePhone } from '../profiles/validation.ts';
 import { assertTransition } from './state.ts';
@@ -91,33 +90,23 @@ export async function cancelBookingRow(
   });
 }
 
-/**
- * With the Hold row locked: the writer protocol on the hold's days (lock, release expired rows),
- * then every night the hold still has is released, the hold is marked released and the booking
- * cancelled.
- */
+/** With the Hold row locked: releaseHoldRooms, then the booking is cancelled. */
 export async function releaseAndCancel(
   tx: HotelTx,
   hold: HoldRow,
   booking: Pick<BookingRow, 'id' | 'status'>,
   cancellation: Cancellation & { holdReason: HoldReleaseReason },
 ): Promise<void> {
-  const days = await lockHoldDays(tx, hold);
-  await releaseExpiredOnDays(tx, days, cancellation.now);
-  await releaseHoldNights(tx, hold.id, days, cancellation.now);
-  await markHoldReleased(tx, hold, cancellation.holdReason, cancellation.now);
+  await releaseHoldRooms(tx, hold, cancellation.holdReason, cancellation.now);
   await cancelBookingRow(tx, booking, cancellation);
 }
 
 /**
  * The guest as the booking stored them, for the profile refresh when the confirmation happens in a
- * later request than the booking. The booking keeps no marketing consent, so the profile keeps its
- * own. Null after erasure.
+ * later request than the booking. The booking does not record the checkout's marketing choice, so
+ * it counts as no consent: a guest who opted out is never kept on the list. Null after erasure.
  */
-export async function guestFromBooking(
-  tx: HotelTx,
-  booking: BookingRow,
-): Promise<ValidGuest | null> {
+export function guestFromBooking(booking: BookingRow): ValidGuest | null {
   const {
     guestGivenName: givenName,
     guestFamilyName: familyName,
@@ -129,9 +118,6 @@ export async function guestFromBooking(
   if (!givenName || !familyName || !givenNameLatin || !familyNameLatin || !email || !phoneE164) {
     return null;
   }
-  const profile = await tx.orm.public.GuestProfile.where({ id: booking.guestProfileId })
-    .select('marketingEmailConsent')
-    .first();
   return {
     givenName,
     familyName,
@@ -142,7 +128,7 @@ export async function guestFromBooking(
     phoneE164,
     phoneCountry: normalizePhone(phoneE164).country,
     locale: booking.locale as Locale,
-    marketingEmailConsent: profile?.marketingEmailConsent ?? false,
+    marketingEmailConsent: false,
     specialRequests: booking.specialRequests,
   };
 }

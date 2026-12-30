@@ -6,14 +6,12 @@ import { HotelError } from '../core/errors.ts';
 import type { BookingStatus, IsoDate, PolicySnapshot } from '../core/types.ts';
 import { compareIsoDates, todayInHotelZone } from '../dates/calendar.ts';
 import type { HotelTx } from '../db/client.ts';
-import { lockHoldDays, markHoldReleased } from '../inventory/hold-rows.ts';
-import { releaseExpiredOnDays, releaseHoldNights } from '../inventory/locking.ts';
 import { enqueueBookingMessage } from '../outbox/enqueue.ts';
 import type { PaymentResult } from '../payments/port.ts';
 import { type AttemptRow, hasActivePayment, insertAttempt, listAttempts } from './attempts.ts';
 import {
   type BookingRow,
-  cancelBookingRow,
+  releaseAndCancel,
   setBookingStatus,
   withBookingLocked,
 } from './records.ts';
@@ -123,15 +121,12 @@ export async function cancelBooking(
       });
     }
     const evaluation = evaluate(booking, now);
-    const days = await lockHoldDays(tx, hold);
-    await releaseExpiredOnDays(tx, days, now);
-    await releaseHoldNights(tx, hold.id, days, now);
-    await markHoldReleased(tx, hold, 'admin', now);
-    await cancelBookingRow(tx, booking, {
+    await releaseAndCancel(tx, hold, booking, {
       by: 'admin',
       code: 'staff_cancelled',
       reason: input.reason ?? null,
       feeYen: evaluation.feeYen,
+      holdReason: 'admin',
       now,
     });
     const moneyBack = await writeMoneyBack(tx, booking, evaluation, now);
@@ -155,16 +150,16 @@ async function moveBooking(
   const now = deps.clock.now();
   await withBookingLocked(deps.db, bookingId, async (tx, _hold, booking) => {
     assertTransition(booking.status, to);
-    if (to !== 'checked_out') {
-      const today = todayInHotelZone(now);
-      if (compareIsoDates(today, booking.checkIn as IsoDate) < 0) {
-        throw new HotelError('BOOKING_STATE_INVALID', 'Not before the check-in date', {
-          from: booking.status,
-          to,
-          checkIn: booking.checkIn,
-          today,
-        });
-      }
+    const today = todayInHotelZone(now);
+    const sinceCheckIn = compareIsoDates(today, booking.checkIn as IsoDate);
+    // a no-show cannot be undone, so it waits until the arrival day is over
+    if ((to === 'checked_in' && sinceCheckIn < 0) || (to === 'no_show' && sinceCheckIn <= 0)) {
+      throw new HotelError('BOOKING_STATE_INVALID', 'Too early for this change', {
+        from: booking.status,
+        to,
+        checkIn: booking.checkIn,
+        today,
+      });
     }
     await setBookingStatus(tx, booking, to, { [stamp]: now });
   });
@@ -188,7 +183,7 @@ export async function checkOutBooking(
   return moveBooking(deps, bookingId, 'checked_out', 'checkedOutAt');
 }
 
-/** Allowed from the check-in date (Asia/Tokyo) onward. The rooms are not released; the stay is charged per policy. */
+/** Allowed from the day after the check-in date (Asia/Tokyo). The rooms are not released and nothing is refunded. */
 export async function markNoShow(
   deps: HotelDeps,
   _admin: VerifiedAdmin,

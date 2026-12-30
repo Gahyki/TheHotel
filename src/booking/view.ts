@@ -97,6 +97,6 @@ export async function loadBookingView(
   const booking = await db.orm.public.Booking.where(where).first();
   if (!booking) return null;
   const hold = await db.orm.public.Hold.where({ id: booking.holdId }).select('expiresAt').first();
-  const attempts = await listAttempts(db, booking.id);
-  return toBookingView(booking, hold ?? { expiresAt: booking.createdAt }, attempts);
+  if (!hold) throw new Error(`booking ${booking.id} has no hold`);
+  return toBookingView(booking, hold, await listAttempts(db, booking.id));
 }

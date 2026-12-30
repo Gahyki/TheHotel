@@ -63,7 +63,7 @@ export async function convertHold(
   }
   await markHoldConverted(tx, hold.id);
   await setBookingStatus(tx, booking, 'confirmed', { confirmedAt: now });
-  const guest = input.guest ?? (await guestFromBooking(tx, booking));
+  const guest = input.guest ?? guestFromBooking(booking);
   if (guest) {
     await refreshProfileFromBooking(tx, {
       profileId: booking.guestProfileId,
