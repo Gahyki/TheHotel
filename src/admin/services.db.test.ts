@@ -33,130 +33,14 @@ import {
 } from './services.ts';
 import type { VerifiedAdmin } from './types.ts';
 
-// S2 (inventory writers) is built in parallel: each call goes to the real function and falls back
-// to a stand-in of its documented contract only while the real one is still a stub.
-const { preferReal } = vi.hoisted(() => {
-  const stub = (error: unknown) =>
-    error instanceof Error && error.message.startsWith('not implemented:');
-  function preferReal<A extends unknown[], R>(
-    real: (...args: A) => R,
-    standIn: (...args: A) => R,
-  ): (...args: A) => R {
-    return (...args) => {
-      try {
-        const result = real(...args);
-        if (!(result instanceof Promise)) return result;
-        return result.catch((error: unknown) => {
-          if (stub(error)) return standIn(...args);
-          throw error;
-        }) as R;
-      } catch (error) {
-        if (stub(error)) return standIn(...args);
-        throw error;
-      }
-    };
-  }
-  return { preferReal };
-});
-
+// Spies over the real locking, so a test can check the order setInventory takes its locks in.
 vi.mock('../inventory/locking.ts', async (importOriginal) => {
   const real = await importOriginal<typeof import('../inventory/locking.ts')>();
-  const lock: typeof real.lockInventoryDays = async (tx, roomTypeId, dates) => {
-    const rows = await tx.orm.public.InventoryDay.where({ roomTypeId })
-      .where((day) => day.date.in([...dates]))
-      .orderBy((day) => day.date.asc())
-      .forNoKeyUpdate()
-      .all();
-    return rows.map((row) => ({
-      id: row.id,
-      date: row.date as IsoDate,
-      total: row.total,
-      allocated: row.allocated,
-      stopSell: row.stopSell,
-    }));
-  };
-  const release: typeof real.releaseExpiredOnDays = async (tx, days, now) => {
-    if (days.length === 0) return 0;
-    const ids = days.map((day) => day.id);
-    const released = await tx.orm.public.NightAllocation.where((row) => row.inventoryDayId.in(ids))
-      .where({ releasedAt: null, bookingId: null })
-      .where((row) => row.expiresAt.lte(now))
-      .select('inventoryDayId', 'rooms')
-      .updateAll({ releasedAt: now });
-    const byDay = new Map<string, number>();
-    for (const row of released)
-      byDay.set(row.inventoryDayId, (byDay.get(row.inventoryDayId) ?? 0) + row.rooms);
-    for (const [id, rooms] of byDay) {
-      await tx.orm.public.InventoryDay.where({ id }).updateFirst((day, { fns }) => ({
-        allocated: fns.raw`${day.allocated} - ${fns.raw`${rooms}`.returns('pg/int4@1')}`.returns(
-          'pg/int4@1',
-        ),
-      }));
-    }
-    return released.reduce((sum, row) => sum + row.rooms, 0);
-  };
   return {
     ...real,
-    lockInventoryDays: vi.fn(preferReal(real.lockInventoryDays, lock)),
-    releaseExpiredOnDays: vi.fn(preferReal(real.releaseExpiredOnDays, release)),
+    lockInventoryDays: vi.fn(real.lockInventoryDays),
+    releaseExpiredOnDays: vi.fn(real.releaseExpiredOnDays),
   };
-});
-
-vi.mock('../inventory/holds.ts', async (importOriginal) => {
-  const real = await importOriginal<typeof import('../inventory/holds.ts')>();
-  const locking = await import('../inventory/locking.ts');
-  const { runTransaction } = await import('../db/tx.ts');
-  const { HotelError } = await import('../core/errors.ts');
-  const { eachNight } = await import('../dates/calendar.ts');
-  // createHold without a client key: lock the days in date order, release expired holds, check, allocate.
-  const standIn: typeof real.createHold = (deps, input) =>
-    runTransaction(deps.db, async (tx) => {
-      const orm = tx.orm.public;
-      const plan = await orm.RatePlan.where({ id: input.ratePlanId }).include('roomType').first();
-      if (!plan?.roomType) throw new HotelError('RATE_PLAN_NOT_FOUND');
-      const now = deps.clock.now();
-      const dates = eachNight(input.stay);
-      const locked = await locking.lockInventoryDays(tx, plan.roomTypeId, dates);
-      await locking.releaseExpiredOnDays(tx, locked, now);
-      const days = await orm.InventoryDay.where((day) => day.id.in(locked.map((row) => row.id)))
-        .orderBy((day) => day.date.asc())
-        .all();
-      const { rooms } = input.occupancy;
-      if (
-        days.length < dates.length ||
-        days.some((day) => day.stopSell || day.total - day.allocated < rooms)
-      ) {
-        throw new HotelError('INVENTORY_UNAVAILABLE');
-      }
-      const expiresAt = new Date(now.getTime() + deps.settings.holdMinutes * 60_000);
-      const hold = await orm.Hold.create({
-        propertyId: plan.roomType.propertyId,
-        roomTypeId: plan.roomTypeId,
-        ratePlanId: plan.id,
-        checkIn: input.stay.checkIn,
-        checkOut: input.stay.checkOut,
-        rooms,
-        adults: input.occupancy.adults,
-        children: input.occupancy.children,
-        quotedTotalYen: 0,
-        status: 'active',
-        expiresAt,
-      });
-      for (const day of days) {
-        await orm.InventoryDay.where({ id: day.id }).updateFirst({
-          allocated: day.allocated + rooms,
-        });
-        await orm.NightAllocation.create({
-          inventoryDayId: day.id,
-          holdId: hold.id,
-          date: day.date,
-          rooms,
-          expiresAt,
-        });
-      }
-      return { id: hold.id } as Awaited<ReturnType<typeof real.createHold>>;
-    });
-  return { ...real, createHold: preferReal(real.createHold, standIn) };
 });
 
 const d = (value: string) => value as IsoDate;
