@@ -50,7 +50,7 @@ export interface RouteContext {
   /** Set under /admin, where every route passes requireAdmin before its handler runs. */
   admin: VerifiedAdmin | null;
   /** BookingApiOptions.guestAccess for this request: the id (lower case) or HOLD/BOOKING_NOT_FOUND. */
-  owned: (kind: GuestAccess['kind'], id: string) => Promise<string>;
+  owned: (access: GuestAccess) => Promise<string>;
 }
 
 export type RouteOutcome = Response | { status?: number; data: unknown; event?: BookingApiEvent };
@@ -185,10 +185,13 @@ export function createRoutes(deps: HotelDeps): Route[] {
       },
     }),
     route('/holds/:id', {
-      GET: async ({ params, owned }) =>
-        ok(await getHold(deps, await owned('hold', pathId(params.id ?? '', 'HOLD_NOT_FOUND')))),
+      GET: async ({ params, owned }) => {
+        const id = pathId(params.id ?? '', 'HOLD_NOT_FOUND');
+        return ok(await getHold(deps, await owned({ kind: 'hold', id, purpose: 'read' })));
+      },
       DELETE: async ({ params, owned }) => {
-        const holdId = await owned('hold', pathId(params.id ?? '', 'HOLD_NOT_FOUND'));
+        const id = pathId(params.id ?? '', 'HOLD_NOT_FOUND');
+        const holdId = await owned({ kind: 'hold', id, purpose: 'release' });
         await releaseHold(deps, holdId, 'guest_abandoned');
         return ok({ holdId, status: 'released' }, { type: 'hold_released', holdId });
       },
@@ -198,7 +201,7 @@ export function createRoutes(deps: HotelDeps): Route[] {
         const input = placeBookingInput(body, locale);
         const result = await placeBooking(paymentDeps(), {
           ...input,
-          holdId: await owned('hold', input.holdId),
+          holdId: await owned({ kind: 'hold', id: input.holdId, purpose: 'book' }),
           clientIp: readClientIp(request.headers, deps.settings),
         });
         return ok(publicResult(result), bookingChanged(result.booking));
@@ -206,8 +209,10 @@ export function createRoutes(deps: HotelDeps): Route[] {
     }),
     route('/bookings/:id/payment', {
       POST: async ({ request, body, params, paymentDeps, owned }) => {
-        const bookingId = await owned('booking', pathId(params.id ?? '', 'BOOKING_NOT_FOUND'));
+        const id = pathId(params.id ?? '', 'BOOKING_NOT_FOUND');
         const input = retryInput(body);
+        const purpose = !input.payment && input.providerReturn ? 'return' : 'pay';
+        const bookingId = await owned({ kind: 'booking', id, purpose });
         const result = await retryPayment(paymentDeps(), {
           bookingId,
           ...input,

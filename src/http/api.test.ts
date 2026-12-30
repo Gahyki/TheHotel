@@ -694,21 +694,42 @@ describe('guestAccess', () => {
     payment: { method: 'card' },
     acceptTerms: true,
   };
-  const guarded = (): Array<[string, () => Request, string, string]> => [
-    ['GET hold', () => get(`/holds/${HOLD_ID}`), 'hold', 'HOLD_NOT_FOUND'],
+  const payment = (body: object) => () =>
+    send('POST', `/bookings/${BOOKING_ID.toUpperCase()}/payment`, body);
+  const providerReturn = { pg_token: 'pg_1' };
+  const guarded = (): Array<[string, () => Request, string, string, string]> => [
+    ['GET hold', () => get(`/holds/${HOLD_ID}`), 'hold', 'read', 'HOLD_NOT_FOUND'],
     [
       'DELETE hold',
       () => new Request(`${BASE}/holds/${HOLD_ID}`, { method: 'DELETE' }),
       'hold',
+      'release',
       'HOLD_NOT_FOUND',
     ],
-    ['POST bookings', () => send('POST', '/bookings', placeBody), 'hold', 'HOLD_NOT_FOUND'],
+    ['POST bookings', () => send('POST', '/bookings', placeBody), 'hold', 'book', 'HOLD_NOT_FOUND'],
+    ['POST payment check', payment({}), 'booking', 'pay', 'BOOKING_NOT_FOUND'],
     [
       'POST payment',
-      () => send('POST', `/bookings/${BOOKING_ID.toUpperCase()}/payment`, {}),
+      payment({ payment: { method: 'card', token: 'tok_2' } }),
       'booking',
+      'pay',
       'BOOKING_NOT_FOUND',
     ],
+    [
+      'POST payment with a return',
+      payment({ payment: { method: 'kakao_pay' }, providerReturn }),
+      'booking',
+      'pay',
+      'BOOKING_NOT_FOUND',
+    ],
+    [
+      'POST payment null return',
+      payment({ providerReturn: null }),
+      'booking',
+      'pay',
+      'BOOKING_NOT_FOUND',
+    ],
+    ['POST return', payment({ providerReturn }), 'booking', 'return', 'BOOKING_NOT_FOUND'],
   ];
 
   it('asks for every route that names a hold or booking, and answers 404 when it says no', async () => {
@@ -717,7 +738,7 @@ describe('guestAccess', () => {
       asked.push([access, request.method]);
       return Promise.resolve(false);
     });
-    for (const [name, request, kind, code] of guarded()) {
+    for (const [name, request, kind, purpose, code] of guarded()) {
       const response = await api({ guestAccess }).handle(request());
       expect([name, response.status, (await json(response)).error?.code]).toEqual([
         name,
@@ -725,7 +746,7 @@ describe('guestAccess', () => {
         code,
       ]);
       const id = kind === 'hold' ? HOLD_ID : BOOKING_ID;
-      expect(asked.pop()).toEqual([{ kind, id }, request().method]);
+      expect([name, asked.pop()]).toEqual([name, [{ kind, id, purpose }, request().method]]);
     }
     expect(holds.getHold).not.toHaveBeenCalled();
     expect(holds.releaseHold).not.toHaveBeenCalled();

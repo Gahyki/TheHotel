@@ -46,10 +46,10 @@ export function createBookingApi(options: BookingApiOptions): BookingApi {
         body,
         paymentDeps: () => ({ ...deps, payments: options.payments(request) }),
         admin,
-        owned: async (kind, id) => {
-          const access = { kind, id: id.toLowerCase() };
+        owned: async (asked) => {
+          const access = { ...asked, id: asked.id.toLowerCase() };
           if (await options.guestAccess(access, request)) return access.id;
-          const code = kind === 'hold' ? 'HOLD_NOT_FOUND' : 'BOOKING_NOT_FOUND';
+          const code = access.kind === 'hold' ? 'HOLD_NOT_FOUND' : 'BOOKING_NOT_FOUND';
           throw new HotelError(code, 'Not found');
         },
       });

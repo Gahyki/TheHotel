@@ -199,27 +199,47 @@ tokenless method (a wallet) cannot be told apart, so a resent wallet retry start
 The public routes take a hold or booking id and nothing else. The id travels in wallet return URLs
 (browser history, provider logs), and with it anyone could read the booking's names and dates,
 release a pending booking's hold or use up its declines. So `createBookingApi` requires
-`guestAccess`: after the route matched, and before it runs, it is asked about `GET` and
-`DELETE /holds/:id` and `POST /bookings` (`{ kind: 'hold', id }`, the body's `holdId`) and
-`POST /bookings/:id/payment` (`{ kind: 'booking', id }`), with the id in lower case. False answers
-404 `HOLD_NOT_FOUND` or `BOOKING_NOT_FOUND`, as for an id that does not exist. Bind them to the
-browser that booked with an HttpOnly cookie that `onChange` fills:
+`guestAccess`: after the route matched and its body was checked, and before anything is loaded, it
+is asked about `GET` and `DELETE /holds/:id` and `POST /bookings` (`kind: 'hold'`, the body's
+`holdId`) and `POST /bookings/:id/payment` (`kind: 'booking'`), with the id in lower case and the
+request's `purpose`: `read`, `release`, `book`, `pay`, or `return` for a payment request that
+carries a `providerReturn` and no `payment`. False answers 404 `HOLD_NOT_FOUND` or
+`BOOKING_NOT_FOUND`, as for an id that does not exist. Bind them to the browser that booked with an
+HttpOnly cookie that `onChange` fills:
 
 ```ts
-const guestAccess = async ({ id }: GuestAccess) => (await ownedIds()).includes(id);
+const guestAccess = async ({ id, purpose }: GuestAccess) =>
+  purpose === 'return' || (await ownedIds()).includes(id);
 // and in createBookingApi's onChange:
 onChange: async (event) => {
-  await rememberIds(event);
+  // Only the browser that has the hold gains its booking, so a return elsewhere gains nothing.
+  if (event.type === 'hold_created' || (await ownedIds()).includes(event.holdId)) {
+    await rememberIds(event);
+  }
   if (event.type === 'booking_changed') after(() => settleBooking(event.bookingId));
 },
 ```
 
 where `rememberIds(event)` adds the event's hold and booking ids to a signed (or encrypted)
 HttpOnly, `Secure`, `SameSite=Lax` cookie (Next's `cookies()` may set one in a Route Handler) and
-`ownedIds()` reads them back. Because the library asks after its own route match, every
-spelling of a path that reaches a handler is checked; paths also match one spelling only (no empty
-segment, no percent-encoded fixed segment, else 404), so a site's own checks on the raw pathname
-see the same paths the router does. `() => true` turns the binding off: tests only.
+`ownedIds()` reads them back.
+
+A wallet may bring the guest back in another browser: a QR code scanned on a phone, or a wallet
+app that opens the system browser instead of the one the guest paid in. That browser has no
+cookie. A `return` starts no attempt, so it cannot use up declines, and releases nothing the
+resolver would keep: it stores the provider's return on an open action (replacing an earlier one)
+and settles the open attempt as the resolver would. So the check above lets it in from any browser. Its answer
+still holds the booking (names, reference, hold id): leave those out for a browser whose cookie
+lacks the booking, in a wrapper around `api.handle`. With a cookie-only check instead, such a
+return answers 404, the provider's return is never stored, a wallet that needs it to approve (Kakao
+Pay's `pg_token`) never does, and the booking is cancelled (`hold_expired`) when the hold expires.
+Anything the site answers itself in front of `api.handle`, for example from `findBooking`, skips
+`guestAccess`: check there too.
+
+Because the library asks after its own route match, every spelling of a path that reaches a
+handler is checked; paths also match one spelling only (no empty segment, no percent-encoded fixed
+segment, else 404), so a site's own checks on the raw pathname see the same paths the router does.
+`() => true` turns the binding off: tests only.
 
 ## Browser code
 

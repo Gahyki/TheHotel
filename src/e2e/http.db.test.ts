@@ -42,10 +42,13 @@ describeDb('HTTP handlers over the demo seed', (database) => {
       payments: () => port,
       adminGuard: () => ({ id: 'staff-1', displayName: 'Front desk' }),
       basePath: '/api/hotel',
-      guestAccess: ({ id }, request) => owned.get(browserOf(request))?.has(id) ?? false,
+      guestAccess: ({ id, purpose }, request) =>
+        purpose === 'return' || (owned.get(browserOf(request))?.has(id) ?? false),
       onChange: (event, request) => {
         events.push(event);
         const ids = owned.get(browserOf(request)) ?? new Set<string>();
+        // Only the browser that has the hold gains its booking, so a return elsewhere gains nothing.
+        if (event.type !== 'hold_created' && !ids.has(event.holdId)) return;
         ids.add(event.holdId);
         if (event.type === 'booking_changed') ids.add(event.bookingId);
         owned.set(browserOf(request), ids);
@@ -229,6 +232,68 @@ describeDb('HTTP handlers over the demo seed', (database) => {
     expect(cancelled.json.data.booking.status).toBe('cancelled');
     expect(cancelled.json.data.refund).toMatchObject({ errorCode: 'adapter_rejected' });
     expect(events).toEqual([{ type: 'booking_changed', bookingId, holdId: hold.json.data.id }]);
+  });
+
+  it('takes a wallet return from another browser, and gives that browser nothing else', async () => {
+    const stay = seed.leapStay;
+    if (!stay) throw new Error('no leap stay');
+    const query = `checkIn=${stay.checkIn}&checkOut=${stay.checkOut}&adults=2&children=0&rooms=1`;
+    const plan = (await call('GET', `/search?${query}`)).json.data.hits[0].offers[0].ratePlans[0];
+    const hold = await call('POST', '/holds', {
+      ratePlanId: plan.ratePlanId,
+      checkIn: stay.checkIn,
+      checkOut: stay.checkOut,
+      adults: 2,
+    });
+    const holdId = hold.json.data.id;
+    port.queue('authorize', 'action_required');
+    const placed = await call('POST', '/bookings', {
+      holdId,
+      guest: {
+        givenName: 'Minjun',
+        familyName: 'Kim',
+        email: 'minjun.kim@example.com',
+        phone: '+82 10-1234-5678',
+      },
+      payment: { method: 'kakao_pay' },
+      acceptTerms: true,
+    });
+    expect(placed.json.data.outcome).toBe('action_required');
+    const bookingId = placed.json.data.booking.id;
+    const authorize = port.calls.findLast((c) => c.operation === 'authorize');
+    port.completeAction(authorize?.idempotencyKey ?? '', 'success');
+
+    // The wallet app opens the return URL in the phone's own browser, which has no cookie.
+    const phone = { 'x-browser': 'guest-phone' };
+    const providerReturn = { pg_token: 'pg_e2e' };
+    const returned = await call(
+      'POST',
+      `/bookings/${bookingId}/payment`,
+      { providerReturn },
+      phone,
+    );
+    expect(returned.json.data).toMatchObject({
+      outcome: 'confirmed',
+      booking: { id: bookingId, status: 'confirmed' },
+    });
+    const lookup = port.calls.findLast((c) => c.operation === 'retrieve');
+    expect(lookup && 'request' in lookup ? lookup.request.providerReturn : null).toEqual(
+      providerReturn,
+    );
+    for (const [method, path, payload, code] of [
+      ['GET', `/holds/${holdId}`, undefined, 'HOLD_NOT_FOUND'],
+      ['DELETE', `/holds/${holdId}`, undefined, 'HOLD_NOT_FOUND'],
+      ['POST', `/bookings/${bookingId}/payment`, {}, 'BOOKING_NOT_FOUND'],
+    ] as const) {
+      const refused = await call(method, path, payload, phone);
+      expect([method, path, refused.status, refused.json.error.code]).toEqual([
+        method,
+        path,
+        404,
+        code,
+      ]);
+    }
+    expect((await call('POST', `/admin/bookings/${bookingId}/cancel`, {}, admin)).status).toBe(200);
   });
 
   it('releases a hold, manages inventory, and refuses bad requests in the guest language', async () => {

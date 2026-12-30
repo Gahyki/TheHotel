@@ -13,6 +13,13 @@ export type BookingApiEvent =
 export interface GuestAccess {
   kind: 'hold' | 'booking';
   id: string;
+  /**
+   * 'read' and 'release': GET and DELETE /holds/:id. 'book': POST /bookings. 'return': POST
+   * /bookings/:id/payment with a providerReturn and no payment, which starts no attempt: it stores
+   * the return on an open action and settles the open attempt as the resolver would. 'pay': any
+   * other POST /bookings/:id/payment (a payment after a decline, or a check with neither field).
+   */
+  purpose: 'read' | 'release' | 'book' | 'pay' | 'return';
 }
 
 export interface BookingApiOptions {
@@ -22,12 +29,13 @@ export interface BookingApiOptions {
   /** Fail-closed: without a guard every /admin request gets 403. */
   adminGuard?: AdminGuard;
   /**
-   * Asked after the route matched and before it runs, for every public route that names a hold or
-   * booking: GET and DELETE /holds/:id and POST /bookings (kind 'hold', the body's holdId), and
-   * POST /bookings/:id/payment (kind 'booking'). False answers 404 HOLD_NOT_FOUND or
-   * BOOKING_NOT_FOUND, as for an id that does not exist. Bind these to the browser that booked, e.g.
-   * true only for ids in an HttpOnly cookie set from onChange (docs/consuming.md). There is no
-   * default: `() => true` leaves them open to anyone who has the id.
+   * Asked after the route matched and its body was checked, before anything is loaded, for every
+   * public route that names a hold or booking: GET and DELETE /holds/:id and POST /bookings (kind
+   * 'hold', the body's holdId), and POST /bookings/:id/payment (kind 'booking'). False answers 404
+   * HOLD_NOT_FOUND or BOOKING_NOT_FOUND, as for an id that does not exist. Bind these to the browser
+   * that booked, e.g. true only for ids in an HttpOnly cookie set from onChange; a wallet may bring
+   * the guest back in another browser, which only purpose 'return' can let in (docs/consuming.md).
+   * There is no default: `() => true` leaves them open to anyone who has the id.
    */
   guestAccess: (access: GuestAccess, request: Request) => boolean | Promise<boolean>;
   /** The prefix the consumer mounts the API under, e.g. '/api/hotel'. */

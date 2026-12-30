@@ -411,9 +411,10 @@ booking's messages right away.
 
 ## HTTP
 
-`createBookingApi({ deps, payments, adminGuard, basePath, onChange }).handle` takes a standard
-`Request` and returns a standard `Response`, so a Next.js catch-all route handler can export it as
-`GET`/`POST`/... The routes and request rules are listed on `BookingApi` in `src/http/types.ts`.
+`createBookingApi({ deps, payments, adminGuard, guestAccess, basePath, onChange }).handle` takes a
+standard `Request` and returns a standard `Response`, so a Next.js catch-all route handler can export
+it as `GET`/`POST`/... The routes and request rules are listed on `BookingApi` in
+`src/http/types.ts`.
 Success bodies are `{ "data": ... }`; errors are `{ "error": { "code", "message", "details" } }`
 with the code's HTTP status. Codes are stable; the consumer shows `errorMessage(code, locale)` from
 `/i18n` (or its own copy), and the API's own `message` is that text in the request's locale. Unknown
@@ -430,7 +431,9 @@ at most 64 KiB of UTF-8.
   staff's cancellation note); the full `BookingView` is for staff and server code. Anyone with a
   booking or hold id could call them, so the routes that name one ask the site's required
   `guestAccess(access, request)` after the route matched; false answers 404 as for an unknown id.
-  The site binds them to the booking browser with a cookie (`docs/consuming.md`).
+  The site binds them to the booking browser with a cookie (`docs/consuming.md`). `access.purpose`
+  says what the request does; a wallet return (`return`: a `providerReturn` and no `payment`) starts
+  no attempt, so a site can let it in from the other browser a wallet may send the guest back to.
 - A path matches one spelling only: no empty segment, fixed segments never percent-encoded (only
   parameters are decoded), else 404.
 - `POST /bookings` and `POST /bookings/:id/payment` are idempotent (above); the latter takes
