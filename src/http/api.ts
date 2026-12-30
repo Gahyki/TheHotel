@@ -1,7 +1,98 @@
-import { notImplemented } from '../core/errors.ts';
+import { requireAdmin } from '../admin/guard.ts';
+import { HotelError, isHotelError } from '../core/errors.ts';
+import type { Locale } from '../core/types.ts';
+import { isLocale, negotiateLocale } from '../i18n/locale.ts';
+import { errorMessage } from '../i18n/messages.ts';
+import { isJsonRequest, readJsonObject } from './parse.ts';
+import { errorResponse, jsonResponse } from './respond.ts';
+import { createRoutes, isAdminRoute, type Method, matchRoute } from './routes.ts';
 import type { BookingApi, BookingApiOptions } from './types.ts';
 
+const WITH_BODY = new Set(['POST', 'PUT']);
+
 /** Routes and request rules are listed on BookingApi. Unknown paths: 404 JSON; wrong method: 405. */
-export function createBookingApi(_options: BookingApiOptions): BookingApi {
-  return notImplemented('createBookingApi');
+export function createBookingApi(options: BookingApiOptions): BookingApi {
+  const { deps } = options;
+  const basePath = options.basePath.split('/').filter(Boolean).join('/');
+  const prefix = basePath === '' ? '' : `/${basePath}`;
+  const routes = createRoutes(deps);
+
+  const handle = async (request: Request): Promise<Response> => {
+    const url = new URL(request.url);
+    const locale = requestLocale(url, request);
+    try {
+      const path = relativePath(url.pathname, prefix);
+      const match = path === null ? null : matchRoute(routes, path);
+      if (!match) return routeError(404, 'NOT_FOUND', 'Not found');
+      const method = request.method.toUpperCase();
+      const handler = match.route.methods[method as Method];
+      if (!handler) {
+        return routeError(405, 'METHOD_NOT_ALLOWED', 'Method not allowed', {
+          allow: Object.keys(match.route.methods).join(', '),
+        });
+      }
+      if (WITH_BODY.has(method) && !isJsonRequest(request)) {
+        throw new HotelError('UNSUPPORTED_MEDIA_TYPE', 'Content-Type must be application/json');
+      }
+      const admin = isAdminRoute(match.route)
+        ? await requireAdmin(options.adminGuard, request)
+        : null;
+      const body = WITH_BODY.has(method) ? await readJsonObject(request) : {};
+      const outcome = await handler({
+        request,
+        query: url.searchParams,
+        params: match.params,
+        locale,
+        body,
+        paymentDeps: () => ({ ...deps, payments: options.payments(request) }),
+        admin,
+      });
+      if (outcome instanceof Response) return outcome;
+      if (outcome.event && options.onChange) {
+        try {
+          await options.onChange(outcome.event, request);
+        } catch {
+          // The write has committed; the hook handles its own errors.
+        }
+      }
+      return jsonResponse(outcome.data, { status: outcome.status ?? 200 });
+    } catch (error) {
+      return errorResponse(localized(error, locale));
+    }
+  };
+
+  return { handle };
+}
+
+/** ?locale= when it names a supported locale, else Accept-Language. */
+function requestLocale(url: URL, request: Request): Locale {
+  const asked = url.searchParams.get('locale');
+  return isLocale(asked) ? asked : negotiateLocale(request.headers.get('accept-language'));
+}
+
+/** The path below the prefix ('/' for the prefix itself), or null outside it. */
+function relativePath(pathname: string, prefix: string): string | null {
+  if (pathname === prefix || pathname === `${prefix}/`) return '/';
+  if (!pathname.startsWith(`${prefix}/`)) return null;
+  return pathname.slice(prefix.length);
+}
+
+function localized(error: unknown, locale: Locale): unknown {
+  if (!isHotelError(error) || error.code === 'INTERNAL') return error;
+  return new HotelError(error.code, errorMessage(error.code, locale), error.details, {
+    cause: error,
+  });
+}
+
+/** 404 and 405 concern the route, not the domain, so they have no ErrorCode. */
+function routeError(
+  status: 404 | 405,
+  code: string,
+  message: string,
+  headers: Record<string, string> = {},
+): Response {
+  return Response.json(
+    { error: { code, message, details: {} } },
+    { status, headers: { 'cache-control': 'no-store', ...headers } },
+  );
 }
