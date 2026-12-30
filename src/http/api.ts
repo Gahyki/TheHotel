@@ -46,6 +46,12 @@ export function createBookingApi(options: BookingApiOptions): BookingApi {
         body,
         paymentDeps: () => ({ ...deps, payments: options.payments(request) }),
         admin,
+        owned: async (kind, id) => {
+          const access = { kind, id: id.toLowerCase() };
+          if (await options.guestAccess(access, request)) return access.id;
+          const code = kind === 'hold' ? 'HOLD_NOT_FOUND' : 'BOOKING_NOT_FOUND';
+          throw new HotelError(code, 'Not found');
+        },
       });
       if (outcome instanceof Response) return outcome;
       if (outcome.event && options.onChange) {
@@ -70,11 +76,9 @@ function requestLocale(url: URL, request: Request): Locale {
   return isLocale(asked) ? asked : negotiateLocale(request.headers.get('accept-language'));
 }
 
-/** The path below the prefix ('/' for the prefix itself), or null outside it. */
+/** The path below the prefix, or null outside it. */
 function relativePath(pathname: string, prefix: string): string | null {
-  if (pathname === prefix || pathname === `${prefix}/`) return '/';
-  if (!pathname.startsWith(`${prefix}/`)) return null;
-  return pathname.slice(prefix.length);
+  return pathname.startsWith(`${prefix}/`) ? pathname.slice(prefix.length) : null;
 }
 
 function localized(error: unknown, locale: Locale): unknown {

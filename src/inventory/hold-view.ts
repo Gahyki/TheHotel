@@ -91,6 +91,7 @@ export function toHoldView(
     releasedAt: hold.releasedAt,
     releaseReason: hold.releaseReason,
     quote,
+    priceChanged: quote.totalYen !== hold.quotedTotalYen,
     policy,
     property: {
       slug: property.slug,
@@ -115,8 +116,8 @@ export function toHoldView(
 
 /**
  * The hold as the guest-details and review step shows it. A hold with a booking shows the booking's
- * stored quote and policy; otherwise the quote is worked out again from the rate plan and the
- * policy is the one the hold stored, which the booking will store.
+ * stored quote and policy; otherwise the quote is worked out again from the rate plan (priceChanged
+ * when it moved) and the policy is the one the hold stored, which the booking will store.
  */
 export async function loadHoldView(db: HotelQueryable, holdId: string): Promise<HoldView> {
   const hold = await db.orm.public.Hold.where({ id: holdId }).first();

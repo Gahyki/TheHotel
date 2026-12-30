@@ -163,8 +163,9 @@ export type PaymentResult =
 
 /**
  * Implemented by the consumer (card, Alipay, WeChat Pay, Kakao Pay adapters).
- * Methods resolve with a result; they reject only on programming errors (the resolver counts and
- * reports those, and goes on with the other attempts).
+ * Methods resolve with a result; they reject only on programming errors. The resolver counts and
+ * reports those and goes on with the other attempts; in a guest or staff request a rejection counts
+ * as a retryable error (adapter_rejected).
  */
 export interface PaymentPort {
   /**
@@ -178,11 +179,13 @@ export interface PaymentPort {
   refund(request: RefundRequest): Promise<PaymentResult>;
   /**
    * The provider's record for a key: 'success', 'declined', 'action_required' while the guest has
-   * not finished, or null when it never saw the key. Used to settle timeouts and open actions. With
-   * providerReturn it also finishes an action the guest completed (the approval call), never moving
-   * money twice. When the lookup itself fails, answer 'timeout' or 'error'. The library never takes
-   * either as the record: it sends the same key again instead, and an open action waits for its
-   * hold to end, then is cancelled.
+   * not finished, or null when it never saw the key. A payment the provider recorded as failed for
+   * good (it will never succeed for that key) is 'declined' too, with declineCode 'other' when no
+   * other fits. Used to settle timeouts and open actions. With providerReturn it also finishes an
+   * action the guest completed (the approval call), never moving money twice. When the lookup
+   * itself fails, answer 'timeout' or 'error'. The library never takes either as the record: it
+   * sends the same key again instead (once the booking has ended it only asks again, and staff see
+   * paymentAttention), and an open action waits for its hold to end, then is cancelled.
    */
   retrieve(request: RetrieveRequest): Promise<PaymentResult | null>;
 }

@@ -166,6 +166,7 @@ const api = createBookingApi({
   payments: paymentsFor,
   basePath: '/api/hotel',
   adminGuard,
+  guestAccess, // below
   onChange: (event) => {
     if (event.type === 'booking_changed') after(() => settleBooking(event.bookingId));
   },
@@ -197,31 +198,28 @@ tokenless method (a wallet) cannot be told apart, so a resent wallet retry start
 
 The public routes take a hold or booking id and nothing else. The id travels in wallet return URLs
 (browser history, provider logs), and with it anyone could read the booking's names and dates,
-release a pending booking's hold or use up its declines. Bind them to the browser that booked, in
-front of the handler:
+release a pending booking's hold or use up its declines. So `createBookingApi` requires
+`guestAccess`: after the route matched, and before it runs, it is asked about `GET` and
+`DELETE /holds/:id` and `POST /bookings` (`{ kind: 'hold', id }`, the body's `holdId`) and
+`POST /bookings/:id/payment` (`{ kind: 'booking', id }`), with the id in lower case. False answers
+404 `HOLD_NOT_FOUND` or `BOOKING_NOT_FOUND`, as for an id that does not exist. Bind them to the
+browser that booked with an HttpOnly cookie that `onChange` fills:
 
 ```ts
-// GET and DELETE /holds/:id, POST /bookings (its body names the hold), POST /bookings/:id/payment
-const owned = /^\/api\/hotel\/(holds\/[^/]+|bookings(\/[^/]+\/payment)?)$/;
-async function guarded(request: Request): Promise<Response> {
-  if (owned.test(new URL(request.url).pathname) && !(await ownedByBrowser(request.clone()))) {
-    return Response.json(
-      { error: { code: 'NOT_FOUND', message: 'Not found', details: {} } },
-      {
-        status: 404,
-      },
-    );
-  }
-  return api.handle(request);
-}
-export const GET = guarded;
-export const POST = guarded;
-export const DELETE = guarded;
+const guestAccess = async ({ id }: GuestAccess) => (await ownedIds()).includes(id);
+// and in createBookingApi's onChange:
+onChange: async (event) => {
+  await rememberIds(event);
+  if (event.type === 'booking_changed') after(() => settleBooking(event.bookingId));
+},
 ```
 
-where `ownedByBrowser` reads the hold or booking id from the path (or the body of `POST /bookings`)
-and compares it with the ids in an HttpOnly cookie the site sets from `onChange` (`hold_created`,
-`booking_changed`).
+where `rememberIds(event)` adds the event's hold and booking ids to a signed (or encrypted)
+HttpOnly, `Secure`, `SameSite=Lax` cookie (Next's `cookies()` may set one in a Route Handler) and
+`ownedIds()` reads them back. Because the library asks after its own route match, every
+spelling of a path that reaches a handler is checked; paths also match one spelling only (no empty
+segment, no percent-encoded fixed segment, else 404), so a site's own checks on the raw pathname
+see the same paths the router does. `() => true` turns the binding off: tests only.
 
 ## Browser code
 
@@ -271,10 +269,17 @@ TheHotel resends a key whenever an answer is unknown, so each answer has to say 
   and for an authorize cancels the booking. When you cannot tell (an outage, your own API key
   refused, an answer you cannot read), answer `timeout` or `retryable: true`.
 - `retrieve` answers the provider's record (`success`, `declined`, `action_required`) or null when
-  the provider never saw the key. A lookup that fails answers `timeout` or `error`; TheHotel never
-  takes either as the record and sends the same key again instead.
+  the provider never saw the key. A payment the provider recorded as failed for good is `declined`
+  (with `declineCode` `other` when no other fits), so the attempt ends. A lookup that fails answers
+  `timeout` or `error`; TheHotel never takes either as the record and sends the same key again
+  instead. Once the booking has ended (its hold is gone) it only asks again, on every resolver run,
+  and the admin list shows the booking with `paymentAttention` until `retrieve` decides; the
+  guest's profile cannot be erased until then.
 - Reject only on a programming error. The resolver counts such a rejection in `failed`, passes it
-  to `onError`, moves that attempt behind the others and settles the rest.
+  to `onError` with the attempt the call was for, moves that attempt behind the others and settles
+  the rest. In a guest or staff request, whose own write has committed, a rejection counts as a
+  retryable error (`adapter_rejected`): the request answers from the booking, `onChange` runs, and
+  the resolver takes the attempt up (and reports it if it rejects again).
 
 `retrieve` reports the provider's record for a key, including an open action. It gets the
 attempt's `providerReference`, `method` and `amountYen`, and for an authorize the `providerReturn`
@@ -371,7 +376,9 @@ booking and the new profile both kept the guest's marketing consent.
 Runs on earlier contracts also proved `prisma db migrate` with `prisma migration status`, that a
 forged admin principal fails to compile, and `requireAdmin` in a Server Component refusing a
 cross-site request and a foreign `Host`. Installing from GitHub itself
-(`git+https://github.com/...#<sha>`) was not part of these runs.
+(`git+https://github.com/...#<sha>`) was not part of these runs, and they predate `guestAccess`
+(`src/http/api.test.ts` and the HTTP tests over the demo seed check it, with percent-encoded and
+doubled-slash paths).
 
 ## Later: tables of the site's own
 

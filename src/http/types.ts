@@ -9,12 +9,27 @@ export type BookingApiEvent =
   /** POST /bookings, POST /bookings/:id/payment and every admin booking action. */
   | { type: 'booking_changed'; bookingId: string; holdId: string };
 
+/** The hold or booking a public route is about; the id is a uuid in lower case. */
+export interface GuestAccess {
+  kind: 'hold' | 'booking';
+  id: string;
+}
+
 export interface BookingApiOptions {
   deps: HotelDeps;
   /** Builds the payment port for one request; the consumer may read development-only test headers here. */
   payments: (request: Request) => PaymentPort;
   /** Fail-closed: without a guard every /admin request gets 403. */
   adminGuard?: AdminGuard;
+  /**
+   * Asked after the route matched and before it runs, for every public route that names a hold or
+   * booking: GET and DELETE /holds/:id and POST /bookings (kind 'hold', the body's holdId), and
+   * POST /bookings/:id/payment (kind 'booking'). False answers 404 HOLD_NOT_FOUND or
+   * BOOKING_NOT_FOUND, as for an id that does not exist. Bind these to the browser that booked, e.g.
+   * true only for ids in an HttpOnly cookie set from onChange (docs/consuming.md). There is no
+   * default: `() => true` leaves them open to anyone who has the id.
+   */
+  guestAccess: (access: GuestAccess, request: Request) => boolean | Promise<boolean>;
   /** The prefix the consumer mounts the API under, e.g. '/api/hotel'. */
   basePath: string;
   /**
@@ -34,6 +49,8 @@ export interface BookingApiOptions {
  * - POST and PUT need `Content-Type: application/json` (else 415 UNSUPPORTED_MEDIA_TYPE), so a
  *   cross-site page cannot send them without a CORS preflight, which this API never grants.
  * - /admin routes go through requireAdmin (cross-site Sec-Fetch-Site, no guard or a null guard: 403).
+ * - Routes that name a hold or booking go through guestAccess (false: 404).
+ * - Paths match one spelling only: no empty segment and no percent-encoded fixed segment (else 404).
  * - POST /holds passes clientKeyFor(request.headers, deps.settings); bookings get readClientIp.
  * - Public routes never return contact details: bookings are toPublicBookingView.
  * - POST /bookings (same holdId) and POST /bookings/:id/payment are idempotent: a settled booking

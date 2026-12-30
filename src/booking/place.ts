@@ -1,5 +1,5 @@
 import { and, or } from '@prisma/orm-postgres/orm-client';
-import { type FieldIssue, HotelError, validationError } from '../core/errors.ts';
+import { HotelError, validationError } from '../core/errors.ts';
 import type { HotelSettings } from '../core/settings.ts';
 import type { IsoDate } from '../core/types.ts';
 import type { HotelTx } from '../db/client.ts';
@@ -17,8 +17,6 @@ import { holdPolicy, loadOffer } from '../inventory/hold-view.ts';
 import {
   DECLINE_CODES,
   type DeclineCode,
-  PAYMENT_METHODS,
-  PAYMENT_TOKEN_MAX_LENGTH,
   type PaymentMethod,
   type ProviderReturn,
 } from '../payments/port.ts';
@@ -26,13 +24,14 @@ import { quoteRatePlan } from '../pricing/load.ts';
 import { ensureProfileForBooking } from '../profiles/store.ts';
 import type { ValidGuest } from '../profiles/types.ts';
 import { validateGuestInput } from '../profiles/validation.ts';
-import { isStorableText } from '../search/views.ts';
 import { type AttemptRow, casAttempt, insertAttempt, lastAttempt } from './attempts.ts';
+import { parsePayment, parseProviderReturn } from './inputs.ts';
 import { type BookingRow, loadBookingRow, withBookingLocked } from './records.ts';
 import { generateBookingReference } from './reference.ts';
 import {
   newTally,
   type PayContext,
+  PortCallRejected,
   sendAuthorize,
   settleOpenAuthorize,
   settleOpenFollowUp,
@@ -49,37 +48,6 @@ import type {
   RetryPaymentInput,
 } from './types.ts';
 import { loadBookingView } from './view.ts';
-
-/** A known method, and a token of at most PAYMENT_TOKEN_MAX_LENGTH characters Postgres stores. */
-function parsePayment(payment: PaymentInput | undefined): {
-  method: PaymentMethod;
-  token: string | null;
-} {
-  const issues: FieldIssue[] = [];
-  if (!(PAYMENT_METHODS as readonly unknown[]).includes(payment?.method)) {
-    issues.push({ path: 'payment.method', code: 'VALIDATION_FAILED' });
-  }
-  const token = payment?.token ?? null;
-  const storable =
-    typeof token === 'string' &&
-    [...token].length <= PAYMENT_TOKEN_MAX_LENGTH &&
-    isStorableText(token);
-  if (token !== null && !storable) {
-    issues.push({ path: 'payment.token', code: 'VALIDATION_FAILED' });
-  }
-  if (issues.length > 0) throw validationError(issues);
-  return { method: payment?.method as PaymentMethod, token };
-}
-
-function parseProviderReturn(value: unknown): ProviderReturn | null {
-  if (value === undefined || value === null) return null;
-  const valid =
-    typeof value === 'object' &&
-    !Array.isArray(value) &&
-    Object.values(value).every((entry) => typeof entry === 'string');
-  if (!valid) throw validationError([{ path: 'providerReturn', code: 'VALIDATION_FAILED' }]);
-  return value as ProviderReturn;
-}
 
 /** The answer a booking's state gives: settled, waiting for the guest, declined or unsettled. */
 export function answerFor(
@@ -141,8 +109,9 @@ async function insertBooking(
 
 /**
  * Transaction 1 of placeBooking for a hold without a booking: the pending booking and attempt 1.
- * When the price moved, the hold can never be booked: it is released instead (rooms and the
- * client's hold slot back) and the new total returned.
+ * When the price moved, the hold can never be booked: it is released instead (reason
+ * price_changed: rooms and the client's hold slot back) and the new total returned, again for a
+ * resend.
  */
 async function openBooking(
   deps: PaymentDeps,
@@ -154,6 +123,13 @@ async function openBooking(
 ): Promise<
   { booking: BookingRow; attempt: AttemptRow } | { priceChanged: Record<string, number> }
 > {
+  const stay = { checkIn: hold.checkIn as IsoDate, checkOut: hold.checkOut as IsoDate };
+  const occupancy = { adults: hold.adults, children: hold.children, rooms: hold.rooms };
+  const requote = () => quoteRatePlan(tx, { ratePlanId: hold.ratePlanId, stay, occupancy });
+  const changed = (totalYen: number) => ({
+    priceChanged: { quotedTotalYen: hold.quotedTotalYen, totalYen },
+  });
+  if (hold.releaseReason === 'price_changed') return changed((await requote()).totalYen);
   if (hold.status !== 'active' || hold.expiresAt <= now) {
     const expired = hold.status === 'active' || hold.releaseReason === 'expired';
     throw new HotelError(
@@ -164,14 +140,12 @@ async function openBooking(
       },
     );
   }
-  const stay = { checkIn: hold.checkIn as IsoDate, checkOut: hold.checkOut as IsoDate };
-  const occupancy = { adults: hold.adults, children: hold.children, rooms: hold.rooms };
   const offer = await loadOffer(tx, hold.ratePlanId);
   if (!offer) throw new HotelError('RATE_PLAN_NOT_FOUND', 'Rate plan not found');
-  const quote = await quoteRatePlan(tx, { ratePlanId: hold.ratePlanId, stay, occupancy });
+  const quote = await requote();
   if (quote.totalYen !== hold.quotedTotalYen) {
-    await releaseHoldRooms(tx, hold, 'expired', now);
-    return { priceChanged: { quotedTotalYen: hold.quotedTotalYen, totalYen: quote.totalYen } };
+    await releaseHoldRooms(tx, hold, 'price_changed', now);
+    return changed(quote.totalYen);
   }
   const policy = holdPolicy(hold, offer);
   const profile = await ensureProfileForBooking(tx, guest);
@@ -232,11 +206,11 @@ async function openBooking(
  * already has a booking makes this call act as retryPayment for it without `payment`, before any
  * other check, so a resent request gets the booking's answer and never starts another attempt.
  * Otherwise the hold must be active and unexpired, and a re-quote that moved the total refuses with
- * PRICE_CHANGED and releases the hold (reason expired), since it can never be booked at the price
- * it showed. It writes the pending Booking (reference drawn again on collision), creates the guest
- * profile if missing (never overwrites one), stores the hold's policy snapshot (the one the guest
- * reviewed) and its text in the guest's language, writes attempt 1 as 'pending' and extends
- * the hold to at least now + paymentGraceSeconds.
+ * PRICE_CHANGED and releases the hold (reason price_changed), since it can never be booked at the
+ * price it was made at; a resend gets PRICE_CHANGED again. It writes the pending Booking (reference
+ * drawn again on collision), creates the guest profile if missing (never overwrites one), stores the
+ * hold's policy snapshot (the one the guest reviewed) and its text in the guest's language, writes
+ * attempt 1 as 'pending' and extends the hold to at least now + paymentGraceSeconds.
  * Then authorize outside any transaction with key paymentIdempotencyKey(bookingId, 'authorize', n).
  * success: confirm (conversion protocol, profile refresh, confirmation email), then capture unless
  * the authorize reported 'captured'. action_required: booking pending, hold kept.
@@ -244,6 +218,8 @@ async function openBooking(
  * booking (attempts_exhausted) and releases the hold. timeout / retryable error: booking pending,
  * hold kept. Non-retryable error: the booking is cancelled (provider_error) and the hold released.
  * Attempt status changes are compare-and-set (`WHERE status = <expected>`): one settler wins.
+ * A port call that rejects counts as a retryable error (adapter_rejected), here and in
+ * retryPayment, so the answer comes from the booking.
  * Throws PAYMENT_IN_PROGRESS while an attempt is 'pending' and younger than paymentAttemptStaleSeconds.
  */
 export async function placeBooking(
@@ -276,7 +252,13 @@ export async function placeBooking(
       opened.priceChanged,
     );
   }
-  const ctx: PayContext = { deps, guest, clientIp: input.clientIp ?? null, tally: newTally() };
+  const ctx: PayContext = {
+    deps,
+    guest,
+    clientIp: input.clientIp ?? null,
+    tally: newTally(),
+    rejections: 'record',
+  };
   await sendAuthorize(ctx, opened.booking, opened.attempt);
   return answer(deps, opened.booking.id);
 }
@@ -286,16 +268,21 @@ function replays(payment: PaymentInput, declined: AttemptRow): boolean {
   return payment.token != null && payment.token === declined.paymentToken;
 }
 
-/** Null when another settler moved the attempt first; the booking's state then answers. */
+/**
+ * Read again under the lock, so a resolver that only moved it back in its queue does not lose the
+ * return. Null when the action is no longer open; the booking's state then answers.
+ */
 async function storeProviderReturn(
   deps: PaymentDeps,
   attempt: AttemptRow,
   providerReturn: ProviderReturn,
 ): Promise<AttemptRow | null> {
-  const stored = await withBookingLocked(deps.db, attempt.bookingId, (tx) =>
-    casAttempt(tx, attempt, { providerReturn }),
-  );
-  return stored ? { ...attempt, providerReturn: toJsonColumn(providerReturn) } : null;
+  return withBookingLocked(deps.db, attempt.bookingId, async (tx) => {
+    const current = await tx.orm.public.PaymentAttempt.where({ id: attempt.id }).first();
+    if (current?.status !== 'requires_action') return null;
+    if (!(await casAttempt(tx, current, { providerReturn }))) return null;
+    return { ...current, providerReturn: toJsonColumn(providerReturn) };
+  });
 }
 
 /**
@@ -319,18 +306,19 @@ export async function retryPayment(
   deps: PaymentDeps,
   input: RetryPaymentInput,
 ): Promise<PlaceBookingResult> {
+  const providerReturn = parseProviderReturn(input.providerReturn);
+  const payment = input.payment ? parsePayment(input.payment) : null;
   const booking = await loadBookingRow(deps.db, input.bookingId);
   if (!booking) {
     throw new HotelError('BOOKING_NOT_FOUND', 'Booking not found', { bookingId: input.bookingId });
   }
   if (booking.status !== 'pending') return answer(deps, booking.id);
-  const providerReturn = parseProviderReturn(input.providerReturn);
-  const payment = input.payment ? parsePayment(input.payment) : null;
   const ctx: PayContext = {
     deps,
     guest: null,
     clientIp: input.clientIp ?? null,
     tally: newTally(),
+    rejections: 'record',
   };
   const last = await lastAttempt(deps.db, booking.id, 'authorize');
   if (!last) throw new Error(`pending booking ${booking.id} has no authorize attempt`);
@@ -381,7 +369,8 @@ async function deferAttempt(deps: PaymentDeps, attempt: AttemptRow): Promise<voi
  * (refund when captured, a new cancel_authorization otherwise).
  * refundedYen and paidYen change only on a success. `bookingId` limits it to one booking. An
  * attempt whose settling throws (an adapter that rejects, a bug) is counted in `failed`, moves
- * behind the others (requestedAt) and is reported to options.onError, and the others still run.
+ * behind the others (requestedAt) and is reported to options.onError, and the others still run; for
+ * a rejected port call that is the attempt the call was for.
  */
 export async function resolvePendingPayments(
   deps: PaymentDeps,
@@ -401,17 +390,25 @@ export async function resolvePendingPayments(
     .orderBy((a) => a.requestedAt.asc())
     .limit(options.limit ?? 50)
     .all();
-  const ctx: PayContext = { deps, guest: null, clientIp: null, tally: newTally() };
+  const ctx: PayContext = {
+    deps,
+    guest: null,
+    clientIp: null,
+    tally: newTally(),
+    rejections: 'throw',
+  };
   for (const attempt of attempts) {
     try {
       if (attempt.operation === 'authorize') await settleOpenAuthorize(ctx, attempt);
       else await settleOpenFollowUp(ctx, attempt);
     } catch (error) {
+      const rejected = error instanceof PortCallRejected;
+      const failed = rejected ? error.attempt : attempt;
       ctx.tally.failed += 1;
-      await deferAttempt(deps, attempt);
-      const { bookingId, operation, attemptNo } = attempt;
+      await deferAttempt(deps, failed);
+      const { bookingId, operation, attemptNo } = failed;
       try {
-        options.onError?.(error, { bookingId, operation, attemptNo });
+        options.onError?.(rejected ? error.cause : error, { bookingId, operation, attemptNo });
       } catch {
         // The report hook must not stop the other attempts.
       }

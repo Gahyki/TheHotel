@@ -34,7 +34,7 @@ import { findActiveProperty } from '../search/views.ts';
 import { createHealthHandler } from './health.ts';
 import { cancelInput, holdInput, inventoryInput, placeBookingInput, retryInput } from './inputs.ts';
 import { type JsonObject, pathId, queryInteger, queryOccupancy, queryValue } from './parse.ts';
-import type { BookingApiEvent } from './types.ts';
+import type { BookingApiEvent, GuestAccess } from './types.ts';
 
 export type Method = 'GET' | 'POST' | 'PUT' | 'DELETE';
 
@@ -49,6 +49,8 @@ export interface RouteContext {
   paymentDeps: () => PaymentDeps;
   /** Set under /admin, where every route passes requireAdmin before its handler runs. */
   admin: VerifiedAdmin | null;
+  /** BookingApiOptions.guestAccess for this request: the id (lower case) or HOLD/BOOKING_NOT_FOUND. */
+  owned: (kind: GuestAccess['kind'], id: string) => Promise<string>;
 }
 
 export type RouteOutcome = Response | { status?: number; data: unknown; event?: BookingApiEvent };
@@ -183,25 +185,28 @@ export function createRoutes(deps: HotelDeps): Route[] {
       },
     }),
     route('/holds/:id', {
-      GET: async ({ params }) => ok(await getHold(deps, pathId(params.id ?? '', 'HOLD_NOT_FOUND'))),
-      DELETE: async ({ params }) => {
-        const holdId = pathId(params.id ?? '', 'HOLD_NOT_FOUND');
+      GET: async ({ params, owned }) =>
+        ok(await getHold(deps, await owned('hold', pathId(params.id ?? '', 'HOLD_NOT_FOUND')))),
+      DELETE: async ({ params, owned }) => {
+        const holdId = await owned('hold', pathId(params.id ?? '', 'HOLD_NOT_FOUND'));
         await releaseHold(deps, holdId, 'guest_abandoned');
         return ok({ holdId, status: 'released' }, { type: 'hold_released', holdId });
       },
     }),
     route('/bookings', {
-      POST: async ({ request, body, locale, paymentDeps }) => {
+      POST: async ({ request, body, locale, paymentDeps, owned }) => {
+        const input = placeBookingInput(body, locale);
         const result = await placeBooking(paymentDeps(), {
-          ...placeBookingInput(body, locale),
+          ...input,
+          holdId: await owned('hold', input.holdId),
           clientIp: readClientIp(request.headers, deps.settings),
         });
         return ok(publicResult(result), bookingChanged(result.booking));
       },
     }),
     route('/bookings/:id/payment', {
-      POST: async ({ request, body, params, paymentDeps }) => {
-        const bookingId = pathId(params.id ?? '', 'BOOKING_NOT_FOUND');
+      POST: async ({ request, body, params, paymentDeps, owned }) => {
+        const bookingId = await owned('booking', pathId(params.id ?? '', 'BOOKING_NOT_FOUND'));
         const input = retryInput(body);
         const result = await retryPayment(paymentDeps(), {
           bookingId,
@@ -270,28 +275,29 @@ export function createRoutes(deps: HotelDeps): Route[] {
   ];
 }
 
-/** The route and its path parameters, or null when no route has this shape. */
+/**
+ * The route and its path parameters, or null when no route has this shape. One spelling per route:
+ * no empty segment (`//`, a trailing `/`) and fixed segments as written, never percent-encoded;
+ * only parameters are decoded.
+ */
 export function matchRoute(
   routes: readonly Route[],
   path: string,
 ): { route: Route; params: Record<string, string> } | null {
-  const segments = path.split('/').filter(Boolean);
-  let decoded: string[];
-  try {
-    decoded = segments.map((segment) => decodeURIComponent(segment));
-  } catch {
-    return null;
-  }
+  const segments = path.split('/').slice(1);
+  if (segments.includes('')) return null;
   for (const candidate of routes) {
-    if (candidate.segments.length !== decoded.length) continue;
+    if (candidate.segments.length !== segments.length) continue;
     const params: Record<string, string> = {};
     const matches = candidate.segments.every((segment, index) => {
-      const value = decoded[index] as string;
-      if (segment.startsWith(':')) {
-        params[segment.slice(1)] = value;
-        return true;
+      const value = segments[index] as string;
+      if (!segment.startsWith(':')) return segment === value;
+      try {
+        params[segment.slice(1)] = decodeURIComponent(value);
+      } catch {
+        return false;
       }
-      return segment === value;
+      return true;
     });
     if (matches) return { route: candidate, params };
   }

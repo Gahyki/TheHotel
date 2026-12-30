@@ -106,6 +106,7 @@ function api(options: Partial<BookingApiOptions> = {}) {
     payments: () => port,
     basePath: '/api/hotel',
     adminGuard: allowAll,
+    guestAccess: () => true,
     ...options,
   });
 }
@@ -176,6 +177,39 @@ describe('routing and envelopes', () => {
     expect(wrong.status).toBe(405);
     expect(wrong.headers.get('allow')).toBe('GET, DELETE');
     expect((await json(wrong)).error?.code).toBe('METHOD_NOT_ALLOWED');
+  });
+
+  it('matches one spelling of each path: no empty segment, no encoded fixed segment', async () => {
+    vi.mocked(holds.getHold).mockResolvedValue({ id: HOLD_ID } as never);
+    vi.mocked(place.retryPayment).mockResolvedValue({ outcome: 'confirmed', booking: bookingView });
+    const { handle } = api();
+    for (const path of [
+      `//holds/${HOLD_ID}`,
+      `/holds/${HOLD_ID}/`,
+      `/holds//${HOLD_ID}`,
+      `/%68olds/${HOLD_ID}`,
+      `/%68%6Flds/${HOLD_ID}`,
+      `/HOLDS/${HOLD_ID}`,
+    ]) {
+      const response = await handle(get(path));
+      expect([path, (await json(response)).error?.code]).toEqual([path, 'NOT_FOUND']);
+    }
+    for (const path of ['/%62ookings', `/bookings/${BOOKING_ID}/pa%79ment`]) {
+      const response = await handle(send('POST', path, {}));
+      expect([path, (await json(response)).error?.code]).toEqual([path, 'NOT_FOUND']);
+    }
+    expect(holds.getHold).not.toHaveBeenCalled();
+    expect(place.placeBooking).not.toHaveBeenCalled();
+    expect(place.retryPayment).not.toHaveBeenCalled();
+    expect((await handle(get(`/holds/${HOLD_ID}`))).status).toBe(200);
+    expect(holds.getHold).toHaveBeenCalledWith(deps, HOLD_ID);
+  });
+
+  it('decodes path parameters only', async () => {
+    vi.mocked(property.getPropertyDetail).mockResolvedValue({} as never);
+    await api().handle(get('/properties/%E3%81%82-stay'));
+    expect(vi.mocked(property.getPropertyDetail).mock.calls[0]?.[1]).toEqual({ slug: 'あ-stay' });
+    expect((await json(await api().handle(get('/properties/%E3')))).error?.code).toBe('NOT_FOUND');
   });
 
   it('accepts a base path written with a trailing slash', async () => {
@@ -422,7 +456,7 @@ describe('request bodies', () => {
       send('POST', '/bookings', {
         holdId: HOLD_ID,
         guest: guestBody({ email: 7, locale: 'fr' }),
-        payment: { method: 'bitcoin' },
+        payment: { method: 7 },
         acceptTerms: 'yes',
       }),
     );
@@ -548,6 +582,9 @@ describe('admin routes', () => {
           body: {},
           paymentDeps: () => ({ ...deps, payments: port }),
           admin: null,
+          owned: async () => {
+            throw new Error('not a guest route');
+          },
         });
         await expect(outcome, route.segments.join('/')).rejects.toMatchObject({
           code: 'ADMIN_ACCESS_DENIED',
@@ -624,24 +661,22 @@ describe('admin routes', () => {
     expect(refused.status).toBe(409);
   });
 
-  it('takes a cancel reason of up to 1,000 characters that Postgres can store', async () => {
+  it('passes a cancel reason on to cancelBooking, which checks it, and refuses one not a string', async () => {
     vi.mocked(lifecycle.cancelBooking).mockResolvedValue({ booking: bookingView } as never);
     const cancel = (reason: unknown) =>
       api().handle(send('POST', `/admin/bookings/${BOOKING_ID}/cancel`, { reason }));
-    for (const reason of ['😀'.repeat(1000), null]) {
+    for (const reason of ['😀'.repeat(1001), null]) {
       expect((await cancel(reason)).status).toBe(200);
     }
     expect(vi.mocked(lifecycle.cancelBooking).mock.calls.map((call) => call[1].reason)).toEqual([
-      '😀'.repeat(1000),
+      '😀'.repeat(1001),
       null,
     ]);
-    for (const reason of ['😀'.repeat(1001), 'Guest\u0000called', 'Guest \ud83d called']) {
-      const response = await cancel(reason);
-      expect(response.status).toBe(400);
-      expect((await json(response)).error?.details).toEqual({
-        issues: [{ path: 'reason', code: 'VALIDATION_FAILED' }],
-      });
-    }
+    const response = await cancel(7);
+    expect(response.status).toBe(400);
+    expect((await json(response)).error?.details).toEqual({
+      issues: [{ path: 'reason', code: 'VALIDATION_FAILED' }],
+    });
     expect(lifecycle.cancelBooking).toHaveBeenCalledTimes(2);
   });
 
@@ -649,6 +684,127 @@ describe('admin routes', () => {
     vi.mocked(lifecycle.getBooking).mockResolvedValue(bookingView);
     const response = await api().handle(get(`/admin/bookings/${BOOKING_ID}`));
     expect(JSON.stringify(await json(response))).toContain('lin.meiling@example.com');
+  });
+});
+
+describe('guestAccess', () => {
+  const placeBody = {
+    holdId: HOLD_ID.toUpperCase(),
+    guest: guestBody(),
+    payment: { method: 'card' },
+    acceptTerms: true,
+  };
+  const guarded = (): Array<[string, () => Request, string, string]> => [
+    ['GET hold', () => get(`/holds/${HOLD_ID}`), 'hold', 'HOLD_NOT_FOUND'],
+    [
+      'DELETE hold',
+      () => new Request(`${BASE}/holds/${HOLD_ID}`, { method: 'DELETE' }),
+      'hold',
+      'HOLD_NOT_FOUND',
+    ],
+    ['POST bookings', () => send('POST', '/bookings', placeBody), 'hold', 'HOLD_NOT_FOUND'],
+    [
+      'POST payment',
+      () => send('POST', `/bookings/${BOOKING_ID.toUpperCase()}/payment`, {}),
+      'booking',
+      'BOOKING_NOT_FOUND',
+    ],
+  ];
+
+  it('asks for every route that names a hold or booking, and answers 404 when it says no', async () => {
+    const asked: unknown[] = [];
+    const guestAccess = vi.fn((access: unknown, request: Request) => {
+      asked.push([access, request.method]);
+      return Promise.resolve(false);
+    });
+    for (const [name, request, kind, code] of guarded()) {
+      const response = await api({ guestAccess }).handle(request());
+      expect([name, response.status, (await json(response)).error?.code]).toEqual([
+        name,
+        404,
+        code,
+      ]);
+      const id = kind === 'hold' ? HOLD_ID : BOOKING_ID;
+      expect(asked.pop()).toEqual([{ kind, id }, request().method]);
+    }
+    expect(holds.getHold).not.toHaveBeenCalled();
+    expect(holds.releaseHold).not.toHaveBeenCalled();
+    expect(place.placeBooking).not.toHaveBeenCalled();
+    expect(place.retryPayment).not.toHaveBeenCalled();
+  });
+
+  it('is asked by every public handler whose path has an :id, and by POST /bookings', async () => {
+    vi.mocked(list.listProperties).mockResolvedValue({ properties: [], rating: null });
+    const refused = new Error('refused');
+    const asking: string[] = [];
+    for (const route of createRoutes(deps).filter((r) => !isAdminRoute(r))) {
+      for (const [method, handler] of Object.entries(route.methods)) {
+        const outcome = handler({
+          request: get('/'),
+          query: new URLSearchParams(),
+          params: { id: HOLD_ID, slug: 'stay' },
+          locale: 'en',
+          body: placeBody,
+          paymentDeps: () => ({ ...deps, payments: port }),
+          admin: null,
+          owned: async () => {
+            throw refused;
+          },
+        });
+        const error = await outcome.then(
+          () => null,
+          (reason: unknown) => reason,
+        );
+        if (error === refused) asking.push(`${method} /${route.segments.join('/')}`);
+      }
+    }
+    const withId = createRoutes(deps)
+      .filter((r) => !isAdminRoute(r) && r.segments.includes(':id'))
+      .flatMap((r) => Object.keys(r.methods).map((m) => `${m} /${r.segments.join('/')}`));
+    expect(asking.sort()).toEqual([...withId, 'POST /bookings'].sort());
+    expect(asking).toHaveLength(4);
+  });
+
+  it('runs the route with the id in lower case when it says yes', async () => {
+    vi.mocked(place.placeBooking).mockResolvedValue({ outcome: 'confirmed', booking: bookingView });
+    vi.mocked(place.retryPayment).mockResolvedValue({ outcome: 'confirmed', booking: bookingView });
+    const { handle } = api({ guestAccess: async () => true });
+    expect((await handle(send('POST', '/bookings', placeBody))).status).toBe(200);
+    expect(vi.mocked(place.placeBooking).mock.calls[0]?.[1].holdId).toBe(HOLD_ID);
+    const retry = send('POST', `/bookings/${BOOKING_ID.toUpperCase()}/payment`, {});
+    expect((await handle(retry)).status).toBe(200);
+    expect(vi.mocked(place.retryPayment).mock.calls[0]?.[1].bookingId).toBe(BOOKING_ID);
+  });
+
+  it('is not asked for routes that name no hold or booking', async () => {
+    vi.mocked(holds.createHold).mockResolvedValue({ id: HOLD_ID } as never);
+    vi.mocked(list.listProperties).mockResolvedValue({ properties: [], rating: null });
+    vi.mocked(lifecycle.getBooking).mockResolvedValue(bookingView);
+    const guestAccess = vi.fn(() => false);
+    const { handle } = api({ guestAccess });
+    const holdBody = {
+      ratePlanId: RATE_PLAN_ID,
+      checkIn: '2028-02-28',
+      checkOut: '2028-03-01',
+      adults: 2,
+    };
+    expect((await handle(send('POST', '/holds', holdBody))).status).toBe(201);
+    expect((await handle(get('/properties'))).status).toBe(200);
+    expect((await handle(get(`/admin/bookings/${BOOKING_ID}`))).status).toBe(200);
+    expect(guestAccess).not.toHaveBeenCalled();
+  });
+
+  it('answers 500 when the hook throws, and refuses a bad id before asking', async () => {
+    const guestAccess = vi.fn(() => {
+      throw new Error('cookie store down');
+    });
+    const response = await api({ guestAccess }).handle(get(`/holds/${HOLD_ID}`));
+    expect((await json(response)).error?.code).toBe('INTERNAL');
+    expect((await json(await api({ guestAccess }).handle(get('/holds/x')))).error?.code).toBe(
+      'HOLD_NOT_FOUND',
+    );
+    expect(guestAccess).toHaveBeenCalledTimes(1);
+    expect(holds.getHold).not.toHaveBeenCalled();
   });
 });
 
@@ -754,7 +910,7 @@ describe('holds and bookings', () => {
     });
   });
 
-  it('takes a payment token of up to 2,048 characters that Postgres can store', async () => {
+  it('passes the payment token on to placeBooking, which checks it, and refuses one not a string', async () => {
     vi.mocked(place.placeBooking).mockResolvedValue({ outcome: 'confirmed', booking: bookingView });
     const book = (token: unknown) =>
       api().handle(
@@ -765,15 +921,13 @@ describe('holds and bookings', () => {
           acceptTerms: true,
         }),
       );
-    expect((await book('😀'.repeat(2048))).status).toBe(200);
-    expect(vi.mocked(place.placeBooking).mock.calls[0]?.[1].payment.token).toBe('😀'.repeat(2048));
-    for (const token of ['😀'.repeat(2049), 'tok\u0000x', 'tok\ud83dx']) {
-      const response = await book(token);
-      expect(response.status).toBe(400);
-      expect((await json(response)).error?.details).toEqual({
-        issues: [{ path: 'payment.token', code: 'VALIDATION_FAILED' }],
-      });
-    }
+    expect((await book('😀'.repeat(2049))).status).toBe(200);
+    expect(vi.mocked(place.placeBooking).mock.calls[0]?.[1].payment.token).toBe('😀'.repeat(2049));
+    const response = await book(7);
+    expect(response.status).toBe(400);
+    expect((await json(response)).error?.details).toEqual({
+      issues: [{ path: 'payment.token', code: 'VALIDATION_FAILED' }],
+    });
     expect(place.placeBooking).toHaveBeenCalledTimes(1);
   });
 
@@ -849,12 +1003,12 @@ describe('holds and bookings', () => {
       });
     });
 
-    it('counts characters, not UTF-16 units, and allows a null providerReturn', async () => {
+    it('passes any string pairs on to retryPayment, which checks them, and a null providerReturn', async () => {
       vi.mocked(place.retryPayment).mockResolvedValue({
         outcome: 'confirmed',
         booking: bookingView,
       });
-      const providerReturn = { ['名'.repeat(64)]: '𠀋'.repeat(2048), '': '' };
+      const providerReturn = { pg_token: 'a\u0000b', ['n'.repeat(65)]: 'v' };
       expect((await retry({ providerReturn })).status).toBe(200);
       expect(vi.mocked(place.retryPayment).mock.calls[0]?.[1].providerReturn).toEqual(
         providerReturn,
@@ -863,30 +1017,8 @@ describe('holds and bookings', () => {
       expect(vi.mocked(place.retryPayment).mock.calls[1]?.[1].providerReturn).toBeNull();
     });
 
-    it('refuses a providerReturn with text jsonb cannot store', async () => {
+    it('refuses a providerReturn that is not string pairs', async () => {
       for (const providerReturn of [
-        { pg_token: 'a\u0000b' },
-        { 'pg\u0000token': 'abc' },
-        { pg_token: 'a\ud800b' },
-        { '\udc00': 'abc' },
-      ]) {
-        const response = await retry({ providerReturn });
-        expect(response.status).toBe(400);
-        expect((await json(response)).error?.details).toEqual({
-          issues: [{ path: 'providerReturn', code: 'VALIDATION_FAILED' }],
-        });
-      }
-      expect(place.retryPayment).not.toHaveBeenCalled();
-    });
-
-    it('refuses a providerReturn over the limits or with a value that is not a string', async () => {
-      const entries = (count: number) =>
-        Object.fromEntries(Array.from({ length: count }, (_, i) => [`k${i}`, 'v']));
-      for (const providerReturn of [
-        entries(21),
-        { ['n'.repeat(65)]: 'v' },
-        { pg_token: '𠀋'.repeat(2049) },
-        { pg_token: 'v'.repeat(2049) },
         { pg_token: 123 },
         { pg_token: null },
         { nested: { a: 'b' } },

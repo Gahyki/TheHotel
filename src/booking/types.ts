@@ -54,8 +54,9 @@ export interface RetryPaymentInput {
    */
   payment?: PaymentInput;
   /**
-   * The provider's return query when the guest comes back from a redirect flow. Stored on the open
-   * attempt (so the resolver can use it too) and passed to retrieve.
+   * The provider's return query when the guest comes back from a redirect flow: at most 20 string
+   * pairs, names up to 64 and values up to 2,048 characters (else VALIDATION_FAILED). Stored on the
+   * open attempt (so the resolver can use it too) and passed to retrieve.
    */
   providerReturn?: ProviderReturn | null;
   clientIp?: string | null;
@@ -86,7 +87,10 @@ export interface PaymentAttemptView {
   /** Only on a failed attempt: true while the same request may still succeed (unsettled). */
   retryable: boolean;
   action: PaymentAction | null;
-  /** When the request was last sent. */
+  /**
+   * When the request was last sent, or when the resolver last moved the attempt to the back of its
+   * queue (its settling threw, or a lookup decided nothing and nothing was sent).
+   */
   requestedAt: Date;
   completedAt: Date | null;
 }
@@ -192,6 +196,7 @@ export type PlaceBookingResult<TBooking = BookingView> =
 export interface CancelBookingInput {
   bookingId: string;
   admin: VerifiedAdmin;
+  /** Staff's note: at most 1,000 characters Postgres stores (else VALIDATION_FAILED at reason). */
   reason?: string | null;
 }
 
@@ -200,7 +205,8 @@ export interface CancelBookingResult {
   evaluation: CancellationEvaluation;
   /**
    * The port's answer to the refund (or cancel_authorization) sent after the cancellation committed;
-   * null when nothing was owed back. A timeout or retryable error is settled by resolvePendingPayments.
+   * null when nothing was owed back. A timeout or retryable error (adapter_rejected when the call
+   * rejected) is settled by resolvePendingPayments.
    */
   refund: PaymentResult | null;
 }
@@ -209,7 +215,11 @@ export interface ResolveOptions {
   limit?: number;
   /** Settle only this booking (e.g. from the consumer's after-response hook). */
   bookingId?: string;
-  /** Called for each attempt whose settling threw (an adapter that rejected); the run goes on. */
+  /**
+   * Called for each attempt whose settling threw, and the run goes on. For an adapter that rejected,
+   * the error is its rejection and the attempt the one that call was for (e.g. the capture a late
+   * success sent).
+   */
   onError?: (
     error: unknown,
     attempt: { bookingId: string; operation: PaymentOperation; attemptNo: number },

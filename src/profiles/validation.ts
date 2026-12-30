@@ -95,6 +95,18 @@ export function detectNameScript(name: string): NameScript {
   return found.size > 1 ? 'mixed' : (only ?? 'other');
 }
 
+const FAMILY_FIRST =
+  /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Common}\p{Script=Inherited}]+$/u;
+
+/**
+ * True when every letter of the name is Han, kana or Hangul (山田太郎, 山田はなこ, 김민준): it is
+ * written family name first. Every other name (Latin, Cyrillic, Thai, Greek, or mixed with one of
+ * them) is written given name first.
+ */
+export function writesFamilyNameFirst(familyName: string, givenName: string): boolean {
+  return FAMILY_FIRST.test(`${familyName}${givenName}`);
+}
+
 /** Full-width forms folded (NFKC), trimmed and lower-cased. Does not check the address. */
 export function normalizeEmail(email: string): string {
   return email.normalize('NFKC').trim().toLowerCase();

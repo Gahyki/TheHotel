@@ -19,7 +19,7 @@ import type {
 } from '@prisma/orm-postgres/contract-types';
 
 export type StorageHash =
-  StorageHashBase<'79659bcbb05001951aa26c42a61862636dfd06ce82800a0804aec8ede95f4a88'>;
+  StorageHashBase<'3483aa516811394c40dce5d20c6b65ae3fcb5c232d48476557d7c378ade35963'>;
 export type ExecutionHash =
   ExecutionHashBase<'6932778e3d21e3d8cc87df496c59d661a2d477932038354c299a85c4e98ce916'>;
 export type ProfileHash =
@@ -363,8 +363,10 @@ type FieldTypeOverrides = {
       };
       readonly Hold: {
         readonly releaseReason: {
-          readonly output: 'expired' | 'payment_failed' | 'guest_abandoned' | 'admin';
-          readonly input: 'expired' | 'payment_failed' | 'guest_abandoned' | 'admin';
+          readonly output:
+            'expired' | 'payment_failed' | 'guest_abandoned' | 'admin' | 'price_changed';
+          readonly input:
+            'expired' | 'payment_failed' | 'guest_abandoned' | 'admin' | 'price_changed';
         };
         readonly status: {
           readonly output: 'active' | 'converted' | 'released';
@@ -508,8 +510,10 @@ type ColumnTypeOverrides = {
     };
     readonly Hold: {
       readonly releaseReason: {
-        readonly output: 'expired' | 'payment_failed' | 'guest_abandoned' | 'admin';
-        readonly input: 'expired' | 'payment_failed' | 'guest_abandoned' | 'admin';
+        readonly output:
+          'expired' | 'payment_failed' | 'guest_abandoned' | 'admin' | 'price_changed';
+        readonly input:
+          'expired' | 'payment_failed' | 'guest_abandoned' | 'admin' | 'price_changed';
       };
       readonly status: {
         readonly output: 'active' | 'converted' | 'released';
@@ -3612,7 +3616,13 @@ type ContractBase = Omit<
             };
             readonly HoldReleaseReason: {
               readonly kind: 'valueSet';
-              readonly values: readonly ['expired', 'payment_failed', 'guest_abandoned', 'admin'];
+              readonly values: readonly [
+                'expired',
+                'payment_failed',
+                'guest_abandoned',
+                'admin',
+                'price_changed',
+              ];
             };
             readonly HoldStatus: {
               readonly kind: 'valueSet';
@@ -6318,6 +6328,7 @@ type ContractBase = Omit<
               { readonly name: 'payment_failed'; readonly value: 'payment_failed' },
               { readonly name: 'guest_abandoned'; readonly value: 'guest_abandoned' },
               { readonly name: 'admin'; readonly value: 'admin' },
+              { readonly name: 'price_changed'; readonly value: 'price_changed' },
             ];
           };
           readonly HoldStatus: {
@@ -6452,6 +6463,7 @@ type ContractBase = Omit<
             { readonly name: 'payment_failed'; readonly value: 'payment_failed' },
             { readonly name: 'guest_abandoned'; readonly value: 'guest_abandoned' },
             { readonly name: 'admin'; readonly value: 'admin' },
+            { readonly name: 'price_changed'; readonly value: 'price_changed' },
           ];
           readonly HoldStatus: readonly [
             { readonly name: 'active'; readonly value: 'active' },

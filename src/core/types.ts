@@ -49,7 +49,9 @@ export const BOOKING_STATUSES = [
 export type BookingStatus = (typeof BOOKING_STATUSES)[number];
 
 export type HoldStatus = 'active' | 'converted' | 'released';
-export type HoldReleaseReason = 'expired' | 'payment_failed' | 'guest_abandoned' | 'admin';
+/** price_changed: the booking was refused because the price moved since the hold was made. */
+export type HoldReleaseReason =
+  'expired' | 'payment_failed' | 'guest_abandoned' | 'admin' | 'price_changed';
 export type CancellationActor = 'guest' | 'admin' | 'system';
 
 /**

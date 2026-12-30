@@ -52,8 +52,14 @@ export interface HoldView {
   expiresAt: Date;
   releasedAt: Date | null;
   releaseReason: HoldReleaseReason | null;
-  /** The quote the guest reviews; placing the booking fails with PRICE_CHANGED if it moved. */
+  /** The quote the guest reviews: the booking's once booked, else worked out again now. */
   quote: PriceQuote;
+  /**
+   * True when that quote is not the total the hold was made at. Placing the booking then fails with
+   * PRICE_CHANGED and releases the hold, so send the guest back to choose again before they type
+   * their details.
+   */
+  priceChanged: boolean;
   policy: PolicySnapshot;
   /** What the guest-details and review step shows, read with the hold (even when sold out since). */
   property: { slug: string; name: LocalizedText; checkInTime: LocalTime; checkOutTime: LocalTime };

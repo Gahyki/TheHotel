@@ -9,6 +9,7 @@ import type { HotelTx } from '../db/client.ts';
 import { enqueueBookingMessage } from '../outbox/enqueue.ts';
 import type { PaymentResult } from '../payments/port.ts';
 import { type AttemptRow, hasActivePayment, insertAttempt, listAttempts } from './attempts.ts';
+import { parseCancelReason } from './inputs.ts';
 import {
   type BookingRow,
   releaseAndCancel,
@@ -103,15 +104,18 @@ async function writeMoneyBack(
  * policy evaluated at clock.now(), nights released, a 'pending'
  * refund attempt (key paymentIdempotencyKey(id, 'refund', n), amount evaluation.refundYen) when
  * money is owed back, or a 'pending' cancel_authorization when an authorization was never captured,
- * and the cancellation email queued (none once the guest was erased; their booking also keeps no
- * note). Then the port call; its result settles the attempt, and
- * refundedYen moves only on success. A timeout or retryable error is left to resolvePendingPayments;
- * a non-retryable error stays visible on the booking's attempts.
+ * and the cancellation email queued for a booking that was confirmed (none for a pending one, as
+ * for every pending booking that ends, and none once the guest was erased; their booking also keeps
+ * no note). Then the port call; its result settles the attempt, and
+ * refundedYen moves only on success. A timeout, retryable error or rejected call (recorded as
+ * adapter_rejected) is left to resolvePendingPayments; a non-retryable error stays visible on the
+ * booking's attempts. Throws VALIDATION_FAILED for a reason over 1,000 characters or not storable.
  */
 export async function cancelBooking(
   deps: PaymentDeps,
   input: CancelBookingInput,
 ): Promise<CancelBookingResult> {
+  const reason = parseCancelReason(input.reason);
   const now = deps.clock.now();
   const { bookingId } = input;
   const done = await withBookingLocked(deps.db, bookingId, async (tx, hold, booking) => {
@@ -126,18 +130,27 @@ export async function cancelBooking(
       by: 'admin',
       code: 'staff_cancelled',
       // An erased guest's booking keeps no new free text.
-      reason: booking.anonymizedAt ? null : (input.reason ?? null),
+      reason: booking.anonymizedAt ? null : reason,
       feeYen: evaluation.feeYen,
       holdReason: 'admin',
       now,
     });
     const moneyBack = await writeMoneyBack(tx, booking, evaluation, now);
-    await enqueueBookingMessage(tx, { kind: 'booking_cancellation', bookingId, now });
+    // A pending booking was never confirmed to the guest, so nothing is cancelled for them either.
+    if (booking.status !== 'pending') {
+      await enqueueBookingMessage(tx, { kind: 'booking_cancellation', bookingId, now });
+    }
     return { evaluation, moneyBack };
   });
   let refund: PaymentResult | null = null;
   if (done.moneyBack) {
-    const ctx = { deps, guest: null, clientIp: null, tally: newTally() };
+    const ctx = {
+      deps,
+      guest: null,
+      clientIp: null,
+      tally: newTally(),
+      rejections: 'record' as const,
+    };
     refund = await sendFollowUp(ctx, done.moneyBack);
   }
   return { booking: await getBooking(deps, bookingId), evaluation: done.evaluation, refund };

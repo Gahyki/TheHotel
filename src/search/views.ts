@@ -18,6 +18,13 @@ export function isStorableText(value: string): boolean {
   return !value.includes('\u0000') && !LONE_SURROGATE.test(value);
 }
 
+/** At most `max` Unicode characters (an emoji counts once), all of which Postgres can store. */
+export function isStorableWithin(value: string, max: number): boolean {
+  let count = 0;
+  for (const _ of value) count += 1;
+  return count <= max && isStorableText(value);
+}
+
 /** VALIDATION_FAILED for a region or area Postgres cannot compare, or an area without its region. */
 export function assertPlaceFilter(filter: { region?: string; area?: string }): void {
   const { region, area } = filter;

@@ -237,8 +237,10 @@ keeps its rooms until it may be sent again.
    `retryPayment` without a payment, before any other check (a double submit never creates a second
    booking, a resent request gets the booking's answer, and neither starts another attempt).
    Otherwise the hold must be active and unexpired; re-quote, and if the total moved since the hold,
-   release the hold (reason `expired`: it can never be booked at the price it showed, so its rooms
-   and the client's hold slot come back) and refuse with `PRICE_CHANGED`. Then a `pending` booking
+   release the hold (reason `price_changed`: it can never be booked at the price it was made at, so
+   its rooms and the client's hold slot come back) and refuse with `PRICE_CHANGED`, again for a
+   resend. `getHold` shows `priceChanged` on such a hold before the guest types their details, so
+   the site can send them back to choose again. Then a `pending` booking
    (reference from `generateBookingReference`, drawn again on a unique violation), the guest profile
    created if missing (`ensureProfileForBooking`, never overwriting one), the hold's policy snapshot
    and its text, attempt 1 `pending` with key `thehotel:<bookingId>:authorize:1` and the payment
@@ -313,14 +315,29 @@ success goes through the conversion), captures, refunds and cancel_authorization
 (`requestedAt`) first, at most `limit` (default 50) per run. `bookingId` limits it to one booking,
 so the consumer can run it right after a response. An attempt whose settling throws (an adapter that
 rejects, a bug) is counted in `failed`, moves behind the others (its `requestedAt`) and is passed
-to `onError`, and the run goes on with the others.
+to `onError`, and the run goes on with the others; when the call that rejected was for another
+attempt (the capture or undo a late success sends), that attempt is the one named and moved. So
+`requestedAt` is the last send, or the last time the resolver moved the attempt back in its queue;
+it is also part of every attempt compare-and-set, and a guest's wallet return is stored after
+reading the attempt again under the lock, so a move in the queue never loses it.
+
+In a guest or staff request (`placeBooking`, `retryPayment`, `cancelBooking`), whose own write has
+committed by the time the port is called, an adapter that rejects counts as a retryable error
+(`adapter_rejected`): the attempt stays unsettled, the request answers from the booking (so the
+HTTP route returns normally and `onChange` runs), and the resolver takes the attempt up, reporting
+it to `onError` if it rejects again.
+
+A booking that is no longer pending but still has an authorize open or unsettled (its lookups keep
+failing, so nobody knows whether the guest paid) has `paymentAttention` in the admin list, and its
+guest's profile cannot be erased until `retrieve` decides it.
 
 `cancelBooking` is staff-only for now (`CancelBookingInput.admin` is a `VerifiedAdmin`). It refuses
 with `PAYMENT_IN_PROGRESS` while an attempt is open or unsettled. One transaction cancels the
 booking (`staff_cancelled`, with staff's note as `cancellationReason`, dropped once the guest was
 erased), evaluates the stored policy at `clock.now()`, releases the nights, writes a `pending`
 refund attempt for `refundYen` (or a `pending` cancel_authorization when an authorization was never
-captured) and queues the cancellation email; then the port call settles that attempt. `refundedYen`
+captured) and, for a confirmed booking, queues the cancellation email; then the port call settles
+that attempt. `refundedYen`
 moves only on success; a timeout or retryable error is left to the resolver, and a non-retryable
 error stays visible on the booking's attempts for staff. The admin booking list flags it
 (`paymentAttention`): no payment is open or unsettled, yet a kept booking is paid less than its
@@ -381,11 +398,13 @@ reviews; `includesSamples` says when sample reviews are among them.
 
 Confirmation and cancellation emails are rows in `OutboundMessage`, written in the same transaction
 as the booking change (one per kind per booking). The confirmation is queued by the conversion and
-the cancellation by `cancelBooking`; a pending booking the system cancels (declines, expiry, a lost
-night) sends none, since the guest never had a confirmation. The payload is already in the guest's
+the cancellation by `cancelBooking` for a booking that was confirmed; a pending booking that ends
+(declines, expiry, a lost night, or staff cancelling or releasing it) sends none, since the guest
+never had a confirmation. The payload is already in the guest's
 language, including each price line (fee names too), and its check-in time is the booking's own
 (from its policy snapshot). The greeting name is family name first, with no space, only for a
-name whose letters are all Han, kana or Hangul (山田はなこ as well as 山田太郎). The consumer runs
+name whose letters are all Han, kana or Hangul (山田はなこ as well as 山田太郎); staff see names in
+the same order (`writesFamilyNameFirst`). The consumer runs
 `deliverPendingMessages` with its own `render` (copy and branding) and `MailTransport`; delivery
 claims rows with `SKIP LOCKED`, retries with backoff, and takes `bookingId` to deliver one
 booking's messages right away.
@@ -409,8 +428,11 @@ at most 64 KiB of UTF-8.
 - `POST /holds` passes `clientKeyFor(request.headers, settings)`; bookings get `readClientIp`.
 - Public routes return `toPublicBookingView` (no email, phone, special requests, attempts or
   staff's cancellation note); the full `BookingView` is for staff and server code. Anyone with a
-  booking or hold id can call them, so the site binds them to the booking browser in front of the
-  handler (`docs/consuming.md`).
+  booking or hold id could call them, so the routes that name one ask the site's required
+  `guestAccess(access, request)` after the route matched; false answers 404 as for an unknown id.
+  The site binds them to the booking browser with a cookie (`docs/consuming.md`).
+- A path matches one spelling only: no empty segment, fixed segments never percent-encoded (only
+  parameters are decoded), else 404.
 - `POST /bookings` and `POST /bookings/:id/payment` are idempotent (above); the latter takes
   `{ payment?, providerReturn? }`, where `providerReturn` is the provider's return query as string
   pairs (at most 20; names up to 64, values up to 2,048 characters). A `payment.token` is at most

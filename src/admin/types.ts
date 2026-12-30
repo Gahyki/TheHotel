@@ -57,9 +57,10 @@ export interface AdminBookingRow {
   paidYen: Yen;
   refundedYen: Yen;
   /**
-   * No payment is open or unsettled, yet a kept booking is paid less than its total (its capture
-   * failed) or a cancelled one got back less than it is owed (its refund failed): staff settle it
-   * at the provider.
+   * Staff settle it at the provider: no payment is open or unsettled, yet a kept booking is paid
+   * less than its total (its capture failed) or a cancelled one got back less than it is owed (its
+   * refund failed); or a booking that is no longer pending still has an authorize open or unsettled
+   * (the provider's lookups have not told whether the guest paid; the resolver keeps asking).
    */
   paymentAttention: boolean;
   createdAt: Date;

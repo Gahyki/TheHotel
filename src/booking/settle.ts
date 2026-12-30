@@ -4,6 +4,7 @@ import { extendHoldForPayment } from '../inventory/hold-rows.ts';
 import type {
   AuthorizeRequest,
   PaymentDeclined,
+  PaymentFailed,
   PaymentResult,
   PaymentSucceeded,
   RefundRequest,
@@ -27,10 +28,46 @@ export interface PayContext {
   guest: ValidGuest | null;
   clientIp: string | null;
   tally: ResolveResult;
+  /**
+   * A port call that rejects (a programming error in the adapter). 'throw' in the resolver: a
+   * PortCallRejected naming the attempt it was for, which the resolver counts and reports. 'record'
+   * in a guest or staff request, whose own write has committed: it counts as a retryable error
+   * (adapter_rejected), so the request answers from the booking and the resolver takes it up.
+   */
+  rejections: 'throw' | 'record';
 }
 
 export function newTally(): ResolveResult {
   return { settled: 0, confirmed: 0, cancelled: 0, captured: 0, refunded: 0, failed: 0 };
+}
+
+/** A payment port call that rejected, with the attempt it was made for. */
+export class PortCallRejected extends Error {
+  readonly attempt: AttemptRow;
+  constructor(attempt: AttemptRow, options: { cause: unknown }) {
+    super(`The payment port rejected the ${attempt.operation} call`, options);
+    this.attempt = attempt;
+  }
+}
+
+async function callPort<T extends PaymentResult | null>(
+  ctx: PayContext,
+  attempt: AttemptRow,
+  call: () => Promise<T>,
+): Promise<T | PaymentFailed> {
+  try {
+    return await call();
+  } catch (cause) {
+    if (ctx.rejections === 'throw') throw new PortCallRejected(attempt, { cause });
+    return {
+      outcome: 'error',
+      operation: attempt.operation,
+      errorCode: 'adapter_rejected',
+      message: 'The payment adapter threw instead of answering.',
+      retryable: true,
+      providerResponse: {},
+    };
+  }
 }
 
 /** A result that ends the request: anything but a pending answer the same key may still change. */
@@ -40,6 +77,10 @@ function isFinal(result: PaymentResult): boolean {
     result.outcome === 'declined' ||
     (result.outcome === 'error' && !result.retryable)
   );
+}
+
+function lookUp(ctx: PayContext, attempt: AttemptRow): Promise<PaymentResult | null> {
+  return callPort(ctx, attempt, () => ctx.deps.payments.retrieve(retrieveRequestFor(attempt)));
 }
 
 /** What retrieve may settle an attempt with: never a failed lookup (timeout or error). */
@@ -88,7 +129,8 @@ export async function sendAuthorize(
   booking: BookingRow,
   attempt: AttemptRow,
 ): Promise<void> {
-  const result = await ctx.deps.payments.authorize(await authorizeRequest(ctx, booking, attempt));
+  const request = await authorizeRequest(ctx, booking, attempt);
+  const result = await callPort(ctx, attempt, () => ctx.deps.payments.authorize(request));
   await settleAuthorize(ctx, booking.id, attempt, result);
 }
 
@@ -317,7 +359,7 @@ async function holdHasExpired(ctx: PayContext, bookingId: string, now: Date): Pr
  */
 export async function settleOpenAuthorize(ctx: PayContext, attempt: AttemptRow): Promise<void> {
   if (attempt.errorCode === 'action_expired') return recheckAbandonedAuthorize(ctx, attempt);
-  const found = await ctx.deps.payments.retrieve(retrieveRequestFor(attempt));
+  const found = await lookUp(ctx, attempt);
   if (isSettledRecord(found)) return settleAuthorize(ctx, attempt.bookingId, attempt, found);
   const action = found?.outcome === 'action_required' ? found : null;
   if (attempt.status !== 'requires_action' && !action) {
@@ -404,22 +446,20 @@ export async function sendFollowUp(ctx: PayContext, attempt: AttemptRow): Promis
     idempotencyKey: attempt.idempotencyKey,
     providerReference: attempt.providerReference ?? '',
   };
-  let result: PaymentResult;
+  let call: () => Promise<PaymentResult>;
   if (attempt.operation === 'capture') {
-    result = await payments.capture({ ...base, amountYen: attempt.amountYen, currency: 'JPY' });
+    call = () => payments.capture({ ...base, amountYen: attempt.amountYen, currency: 'JPY' });
   } else if (attempt.operation === 'refund') {
     const booking = await ctx.deps.db.orm.public.Booking.where({ id: attempt.bookingId })
       .select('cancellationCode')
       .first();
-    result = await payments.refund({
-      ...base,
-      amountYen: attempt.amountYen,
-      currency: 'JPY',
-      reason: booking ? refundReason(booking) : 'other',
-    });
+    const reason = booking ? refundReason(booking) : 'other';
+    call = () =>
+      payments.refund({ ...base, amountYen: attempt.amountYen, currency: 'JPY', reason });
   } else {
-    result = await payments.cancelAuthorization(base);
+    call = () => payments.cancelAuthorization(base);
   }
+  const result = await callPort(ctx, attempt, call);
   await settleFollowUp(ctx, attempt, result);
   return result;
 }
@@ -489,7 +529,7 @@ export async function settleFollowUp(
  * takes the attempts that waited longest first.
  */
 async function recheckAbandonedAuthorize(ctx: PayContext, authorize: AttemptRow): Promise<void> {
-  const found = await ctx.deps.payments.retrieve(retrieveRequestFor(authorize));
+  const found = await lookUp(ctx, authorize);
   if (found?.outcome === 'success') {
     return onAuthorized(ctx, authorize.bookingId, authorize, found);
   }
@@ -506,7 +546,7 @@ async function recheckAbandonedAuthorize(ctx: PayContext, authorize: AttemptRow)
  * settles it; otherwise (no record, or a failed lookup) its key is sent again.
  */
 export async function settleOpenFollowUp(ctx: PayContext, attempt: AttemptRow): Promise<void> {
-  const found = await ctx.deps.payments.retrieve(retrieveRequestFor(attempt));
+  const found = await lookUp(ctx, attempt);
   if (isSettledRecord(found)) return settleFollowUp(ctx, attempt, found);
   const now = ctx.deps.clock.now();
   const resent = await withBookingLocked(ctx.deps.db, attempt.bookingId, async (tx) => {

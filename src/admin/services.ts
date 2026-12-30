@@ -2,20 +2,19 @@ import { and, or } from '@prisma/orm-postgres/orm-client';
 import { normalizeBookingReference } from '../booking/reference.ts';
 import type { HotelDeps } from '../core/deps.ts';
 import { type FieldIssue, HotelError, validationError } from '../core/errors.ts';
-import {
-  BOOKING_STATUSES,
-  type BookingStatus,
-  type IsoDate,
-  type Page,
-  type Stay,
-} from '../core/types.ts';
+import { BOOKING_STATUSES, type IsoDate, type Page, type Stay } from '../core/types.ts';
 import { eachNight, isIsoDate, nightsBetween } from '../dates/calendar.ts';
 import { violatesConstraint } from '../db/errors.ts';
 import { runTransaction } from '../db/tx.ts';
 import { lockInventoryDays, releaseExpiredOnDays } from '../inventory/locking.ts';
 import { normalizeEmail } from '../profiles/validation.ts';
 import { compareText, isStorableText, isUuid } from '../search/views.ts';
-import { decodeBookingCursor, encodeBookingCursor, staffGuestName } from './rows.ts';
+import {
+  decodeBookingCursor,
+  encodeBookingCursor,
+  needsPaymentAttention,
+  staffGuestName,
+} from './rows.ts';
 import type {
   AdminBookingFilter,
   AdminBookingRow,
@@ -30,21 +29,6 @@ const MAX_PAGE = 200;
 const MAX_CALENDAR_NIGHTS = 366;
 const MAX_SET_NIGHTS = 731;
 const MAX_ROOMS_PER_NIGHT = 10_000;
-
-/** Paid less than a kept booking's total, or refunded less than a cancelled one owes back. */
-function moneyOutOfStep(row: {
-  status: BookingStatus;
-  totalYen: number;
-  paidYen: number;
-  refundedYen: number;
-  cancellationFeeYen: number | null;
-}): boolean {
-  if (row.status === 'pending') return false;
-  if (row.status === 'cancelled') {
-    return row.refundedYen < row.paidYen - (row.cancellationFeeYen ?? 0);
-  }
-  return row.paidYen < row.totalYen;
-}
 
 /**
  * Newest first. `search` matches a reference as a guest may type it (normalizeBookingReference) or
@@ -111,7 +95,7 @@ export async function listBookingsForAdmin(
             and(a.status.eq('failed'), a.retryable.eq(true)),
           ),
         )
-        .select('id'),
+        .select('operation'),
     )
     .limit(limit + 1)
     .all();
@@ -132,7 +116,7 @@ export async function listBookingsForAdmin(
       totalYen: row.totalYen,
       paidYen: row.paidYen,
       refundedYen: row.refundedYen,
-      paymentAttention: row.payments.length === 0 && moneyOutOfStep(row),
+      paymentAttention: needsPaymentAttention(row, row.payments),
       createdAt: row.createdAt,
     }),
   );

@@ -1,3 +1,6 @@
+import type { BookingStatus } from '../core/types.ts';
+import type { PaymentOperation } from '../payments/port.ts';
+import { writesFamilyNameFirst } from '../profiles/validation.ts';
 import { isUuid } from '../search/views.ts';
 
 /** Opaque page cursor: the last row's createdAt and id, base64url. */
@@ -14,8 +17,9 @@ export function decodeBookingCursor(cursor: string): { createdAt: Date; id: stri
 }
 
 /**
- * The guest's name for staff: "Given Family" for a Latin-script name; otherwise the native name,
- * family first, with the Latin-script name after it. Null once the booking was anonymized.
+ * The guest's name for staff: as typed, in the greeting's order (writesFamilyNameFirst), with the
+ * Latin-script name after it when that differs: "林 美玲 (Meiling Lin)", "José García (Jose Garcia)",
+ * "Emma Wilson". Null once the booking was anonymized.
  */
 export function staffGuestName(guest: {
   guestGivenName: string | null;
@@ -25,11 +29,31 @@ export function staffGuestName(guest: {
 }): string | null {
   const join = (...parts: Array<string | null>) =>
     parts.filter((part): part is string => !!part).join(' ');
+  const given = guest.guestGivenName;
+  const family = guest.guestFamilyName;
   const latin = join(guest.guestGivenNameLatin, guest.guestFamilyNameLatin);
-  const nativeIsLatin =
-    guest.guestGivenName === guest.guestGivenNameLatin &&
-    guest.guestFamilyName === guest.guestFamilyNameLatin;
-  const native = nativeIsLatin ? latin : join(guest.guestFamilyName, guest.guestGivenName);
+  const native = writesFamilyNameFirst(family ?? '', given ?? '')
+    ? join(family, given)
+    : join(given, family);
   if (!native) return latin || null;
-  return nativeIsLatin || !latin ? native : `${native} (${latin})`;
+  return native === latin || !latin ? native : `${native} (${latin})`;
+}
+
+/** AdminBookingRow.paymentAttention, from the booking and its open or unsettled attempts. */
+export function needsPaymentAttention(
+  row: {
+    status: BookingStatus;
+    totalYen: number;
+    paidYen: number;
+    refundedYen: number;
+    cancellationFeeYen: number | null;
+  },
+  active: ReadonlyArray<{ operation: PaymentOperation }>,
+): boolean {
+  if (row.status === 'pending') return false;
+  if (active.length > 0) return active.some((attempt) => attempt.operation === 'authorize');
+  if (row.status === 'cancelled') {
+    return row.refundedYen < row.paidYen - (row.cancellationFeeYen ?? 0);
+  }
+  return row.paidYen < row.totalYen;
 }

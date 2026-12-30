@@ -654,7 +654,7 @@ describeDb('admin lists', (database) => {
     expect(row?.totalYen).toBe(row?.paidYen);
   });
 
-  it('flags a booking whose money is out of step with nothing left to settle it', async () => {
+  it('flags money out of step with nothing left to settle it, and an undecided authorize', async () => {
     const { db } = database();
     const deps = depsFor(db);
     const flags = async () =>
@@ -688,6 +688,18 @@ describeDb('admin lists', (database) => {
     const paid = (await db.orm.public.Booking.where({ id: cancelled }).first())?.paidYen ?? 0;
     await db.orm.public.Booking.where({ id: cancelled }).updateFirst({ cancellationFeeYen: paid });
     expect((await flags()).get('REF0006014')).toEqual([paid, false]);
+    const undecided = await db.orm.public.PaymentAttempt.create({
+      bookingId: cancelled,
+      operation: 'authorize',
+      attemptNo: 9,
+      method: 'card',
+      status: 'timed_out',
+      amountYen: paid,
+      idempotencyKey: `test:${cancelled}:authorize:9`,
+      requestedAt: new Date(FIXED_NOW),
+    });
+    expect((await flags()).get('REF0006014')).toEqual([paid, true]);
+    await db.orm.public.PaymentAttempt.where({ id: undecided.id }).deleteFirst();
     await db.orm.public.PaymentAttempt.where({ id: capture.id }).deleteFirst();
     await db.orm.public.Booking.where({ id: unpaid }).updateFirst({ paidYen: total });
     await db.orm.public.Booking.where({ id: cancelled }).updateFirst({ cancellationFeeYen: null });

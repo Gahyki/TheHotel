@@ -53,7 +53,10 @@ type StatusColumns = Partial<
   >
 >;
 
-/** Moves the booking from the status it was read with; throws BOOKING_STATE_INVALID if not allowed. */
+/**
+ * Moves the booking from the status it was read with; throws BOOKING_STATE_INVALID if not allowed.
+ * Leaving pending clears its payment tokens: only resends and replays of a pending booking read them.
+ */
 export async function setBookingStatus(
   tx: HotelTx,
   booking: Pick<BookingRow, 'id' | 'status'>,
@@ -66,6 +69,11 @@ export async function setBookingStatus(
     status: booking.status,
   }).updateAndCount({ ...columns, status: to });
   if (changed !== 1) throw new Error(`booking ${booking.id} changed under its hold lock`);
+  if (booking.status === 'pending') {
+    await tx.orm.public.PaymentAttempt.where({ bookingId: booking.id, operation: 'authorize' })
+      .where((a) => a.paymentToken.isNotNull())
+      .updateAndCount({ paymentToken: null });
+  }
 }
 
 export interface Cancellation {

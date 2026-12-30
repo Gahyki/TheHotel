@@ -66,6 +66,7 @@ enum HoldReleaseReason {
   payment_failed  = "payment_failed"
   guest_abandoned = "guest_abandoned"
   admin           = "admin"
+  price_changed   = "price_changed"
 }
 
 enum BookingStatus {
@@ -519,8 +520,9 @@ model Booking {
   @@check(expression: sql`"anonymizedAt" IS NULL OR ("guestGivenName" IS NULL AND "guestFamilyName" IS NULL AND "guestGivenNameLatin" IS NULL AND "guestFamilyNameLatin" IS NULL AND "guestEmail" IS NULL AND "guestPhoneE164" IS NULL AND "specialRequests" IS NULL AND "cancellationReason" IS NULL AND NOT "marketingEmailConsent")`, name: "booking_anonymized")
 }
 
-// requestedAt is when the request was last sent (a resend with the same key moves it), or for an
-// abandoned authorize when it was last looked up, so the resolver takes the longest-waiting first.
+// requestedAt is when the request was last sent (a resend with the same key moves it), or when the
+// resolver last put the attempt at the back of its queue (its settling threw, or a lookup decided
+// nothing and nothing was sent), so the resolver takes the longest-waiting first.
 // An attempt is open while pending or requires_action, unsettled while timed_out or failed with
 // retryable set.
 // providerReference: for an authorize, the provider's latest reference for it; for capture,
@@ -549,6 +551,7 @@ model PaymentAttempt {
   // A PaymentAction while the guest must finish the payment at the provider (redirect or QR code).
   action            Json(storage: jsonb)?
   // Authorize only: the token it was first sent with, so a resend with the same key carries it too.
+  // Cleared once the booking leaves pending (nothing reads it then) and at erasure.
   paymentToken      String?
   requestedAt       DateTime
   completedAt       DateTime?

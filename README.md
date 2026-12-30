@@ -42,8 +42,9 @@ Without it they are skipped locally and fail in CI.
 Install as a git dependency pinned to a commit, list the Prisma 8 packages and `pg` beside it, and
 point `prisma.config.ts` at `thehotelOrmConfig()`. Then
 `npx prisma db update --no-advance-ref` creates the tables (Prisma 8 has no `db push`). Mount
-`createBookingApi(...).handle` in a catch-all route, pass a `PaymentPort` and an `AdminGuard`, and
-run the email and payment jobs. In production set `clientIpHeader` (it turns on the per-client hold
+`createBookingApi(...).handle` in a catch-all route, pass a `PaymentPort`, an `AdminGuard` and a
+`guestAccess` check that binds holds and bookings to the browser that made them, and run the email
+and payment jobs. In production set `clientIpHeader` (it turns on the per-client hold
 cap) with a `clientKeySecret`. Browser code imports only `/client` and `/dates`. A seed uses the
 `/testing` builders and inserters (or `seedDemoData`). Details in
 [docs/consuming.md](docs/consuming.md).

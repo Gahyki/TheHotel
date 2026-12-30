@@ -1,5 +1,5 @@
 // The HTTP handlers with every real service behind them, over the demo seed, against Postgres.
-import { beforeAll, expect, it } from 'vitest';
+import { beforeAll, expect, it, vi } from 'vitest';
 import type { BookingApi, BookingApiEvent } from '../http/index.ts';
 import { createBookingApi, createHealthHandler } from '../http/index.ts';
 import { errorMessage } from '../i18n/index.ts';
@@ -23,6 +23,9 @@ describeDb('HTTP handlers over the demo seed', (database) => {
   let api: BookingApi;
   let seed: DemoSeed;
   const events: BookingApiEvent[] = [];
+  /** The ids each browser (x-browser header) was told about, as a site's HttpOnly cookie keeps them. */
+  const owned = new Map<string, Set<string>>();
+  const browserOf = (request: Request) => request.headers.get('x-browser') ?? '';
 
   beforeAll(async () => {
     const { db } = database();
@@ -39,8 +42,13 @@ describeDb('HTTP handlers over the demo seed', (database) => {
       payments: () => port,
       adminGuard: () => ({ id: 'staff-1', displayName: 'Front desk' }),
       basePath: '/api/hotel',
-      onChange: (event) => {
+      guestAccess: ({ id }, request) => owned.get(browserOf(request))?.has(id) ?? false,
+      onChange: (event, request) => {
         events.push(event);
+        const ids = owned.get(browserOf(request)) ?? new Set<string>();
+        ids.add(event.holdId);
+        if (event.type === 'booking_changed') ids.add(event.bookingId);
+        owned.set(browserOf(request), ids);
       },
     });
   });
@@ -56,6 +64,7 @@ describeDb('HTTP handlers over the demo seed', (database) => {
         method,
         headers: {
           'x-client-ip': '198.51.100.20',
+          'x-browser': 'guest-a',
           ...(body === undefined ? {} : { 'content-type': 'application/json' }),
           ...headers,
         },
@@ -141,6 +150,18 @@ describeDb('HTTP handlers over the demo seed', (database) => {
     expect(again.json.data).toMatchObject({ outcome: 'confirmed', booking: { id: bookingId } });
     const retry = await call('POST', `/bookings/${bookingId}/payment`, {});
     expect(retry.json.data.outcome).toBe('confirmed');
+    const other = { 'x-browser': 'guest-b' };
+    for (const [method, path, payload, code] of [
+      ['GET', `/holds/${body.holdId}`, undefined, 'HOLD_NOT_FOUND'],
+      ['POST', '/bookings', body, 'HOLD_NOT_FOUND'],
+      ['POST', `/bookings/${bookingId}/payment`, {}, 'BOOKING_NOT_FOUND'],
+      ['POST', `/bookings/${bookingId}/pa%79ment`, {}, 'NOT_FOUND'],
+      ['GET', `/%68olds/${body.holdId}`, undefined, 'NOT_FOUND'],
+    ] as const) {
+      const refused = await call(method, path, payload, other);
+      expect([path, refused.status, refused.json.error.code]).toEqual([path, 404, code]);
+      expect(refused.text).not.toContain('Meiling');
+    }
     expect(port.calls.filter((c) => c.operation === 'authorize')).toHaveLength(1);
 
     const staffView = await call('GET', `/admin/bookings/${bookingId}`, undefined, admin);
@@ -175,6 +196,39 @@ describeDb('HTTP handlers over the demo seed', (database) => {
       'booking_changed',
     ]);
     expect(await findInventoryDrift(deps.db)).toEqual([]);
+  });
+
+  it('answers a staff cancel whose refund call rejects, and still reports the change', async () => {
+    const stay = seed.leapStay;
+    if (!stay) throw new Error('no leap stay');
+    const query = `checkIn=${stay.checkIn}&checkOut=${stay.checkOut}&adults=2&children=0&rooms=1`;
+    const offers = (await call('GET', `/search?${query}`)).json.data.hits[0].offers;
+    const plan = offers[0].ratePlans.find((p: { refundable: boolean }) => p.refundable);
+    const hold = await call('POST', '/holds', {
+      ratePlanId: plan.ratePlanId,
+      checkIn: stay.checkIn,
+      checkOut: stay.checkOut,
+      adults: 2,
+    });
+    const placed = await call('POST', '/bookings', {
+      holdId: hold.json.data.id,
+      guest: {
+        givenName: 'Emma',
+        familyName: 'Wilson',
+        email: 'emma.wilson@example.com',
+        phone: '+44 7911 123456',
+      },
+      payment: { method: 'card' },
+      acceptTerms: true,
+    });
+    const bookingId = placed.json.data.booking.id;
+    vi.spyOn(port, 'refund').mockRejectedValueOnce(new Error('adapter bug'));
+    events.length = 0;
+    const cancelled = await call('POST', `/admin/bookings/${bookingId}/cancel`, {}, admin);
+    expect(cancelled.status).toBe(200);
+    expect(cancelled.json.data.booking.status).toBe('cancelled');
+    expect(cancelled.json.data.refund).toMatchObject({ errorCode: 'adapter_rejected' });
+    expect(events).toEqual([{ type: 'booking_changed', bookingId, holdId: hold.json.data.id }]);
   });
 
   it('releases a hold, manages inventory, and refuses bad requests in the guest language', async () => {

@@ -207,6 +207,10 @@
               {
                 "name": "admin",
                 "value": "admin"
+              },
+              {
+                "name": "price_changed",
+                "value": "price_changed"
               }
             ]
           },
@@ -5530,8 +5534,8 @@
             "Hold": {
               "checks": [
                 {
-                  "expression": "\"releaseReason\" IN ('expired', 'payment_failed', 'guest_abandoned', 'admin')",
-                  "name": "Hold_releaseReason_check_fabdaefc",
+                  "expression": "\"releaseReason\" IN ('expired', 'payment_failed', 'guest_abandoned', 'admin', 'price_changed')",
+                  "name": "Hold_releaseReason_check_56ea62d7",
                   "prefix": "Hold_releaseReason_check"
                 },
                 {
@@ -8192,7 +8196,8 @@
                 "expired",
                 "payment_failed",
                 "guest_abandoned",
-                "admin"
+                "admin",
+                "price_changed"
               ]
             },
             "HoldStatus": {
@@ -8300,7 +8305,7 @@
         "kind": "postgres-schema"
       }
     },
-    "storageHash": "79659bcbb05001951aa26c42a61862636dfd06ce82800a0804aec8ede95f4a88"
+    "storageHash": "3483aa516811394c40dce5d20c6b65ae3fcb5c232d48476557d7c378ade35963"
   },
   "execution": {
     "executionHash": "6932778e3d21e3d8cc87df496c59d661a2d477932038354c299a85c4e98ce916",
