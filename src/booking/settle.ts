@@ -1,6 +1,5 @@
 import { isMoney } from '../core/money.ts';
 import type { HotelSettings, PaymentDescriptionInput } from '../core/settings.ts';
-import type { IsoDate, LocalizedText } from '../core/types.ts';
 import type { HotelTx } from '../db/client.ts';
 import { i18nFor } from '../i18n/i18n.ts';
 import { endHoldByLastSend, extendHoldForPayment } from '../inventory/hold-rows.ts';
@@ -128,25 +127,11 @@ export function paymentDescriptionFor(
   return `${name}, ${input.checkIn} – ${input.checkOut}`;
 }
 
-/** The booking's stored description; bookings placed before it was kept work it out again. */
-async function descriptionOf(ctx: PayContext, booking: BookingRow): Promise<string> {
-  if (booking.paymentDescription !== null) return booking.paymentDescription;
-  const property = await ctx.deps.db.orm.public.Property.where({ id: booking.propertyId })
-    .select('name')
-    .first();
-  return paymentDescriptionFor(ctx.deps.settings, {
-    reference: booking.reference,
-    propertyName: (property?.name ?? { en: booking.reference }) as LocalizedText,
-    checkIn: booking.checkIn as IsoDate,
-    checkOut: booking.checkOut as IsoDate,
-  });
-}
-
-async function authorizeRequest(
+function authorizeRequest(
   ctx: PayContext,
   booking: BookingRow,
   attempt: AttemptRow,
-): Promise<AuthorizeRequest> {
+): AuthorizeRequest {
   // Each part in Latin script where the guest gave it so, else as typed (the site may ask for none).
   const name = [
     booking.guestGivenNameLatin ?? booking.guestGivenName,
@@ -159,7 +144,7 @@ async function authorizeRequest(
     method: attempt.method,
     paymentToken: attempt.paymentToken,
     bookingReference: booking.reference,
-    description: await descriptionOf(ctx, booking),
+    description: booking.paymentDescription,
     customer: {
       email: booking.guestEmail ?? '',
       name: name.join(' '),
@@ -180,7 +165,7 @@ export async function sendAuthorize(
   booking: BookingRow,
   attempt: AttemptRow,
 ): Promise<void> {
-  const request = await authorizeRequest(ctx, booking, attempt);
+  const request = authorizeRequest(ctx, booking, attempt);
   const result = await callPort(ctx, attempt, () => ctx.deps.payments.authorize(request));
   await settleAuthorize(ctx, booking.id, attempt, result);
 }

@@ -17,7 +17,7 @@ import { describeDb } from './vitest.ts';
 const d = (value: string) => value as IsoDate;
 
 const sampleQuote: PriceQuote = {
-  version: 2,
+  version: 1,
   currency: FIXTURE_CURRENCY,
   nights: 2,
   rooms: 1,

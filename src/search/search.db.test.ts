@@ -90,7 +90,7 @@ async function book(
   const roomSubtotal = ratePlan.nightlyRate * nights * rooms;
   const taxAmount = Math.floor(roomSubtotal / 10);
   const quote: PriceQuote = {
-    version: 2,
+    version: 1,
     currency: FIXTURE_CURRENCY,
     nights,
     rooms,
@@ -161,6 +161,8 @@ async function holdRooms(
     adults: rooms,
     children: 0,
     quotedTotal: 1,
+    quotedCurrency: fixture.property.currency,
+    policySnapshot: {},
     status: 'active',
     expiresAt,
   });

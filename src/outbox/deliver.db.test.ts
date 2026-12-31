@@ -31,7 +31,7 @@ const MINUTE = 60_000;
 
 function payload(bookingId: string, reference: string): BookingMessagePayload {
   return {
-    version: 2,
+    version: 1,
     bookingId,
     reference,
     status: 'confirmed',
@@ -271,7 +271,7 @@ describeDb('deliverPendingMessages', (database) => {
       total: 2,
     });
     const quote: PriceQuote = {
-      version: 2,
+      version: 1,
       currency: FIXTURE_CURRENCY,
       nights: 2,
       rooms: 1,

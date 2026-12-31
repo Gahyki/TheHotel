@@ -815,7 +815,7 @@
                 }
               },
               "paymentDescription": {
-                "nullable": true,
+                "nullable": false,
                 "type": {
                   "codecId": "pg/text@1",
                   "kind": "scalar"
@@ -1646,7 +1646,7 @@
                 }
               },
               "policySnapshot": {
-                "nullable": true,
+                "nullable": false,
                 "type": {
                   "codecId": "pg/jsonb@1",
                   "kind": "scalar"
@@ -1660,7 +1660,7 @@
                 }
               },
               "quotedCurrency": {
-                "nullable": true,
+                "nullable": false,
                 "type": {
                   "codecId": "pg/text@1",
                   "kind": "scalar"
@@ -4905,7 +4905,7 @@
                 "paymentDescription": {
                   "codecId": "pg/text@1",
                   "dataType": "pg/text",
-                  "nullable": true
+                  "nullable": false
                 },
                 "paymentMethod": {
                   "codecId": "pg/text@1",
@@ -5472,8 +5472,8 @@
                   "prefix": "hold_quote"
                 },
                 {
-                  "expression": "\"quotedCurrency\" IS NULL OR \"quotedCurrency\" ~ '^[A-Z]{3}$'",
-                  "name": "hold_quoted_currency_4f4ac143",
+                  "expression": "\"quotedCurrency\" ~ '^[A-Z]{3}$'",
+                  "name": "hold_quoted_currency_6833dce8",
                   "prefix": "hold_quoted_currency"
                 },
                 {
@@ -5541,7 +5541,7 @@
                 "policySnapshot": {
                   "codecId": "pg/jsonb@1",
                   "dataType": "pg/jsonb",
-                  "nullable": true
+                  "nullable": false
                 },
                 "propertyId": {
                   "codecId": "pg/uuid@1",
@@ -5551,7 +5551,7 @@
                 "quotedCurrency": {
                   "codecId": "pg/text@1",
                   "dataType": "pg/text",
-                  "nullable": true
+                  "nullable": false
                 },
                 "quotedTotal": {
                   "codecId": "pg/int8number@1",
@@ -8145,7 +8145,7 @@
         "kind": "postgres-schema"
       }
     },
-    "storageHash": "5bef98e733e90b74c044ce760adb2823fa4db9e6e935f683abb3899808ebf8a4"
+    "storageHash": "ecd0624101d2cfe72b61928ce7f3bce11eaafb363b76d3556b83bfb971dabdca"
   },
   "execution": {
     "executionHash": "6932778e3d21e3d8cc87df496c59d661a2d477932038354c299a85c4e98ce916",

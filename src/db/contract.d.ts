@@ -19,7 +19,7 @@ import type {
 } from '@prisma/orm-postgres/contract-types';
 
 export type StorageHash =
-  StorageHashBase<'5bef98e733e90b74c044ce760adb2823fa4db9e6e935f683abb3899808ebf8a4'>;
+  StorageHashBase<'ecd0624101d2cfe72b61928ce7f3bce11eaafb363b76d3556b83bfb971dabdca'>;
 export type ExecutionHash =
   ExecutionHashBase<'6932778e3d21e3d8cc87df496c59d661a2d477932038354c299a85c4e98ce916'>;
 export type ProfileHash =
@@ -1299,7 +1299,7 @@ type ContractBase = Omit<
                 readonly paymentDescription: {
                   readonly dataType: 'pg/text';
                   readonly codecId: 'pg/text@1';
-                  readonly nullable: true;
+                  readonly nullable: false;
                   readonly many: false;
                 };
                 readonly paymentMethod: {
@@ -1771,7 +1771,7 @@ type ContractBase = Omit<
                 readonly policySnapshot: {
                   readonly dataType: 'pg/jsonb';
                   readonly codecId: 'pg/jsonb@1';
-                  readonly nullable: true;
+                  readonly nullable: false;
                   readonly many: false;
                 };
                 readonly propertyId: {
@@ -1783,7 +1783,7 @@ type ContractBase = Omit<
                 readonly quotedCurrency: {
                   readonly dataType: 'pg/text';
                   readonly codecId: 'pg/text@1';
-                  readonly nullable: true;
+                  readonly nullable: false;
                   readonly many: false;
                 };
                 readonly quotedTotal: {
@@ -3991,7 +3991,7 @@ type ContractBase = Omit<
                 };
               };
               readonly paymentDescription: {
-                readonly nullable: true;
+                readonly nullable: false;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
               };
               readonly paymentMethod: {
@@ -4477,7 +4477,7 @@ type ContractBase = Omit<
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/uuid@1' };
               };
               readonly policySnapshot: {
-                readonly nullable: true;
+                readonly nullable: false;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/jsonb@1' };
               };
               readonly propertyId: {
@@ -4485,7 +4485,7 @@ type ContractBase = Omit<
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/uuid@1' };
               };
               readonly quotedCurrency: {
-                readonly nullable: true;
+                readonly nullable: false;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
               };
               readonly quotedTotal: {

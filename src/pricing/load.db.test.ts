@@ -78,7 +78,7 @@ describeDb('quoteRatePlan', (database) => {
       occupancy: { adults: 3, children: 1, rooms: 2 },
     });
     expect(quote).toEqual({
-      version: 2,
+      version: 1,
       currency: 'USD',
       nights: 2,
       rooms: 2,

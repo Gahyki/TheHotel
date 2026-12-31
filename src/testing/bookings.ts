@@ -45,8 +45,8 @@ export interface BookingFixture {
 /**
  * A confirmed, fully paid booking written the way the booking flow leaves it: a converted hold, one
  * booked NightAllocation per night (no expiry) and `allocated` raised on each night, in one
- * transaction. Every night needs an InventoryDay row with room. For seeds and tests on a quiet
- * database; it does not follow the writers' lock protocol.
+ * transaction. Its payment description is the reference. Every night needs an InventoryDay row
+ * with room. For seeds and tests on a quiet database; it does not follow the writers' lock protocol.
  */
 export async function insertBookingFixture(
   db: HotelDb,
@@ -87,6 +87,7 @@ export async function insertBookingFixture(
       children: occupancy.children,
       quotedTotal: quote.total,
       quotedCurrency: quote.currency,
+      policySnapshot: toJsonColumn(input.policy.snapshot),
       status: 'converted',
       expiresAt: confirmedAt,
     });
@@ -125,6 +126,7 @@ export async function insertBookingFixture(
       policySnapshot: toJsonColumn(input.policy.snapshot),
       paymentMethod: method,
       paymentDeadline: confirmedAt,
+      paymentDescription: input.reference,
       paidAmount: quote.total,
       confirmedAt,
     });

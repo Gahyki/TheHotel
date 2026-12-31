@@ -64,7 +64,7 @@ export interface PriceLine {
  */
 export interface PriceQuote {
   /** Stored as Booking.priceBreakdown; a new shape gets a new version. */
-  version: 2;
+  version: 1;
   currency: CurrencyCode;
   nights: number;
   rooms: number;

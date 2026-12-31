@@ -1,7 +1,7 @@
 import { and, or } from '@prisma/orm-postgres/orm-client';
 import { HotelError, validationError } from '../core/errors.ts';
 import type { HotelSettings } from '../core/settings.ts';
-import type { IsoDate, LocalizedText } from '../core/types.ts';
+import type { IsoDate, LocalizedText, PolicySnapshot } from '../core/types.ts';
 import type { HotelTx } from '../db/client.ts';
 import { sqlStateOf, UNIQUE_VIOLATION, violatesConstraint } from '../db/errors.ts';
 import { toJsonColumn } from '../db/json.ts';
@@ -14,7 +14,7 @@ import {
   lockHold,
   releaseHoldRooms,
 } from '../inventory/hold-rows.ts';
-import { holdPolicy, loadOffer, quoteMoved } from '../inventory/hold-view.ts';
+import { loadOffer, quoteMoved } from '../inventory/hold-view.ts';
 import {
   DECLINE_CODES,
   type DeclineCode,
@@ -151,7 +151,7 @@ async function openBooking(
   const changed = ({ total, currency }: { total: number; currency: string }) => ({
     priceChanged: {
       quotedTotal: hold.quotedTotal,
-      ...(hold.quotedCurrency ? { quotedCurrency: hold.quotedCurrency } : {}),
+      quotedCurrency: hold.quotedCurrency,
       total,
       currency,
     },
@@ -174,7 +174,7 @@ async function openBooking(
     await releaseHoldRooms(tx, hold, 'price_changed', now);
     return changed(quote);
   }
-  const policy = holdPolicy(hold, offer);
+  const policy = hold.policySnapshot as unknown as PolicySnapshot;
   const i18n = i18nFor(deps.settings);
   const { settings } = deps;
   const paymentDeadline = new Date(

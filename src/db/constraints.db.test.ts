@@ -129,6 +129,8 @@ describeDb('ownership and privacy constraints', (database) => {
         adults: 1,
         children: 0,
         quotedTotal: 1000,
+        quotedCurrency: 'USD',
+        policySnapshot: {},
         clientKey,
         status,
         expiresAt: now,
@@ -167,6 +169,7 @@ describeDb('ownership and privacy constraints', (database) => {
       policySnapshot: {},
       paymentMethod: 'card',
       paymentDeadline: now,
+      paymentDescription: 'CONSTRAINT1',
       confirmedAt: now,
     });
     if (!day) throw new Error('missing inventory day');
@@ -192,6 +195,20 @@ describeDb('ownership and privacy constraints', (database) => {
     await expect(allocation(active.id, null, null)).rejects.toThrow();
     await expect(allocation(converted.id, booking.id, null)).resolves.toBeDefined();
     await expect(allocation(active.id, null, now)).resolves.toBeDefined();
+  });
+
+  it("keeps a hold's quote currency and policy, and a booking's payment description", async () => {
+    const { db, converted, booking } = rows;
+    const hold = db.orm.public.Hold.where({ id: converted.id });
+    await expect(hold.updateFirst({ quotedCurrency: null as never })).rejects.toThrow();
+    await expect(hold.updateFirst({ quotedCurrency: 'usd' })).rejects.toThrow();
+    await expect(hold.updateFirst({ policySnapshot: null as never })).rejects.toThrow();
+    await expect(
+      db.orm.public.Booking.where({ id: booking.id }).updateFirst({
+        paymentDescription: null as never,
+      }),
+    ).rejects.toThrow();
+    await expect(hold.updateFirst({ quotedCurrency: 'USD' })).resolves.toBeDefined();
   });
 
   it('keeps a hold client key only as a 64-hex key on an active hold', async () => {

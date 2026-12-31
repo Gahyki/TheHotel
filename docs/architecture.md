@@ -127,9 +127,9 @@ Rules the database itself enforces:
   fields, special requests, marketing consent or staff's cancellation note; a redacted message has
   no recipient and an empty payload, and a pending or sending message always has a recipient.
 
-`Booking.priceBreakdown` is a `PriceQuote` (`version: 2`), `Booking.policySnapshot` and
+`Booking.priceBreakdown` is a `PriceQuote` (`version: 1`), `Booking.policySnapshot` and
 `Hold.policySnapshot` are `PolicySnapshot`s (`version: 1`, with the property's zone) and
-`OutboundMessage.payload` is a `BookingMessagePayload` (`version: 2`); a new shape gets a new
+`OutboundMessage.payload` is a `BookingMessagePayload` (`version: 1`); a new shape gets a new
 version, and a migration moves stored rows to it. Write them with `toJsonColumn` (`src/db/json.ts`).
 A quote's fee lines carry the fee's localized `name` and its tax line the tax's, so a review page or
 an email can name each line without another lookup.

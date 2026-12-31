@@ -16,8 +16,8 @@ export type MessageStatus = 'pending' | 'sending' | 'sent' | 'failed' | 'cancell
 
 /** Everything a template needs, already in the guest's language where it is text. */
 export interface BookingMessagePayload {
-  /** 2: amounts in minor units of currency, any zone and currency. */
-  version: 2;
+  /** Stored as OutboundMessage.payload; a new shape gets a new version. */
+  version: 1;
   bookingId: string;
   reference: string;
   status: BookingStatus;

@@ -369,11 +369,10 @@ model Hold {
   adults        Int
   children      Int
   quotedTotal   Money
-  // The quote's ISO 4217 currency; holds made before it was kept have none.
-  quotedCurrency String?
-  // The PolicySnapshot (version 1) the guest reviews; the booking stores exactly this. Holds made
-  // before it was kept have none and fall back to the rate plan's policy.
-  policySnapshot Json(storage: jsonb)?
+  // The quote's ISO 4217 currency.
+  quotedCurrency String
+  // The PolicySnapshot (version 1) the guest reviews; the booking stores exactly this.
+  policySnapshot Json(storage: jsonb)
   clientKey     String?
   status        HoldStatus
   expiresAt     DateTime
@@ -389,7 +388,7 @@ model Hold {
   @@check(expression: sql`"checkOut" > "checkIn"`, name: "hold_stay")
   @@check(expression: sql`"rooms" >= 1 AND "adults" >= 1 AND "children" >= 0`, name: "hold_occupancy")
   @@check(expression: sql`"quotedTotal" >= 0`, name: "hold_quote")
-  @@check(expression: sql`"quotedCurrency" IS NULL OR "quotedCurrency" ~ '^[A-Z]{3}$'`, name: "hold_quoted_currency")
+  @@check(expression: sql`"quotedCurrency" ~ '^[A-Z]{3}$'`, name: "hold_quoted_currency")
   @@check(expression: sql`("status" = 'released') = ("releasedAt" IS NOT NULL AND "releaseReason" IS NOT NULL)`, name: "hold_release")
   @@check(expression: sql`"clientKey" IS NULL OR ("status" = 'active' AND "clientKey" ~ '^[0-9a-f]{64}$')`, name: "hold_client_key")
 }
@@ -486,7 +485,7 @@ model Booking {
   total               Money
   // Prices included the tax: total is roomSubtotal + feeTotal, and taxAmount is part of it.
   taxIncluded         Boolean
-  // A PriceQuote (version 2).
+  // A PriceQuote (version 1).
   priceBreakdown      Json(storage: jsonb)
   policyText          String
   policyLocale        String
@@ -498,8 +497,7 @@ model Booking {
   // authorize calls extend the hold up to it, never past it.
   paymentDeadline     DateTime
   // AuthorizeRequest.description for every authorize of the booking, fixed when it was placed.
-  // Bookings placed before it was kept have none.
-  paymentDescription  String?
+  paymentDescription  String
   paidAmount          Money              @default(0)
   refundedAmount      Money              @default(0)
   cancelledBy         CancellationActor?

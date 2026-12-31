@@ -198,6 +198,8 @@ describeDb('site seeding helpers', (database) => {
       adults: 2,
       children: 0,
       quotedTotal: 1_000,
+      quotedCurrency: first.property.currency,
+      policySnapshot: {},
       status: 'active',
       expiresAt: later,
     });

@@ -21,7 +21,7 @@ const i18n = createI18n({ locales: ['en', 'ja', 'zh-CN', 'zh-TW', 'ko'], default
 const TAX = text('Tax', '税', '税', '稅', '세금');
 
 const quote: PriceQuote = {
-  version: 2,
+  version: 1,
   currency: 'JPY',
   nights: 2,
   rooms: 1,
@@ -134,7 +134,7 @@ describe('buildBookingMessagePayload', () => {
       amount: 3_000,
     });
     expect(payload).toMatchObject({
-      version: 2,
+      version: 1,
       bookingId: 'b1',
       reference: 'ABCDE12345',
       status: 'confirmed',

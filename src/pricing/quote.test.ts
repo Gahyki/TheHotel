@@ -123,7 +123,7 @@ describe('quoteStay', () => {
   it('prices rate x nights x rooms, each fee kind and tax on the taxable subtotal', () => {
     const quote = quoteStay(input());
     expect(quote).toEqual({
-      version: 2,
+      version: 1,
       currency: 'USD',
       nights: 3,
       rooms: 2,

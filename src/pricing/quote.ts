@@ -179,7 +179,7 @@ export function quoteStay(input: QuoteInput): PriceQuote {
     taxable: false,
   });
   return {
-    version: 2,
+    version: 1,
     currency: input.currency,
     nights: nights.length,
     rooms,

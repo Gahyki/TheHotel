@@ -1948,14 +1948,6 @@ describeDb('placeBooking and retryPayment', (database) => {
     expect(s.port.calls).toEqual([]);
   });
 
-  it('books a hold made before holds kept their quote currency', async () => {
-    const s = await setup();
-    const holdId = await s.hold();
-    await s.db.orm.public.Hold.where({ id: holdId }).updateAndCount({ quotedCurrency: null });
-    expect(await getHold(s.deps, holdId)).toMatchObject({ priceChanged: false });
-    expect(await s.place(holdId)).toMatchObject({ outcome: 'confirmed' });
-  });
-
   it('shows a booked hold with the quote and policy stored on its booking', async () => {
     const s = await setup();
     const holdId = await s.hold();
@@ -2032,12 +2024,6 @@ describeDb('placeBooking and retryPayment', (database) => {
       snapshot: reviewed,
     });
     expect(placed.booking.checkInAt).toEqual(new Date(reviewed.checkInAt));
-    const older = await s.hold({ stay: stayOf('2028-03-02', '2028-03-03') });
-    await orm.Hold.where({ id: older }).updateAndCount({ policySnapshot: null });
-    expect((await getHold(s.deps, older)).policy).toMatchObject({
-      rules: later,
-      checkInTime: '22:00',
-    });
   });
 
   it('never takes a failed lookup as the answer, so a charge that went through confirms', async () => {

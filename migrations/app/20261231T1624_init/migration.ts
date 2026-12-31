@@ -1,6 +1,6 @@
 #!/usr/bin/env -S node
-import type { Contract as End } from '../../snapshots/5bef98e733e90b74c044ce760adb2823fa4db9e6e935f683abb3899808ebf8a4/contract';
-import endContract from '../../snapshots/5bef98e733e90b74c044ce760adb2823fa4db9e6e935f683abb3899808ebf8a4/contract.json' with { type: 'json' };
+import type { Contract as End } from '../../snapshots/ecd0624101d2cfe72b61928ce7f3bce11eaafb363b76d3556b83bfb971dabdca/contract';
+import endContract from '../../snapshots/ecd0624101d2cfe72b61928ce7f3bce11eaafb363b76d3556b83bfb971dabdca/contract.json' with { type: 'json' };
 import {
   Migration,
   MigrationCLI,
@@ -128,7 +128,7 @@ export default class M extends Migration<never, End> {
             notNull: true,
             codecRef: { codecId: 'pg/timestamptz-date@1', typeParams: { precision: 3 } },
           }),
-          col('paymentDescription', 'text', { codecRef: { codecId: 'pg/text@1' } }),
+          col('paymentDescription', 'text', { notNull: true, codecRef: { codecId: 'pg/text@1' } }),
           col('paymentMethod', 'text', { notNull: true, codecRef: { codecId: 'pg/text@1' } }),
           col('policyLocale', 'text', { notNull: true, codecRef: { codecId: 'pg/text@1' } }),
           col('policySnapshot', 'jsonb', { notNull: true, codecRef: { codecId: 'pg/jsonb@1' } }),
@@ -341,9 +341,9 @@ export default class M extends Migration<never, End> {
             codecRef: { codecId: 'pg/timestamptz-date@1', typeParams: { precision: 3 } },
           }),
           col('id', 'uuid', { notNull: true, codecRef: { codecId: 'pg/uuid@1' } }),
-          col('policySnapshot', 'jsonb', { codecRef: { codecId: 'pg/jsonb@1' } }),
+          col('policySnapshot', 'jsonb', { notNull: true, codecRef: { codecId: 'pg/jsonb@1' } }),
           col('propertyId', 'uuid', { notNull: true, codecRef: { codecId: 'pg/uuid@1' } }),
-          col('quotedCurrency', 'text', { codecRef: { codecId: 'pg/text@1' } }),
+          col('quotedCurrency', 'text', { notNull: true, codecRef: { codecId: 'pg/text@1' } }),
           col('quotedTotal', 'int8', { notNull: true, codecRef: { codecId: 'pg/int8number@1' } }),
           col('ratePlanId', 'uuid', { notNull: true, codecRef: { codecId: 'pg/uuid@1' } }),
           col('releaseReason', 'text', { codecRef: { codecId: 'pg/text@1' } }),
@@ -377,10 +377,7 @@ export default class M extends Migration<never, End> {
             sql`"rooms" >= 1 AND "adults" >= 1 AND "children" >= 0`,
           ),
           checkExpression('hold_quote_0378b182', sql`"quotedTotal" >= 0`),
-          checkExpression(
-            'hold_quoted_currency_4f4ac143',
-            sql`"quotedCurrency" IS NULL OR "quotedCurrency" ~ '^[A-Z]{3}$'`,
-          ),
+          checkExpression('hold_quoted_currency_6833dce8', sql`"quotedCurrency" ~ '^[A-Z]{3}$'`),
           checkExpression(
             'hold_release_a82c1f32',
             sql`("status" = 'released') = ("releasedAt" IS NOT NULL AND "releaseReason" IS NOT NULL)`,

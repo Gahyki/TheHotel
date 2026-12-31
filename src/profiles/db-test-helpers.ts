@@ -48,7 +48,7 @@ export function stayFor(n: number): Stay {
 function quoteFor(stay: Stay): PriceQuote {
   const nights = nightsBetween(stay.checkIn, stay.checkOut);
   return {
-    version: 2,
+    version: 1,
     currency: 'USD',
     nights,
     rooms: 1,
@@ -106,6 +106,7 @@ export function profileProperty(n: number, prefix: string) {
     const quote = quoteFor(stay);
     const policy = policyFor(stay);
     const now = new Date('2028-02-25T01:00:00.000Z');
+    const reference = `${prefix}PENDING${n}`;
     const hold = await orm.Hold.create({
       id: fixtureId('hold', n),
       ...ids,
@@ -115,12 +116,13 @@ export function profileProperty(n: number, prefix: string) {
       children: 0,
       quotedTotal: quote.total,
       quotedCurrency: quote.currency,
+      policySnapshot: toJsonColumn(policy.snapshot),
       status: 'active',
       expiresAt: new Date(now.getTime() + 15 * 60_000),
     });
     const booking = await orm.Booking.create({
       id: fixtureId('booking', n),
-      reference: `${prefix}PENDING${n}`,
+      reference,
       ...ids,
       holdId: hold.id,
       guestProfileId: profileId,
@@ -150,6 +152,7 @@ export function profileProperty(n: number, prefix: string) {
       policySnapshot: toJsonColumn(policy.snapshot),
       paymentMethod: 'card',
       paymentDeadline: new Date(now.getTime() + 20 * 60_000),
+      paymentDescription: reference,
     });
     await orm.PaymentAttempt.create({
       bookingId: booking.id,

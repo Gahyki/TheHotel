@@ -65,24 +65,12 @@ export function policyFor(offer: Offer, checkIn: IsoDate): PolicySnapshot {
   return policy;
 }
 
-/** The policy the guest reviews and the booking stores: the hold's own snapshot. */
-export function holdPolicy(
-  hold: Pick<HoldRow, 'policySnapshot' | 'checkIn'>,
-  offer: Offer,
-): PolicySnapshot {
-  const kept = hold.policySnapshot as unknown as PolicySnapshot | null;
-  return kept ?? policyFor(offer, hold.checkIn as IsoDate);
-}
-
 /** The re-quote is not what the hold was made at: another total, or another currency. */
 export function quoteMoved(
   hold: Pick<HoldRow, 'quotedTotal' | 'quotedCurrency'>,
   quote: Pick<PriceQuote, 'total' | 'currency'>,
 ): boolean {
-  return (
-    quote.total !== hold.quotedTotal ||
-    (hold.quotedCurrency !== null && quote.currency !== hold.quotedCurrency)
-  );
+  return quote.total !== hold.quotedTotal || quote.currency !== hold.quotedCurrency;
 }
 
 export function toHoldView(
@@ -153,5 +141,5 @@ export async function loadHoldView(db: HotelQueryable, holdId: string): Promise<
   const stay = { checkIn: hold.checkIn as IsoDate, checkOut: hold.checkOut as IsoDate };
   const occupancy = { adults: hold.adults, children: hold.children, rooms: hold.rooms };
   const quote = await quoteRatePlan(db, { ratePlanId: hold.ratePlanId, stay, occupancy });
-  return toHoldView(hold, offer, quote, holdPolicy(hold, offer));
+  return toHoldView(hold, offer, quote, hold.policySnapshot as unknown as PolicySnapshot);
 }

@@ -113,7 +113,7 @@ export function buildBookingMessagePayload(
   }));
   const cancelled = kind === 'booking_cancellation';
   return {
-    version: 2,
+    version: 1,
     bookingId: booking.id,
     reference: booking.reference,
     status: booking.status,

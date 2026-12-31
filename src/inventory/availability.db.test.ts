@@ -43,6 +43,8 @@ describeDb('getAvailability', (database) => {
       adults: 2,
       children: 0,
       quotedTotal: 1,
+      quotedCurrency: fixture.property.currency,
+      policySnapshot: {},
       status: 'active',
       expiresAt: new Date(clock.now().getTime() + 15 * 60_000),
     });
