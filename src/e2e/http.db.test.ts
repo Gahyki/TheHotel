@@ -31,7 +31,7 @@ describeDb('HTTP handlers over the demo seed', (database) => {
   beforeAll(async () => {
     const { db } = database();
     const clock = createTestClock();
-    seed = await seedDemoData(db, { clock });
+    seed = await seedDemoData(db, { clock, ...TEST_SETTINGS });
     deps = createHotelDeps({
       db,
       clock,

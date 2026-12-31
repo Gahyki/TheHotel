@@ -1,6 +1,11 @@
 import parsePhoneNumber, { isSupportedCountry } from 'libphonenumber-js/max';
 import { type ErrorCode, type FieldIssue, HotelError, validationError } from '../core/errors.ts';
-import type { Locale, NameScript } from '../core/types.ts';
+import {
+  DEFAULT_GUEST_NAME_RULES,
+  type GuestNameRules,
+  type Locale,
+  type NameScript,
+} from '../core/types.ts';
 import { canonicalLocale } from '../i18n/locale.ts';
 import type { GuestInput, GuestProfileView, ProfilePatch, ValidGuest } from './types.ts';
 
@@ -17,12 +22,46 @@ const LETTER = /\p{L}/u;
 // No name needs angle brackets: refusing them keeps markup out of pages that forget to escape.
 const MARKUP = /[<>]/;
 const NEUTRAL = /[\p{Script=Common}\p{Script=Inherited}]/u;
-const SCRIPTS: ReadonlyArray<readonly [RegExp, NameScript]> = [
-  [/\p{Script=Latin}/u, 'latin'],
-  [/\p{Script=Han}/u, 'han'],
-  [/[\p{Script=Hiragana}\p{Script=Katakana}]/u, 'kana'],
-  [/\p{Script=Hangul}/u, 'hangul'],
+// The Unicode scripts by their ISO 15924 codes (the Script property's short names), the ones most
+// names are written in first. An engine whose Unicode predates a script skips it; its letters then
+// read as Zzzz (uncoded), as that engine's Unicode has them.
+const SCRIPT_CODES = (
+  'Latn Cyrl Arab Hani Hira Kana Hang Deva Grek Hebr Thai Beng Taml Telu Knda Mlym Gujr Guru ' +
+  'Orya Sinh Mymr Khmr Laoo Tibt Ethi Geor Armn Thaa Syrc Mong Bopo Yiii Tfng Cher Cans Nkoo ' +
+  'Vaii Adlm Olck Mtei Java Bali Sund ' +
+  'Aghb Ahom Armi Avst Bamu Bass Batk Berf Bhks Brah Brai Bugi Buhd Cakm Cari Cham Chrs Copt ' +
+  'Cpmn Cprt Diak Dogr Dsrt Dupl Egyp Elba Elym Gara Glag Gong Gonm Goth Gran Gukh Hano Hatr ' +
+  'Hluw Hmng Hmnp Hung Ital Kali Kawi Khar Khoj Kits Krai Kthi Lana Lepc Limb Lina Linb Lisu ' +
+  'Lyci Lydi Mahj Maka Mand Mani Marc Medf Mend Merc Mero Miao Modi Mroo Mult Nagm Nand Narb ' +
+  'Nbat Newa Nshu Ogam Onao Orkh Osge Osma Ougr Palm Pauc Perm Phag Phli Phlp Phnx Plrd Prti ' +
+  'Rjng Rohg Runr Samr Sarb Saur Sgnw Shaw Shrd Sidd Sidt Sind Sogd Sogo Sora Soyo Sunu Sylo ' +
+  'Tagb Takr Tale Talu Tang Tavt Tayo Tglg Tirh Tnsa Todr Tols Toto Tutg Ugar Vith Wara Wcho ' +
+  'Xpeo Xsux Yezi Zanb'
+).split(' ');
+// ISO 15924's codes for scripts written together: Japanese, Korean, kana alone, Han with Bopomofo.
+const MIXES: ReadonlyArray<readonly [NameScript, (scripts: ReadonlySet<string>) => boolean]> = [
+  ['Hrkt', (found) => found.size === 2 && found.has('Hira') && found.has('Kana')],
+  [
+    'Jpan',
+    (found) =>
+      found.has('Hani') &&
+      [...found].every((code) => code === 'Hani' || code === 'Hira' || code === 'Kana'),
+  ],
+  ['Kore', (found) => found.size === 2 && found.has('Hang') && found.has('Hani')],
+  ['Hanb', (found) => found.size === 2 && found.has('Hani') && found.has('Bopo')],
 ];
+let scriptPatterns: ReadonlyArray<readonly [NameScript, RegExp]> | undefined;
+
+function scriptOf(char: string): NameScript {
+  scriptPatterns ??= SCRIPT_CODES.flatMap((code): Array<readonly [NameScript, RegExp]> => {
+    try {
+      return [[code, new RegExp(`\\p{Script=${code}}`, 'u')]];
+    } catch {
+      return [];
+    }
+  });
+  return scriptPatterns.find(([, pattern]) => pattern.test(char))?.[0] ?? 'Zzzz';
+}
 const EMAIL_LOCAL = /^[a-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[a-z0-9!#$%&'*+/=?^_`{|}~-]+)*$/;
 const EMAIL_DOMAIN = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$/;
 
@@ -35,10 +74,10 @@ type NameField = (typeof NAME_PAIRS)[number][number];
 type Report<F extends string> = (field: F, code: ErrorCode) => void;
 interface Names {
   givenName: string;
-  familyName: string;
+  familyName: string | null;
   nameScript: NameScript;
-  givenNameLatin: string;
-  familyNameLatin: string;
+  givenNameLatin: string | null;
+  familyNameLatin: string | null;
 }
 type ProfileChanges = Partial<
   Names & { phoneE164: string; phoneCountry: string; preferredLocale: Locale }
@@ -56,20 +95,27 @@ function siteLocale(value: unknown, site: SiteLocales): Locale | null {
 }
 
 /**
- * The guest's details, checked and normalized; the locale must be one of the site's. Throws
+ * The guest's details, checked and normalized; the locale must be one of the site's, and the names
+ * follow the site's rules (settings.guestNames; DEFAULT_GUEST_NAME_RULES when not given). Throws
  * VALIDATION_FAILED with one issue per bad field, at `guest.<field>` as in the body of
- * POST /bookings: NAME_INVALID (empty, over 100
- * characters, a control character, < or >, or no letter), NAME_ROMANIZATION_REQUIRED (a name part
- * not in Latin script without a Latin-script form), EMAIL_INVALID, PHONE_INVALID (also for
- * phoneCountry), VALIDATION_FAILED (locale, specialRequests). Names are kept as typed, trimmed;
- * Latin-script forms are also NFKC-folded, so full-width letters become ASCII.
+ * POST /bookings: NAME_INVALID (empty when required, over 100 characters, a control character,
+ * < or >, or no letter; also a Latin form of a family name left empty), NAME_ROMANIZATION_REQUIRED
+ * (a Latin-script form not in Latin script, or missing for a name part in another script when the
+ * site requires one), EMAIL_INVALID, PHONE_INVALID (also for phoneCountry), VALIDATION_FAILED
+ * (locale, specialRequests). Names are kept as typed, trimmed; Latin-script forms are also
+ * NFKC-folded, so full-width letters become ASCII. A name part in Latin script is its own Latin
+ * form; one in another script without a given form has none (null).
  */
-export function validateGuestInput(input: GuestInput, site: SiteLocales): ValidGuest {
+export function validateGuestInput(
+  input: GuestInput,
+  site: SiteLocales,
+  names: GuestNameRules = DEFAULT_GUEST_NAME_RULES,
+): ValidGuest {
   const source: Partial<Record<keyof GuestInput, unknown>> = input ?? {};
   const issues: FieldIssue[] = [];
   const report: Report<keyof GuestInput> = (field, code) =>
     issues.push({ path: `guest.${field}`, code });
-  const names = checkNames(source, report);
+  const checked = checkNames(source, report, names);
   const email = typeof source.email === 'string' ? normalizeEmail(source.email) : '';
   if (!isEmail(email)) report('email', 'EMAIL_INVALID');
   const phone = checkPhone(source.phone, source.phoneCountry, (field, code) =>
@@ -79,11 +125,11 @@ export function validateGuestInput(input: GuestInput, site: SiteLocales): ValidG
   if (!locale) report('locale', 'VALIDATION_FAILED');
   const specialRequests = checkSpecialRequests(source.specialRequests);
   if (specialRequests === undefined) report('specialRequests', 'VALIDATION_FAILED');
-  if (issues.length > 0 || !names || !phone || !locale || specialRequests === undefined) {
+  if (issues.length > 0 || !checked || !phone || !locale || specialRequests === undefined) {
     throw validationError(issues);
   }
   return {
-    ...names,
+    ...checked,
     email,
     phoneE164: phone.e164,
     phoneCountry: phone.country,
@@ -94,18 +140,22 @@ export function validateGuestInput(input: GuestInput, site: SiteLocales): ValidG
 }
 
 /**
- * The script of a name's letters: latin, han, kana (hiragana or katakana), hangul, other (another
- * script, or no letters), or mixed when more than one appears. Characters every script shares
- * (spaces, punctuation, digits, ー) and combining marks are ignored.
+ * The ISO 15924 code of the script of a name's letters: 'Latn', 'Cyrl', 'Arab', 'Deva', 'Thai',
+ * 'Hani', 'Hira', 'Kana', 'Hang', ... (any Unicode script). Letters of several scripts give ISO
+ * 15924's code for that mix when it has one (Jpan: Han with kana, as in 山田はなこ; Kore: Hangul with
+ * Han; Hrkt: hiragana with katakana; Hanb: Han with Bopomofo), else Zyyy (undetermined), as does a
+ * name without letters. Characters every script shares (spaces, punctuation, digits, ー) and
+ * combining marks are ignored.
  */
 export function detectNameScript(name: string): NameScript {
   const found = new Set<NameScript>();
   for (const char of name) {
     if (NEUTRAL.test(char)) continue;
-    found.add(SCRIPTS.find(([pattern]) => pattern.test(char))?.[1] ?? 'other');
+    found.add(scriptOf(char));
   }
   const [only] = found;
-  return found.size > 1 ? 'mixed' : (only ?? 'other');
+  if (found.size === 1 && only) return only;
+  return MIXES.find(([, matches]) => found.size > 1 && matches(found))?.[0] ?? 'Zyyy';
 }
 
 const FAMILY_FIRST =
@@ -144,15 +194,17 @@ export function normalizePhone(
 
 /**
  * The columns a profile patch writes. The merged names pass the same rules as a booking's guest
- * and nameScript is detected again. A name part in the patch takes its Latin-script form from the
- * patch only: copied when the new part is Latin, else NAME_ROMANIZATION_REQUIRED. A phone is read
- * with phoneCountry, else the profile's country, for a national format, and the stored country is
- * the number's. Throws VALIDATION_FAILED with issues at the patch's field names.
+ * (`names`, the site's settings.guestNames) and nameScript is detected again. A name part in the
+ * patch takes its Latin-script form from the patch only: copied when the new part is Latin, else
+ * none, or NAME_ROMANIZATION_REQUIRED when the site requires one. A phone is read with
+ * phoneCountry, else the profile's country, for a national format, and the stored country is the
+ * number's. Throws VALIDATION_FAILED with issues at the patch's field names.
  */
 export function validateProfilePatch(
   current: GuestProfileView,
   patch: ProfilePatch,
   site: SiteLocales,
+  names: GuestNameRules = DEFAULT_GUEST_NAME_RULES,
 ): ProfileChanges {
   const issues: FieldIssue[] = [];
   const report: Report<keyof ProfilePatch> = (field, code) => issues.push({ path: field, code });
@@ -164,7 +216,7 @@ export function validateProfilePatch(
       merged[native] = patch[native] ?? current[native];
       merged[latin] = replaced ? patch[latin] : (patch[latin] ?? current[latin]);
     }
-    Object.assign(changes, checkNames(merged, report));
+    Object.assign(changes, checkNames(merged, report, names));
   }
   if (patch.phoneE164 !== undefined || patch.phoneCountry !== undefined) {
     const phone = checkPhone(
@@ -183,33 +235,53 @@ export function validateProfilePatch(
   return changes;
 }
 
+type Checked<T> = T | { code: ErrorCode };
+const failed = <T>(value: Checked<T>): value is { code: ErrorCode } =>
+  typeof value === 'object' && value !== null;
+
 function checkNames(
   values: Partial<Record<NameField, unknown>>,
   report: Report<NameField>,
+  rules: GuestNameRules,
 ): Names | null {
-  const givenName = nativeName(values.givenName);
-  const familyName = nativeName(values.familyName);
-  if (givenName === null) report('givenName', 'NAME_INVALID');
-  if (familyName === null) report('familyName', 'NAME_INVALID');
-  const givenNameLatin = latinName(givenName, values.givenNameLatin);
-  const familyNameLatin = latinName(familyName, values.familyNameLatin);
-  if (typeof givenNameLatin !== 'string') report('givenNameLatin', givenNameLatin.code);
-  if (typeof familyNameLatin !== 'string') report('familyNameLatin', familyNameLatin.code);
+  const givenName = namePart(values.givenName, false);
+  const familyName = namePart(values.familyName, rules.familyName === 'optional');
+  const givenNameLatin = latinName(givenName, values.givenNameLatin, rules);
+  const familyNameLatin = latinName(familyName, values.familyNameLatin, rules);
+  const checked = { givenName, familyName, givenNameLatin, familyNameLatin };
+  // In the input's field order, as the other fields report.
+  for (const field of ['givenName', 'familyName', 'givenNameLatin', 'familyNameLatin'] as const) {
+    const value = checked[field];
+    if (failed(value)) report(field, value.code);
+  }
   if (
+    failed(givenName) ||
     givenName === null ||
-    familyName === null ||
-    typeof givenNameLatin !== 'string' ||
-    typeof familyNameLatin !== 'string'
+    failed(familyName) ||
+    failed(givenNameLatin) ||
+    failed(familyNameLatin)
   ) {
     return null;
   }
   return {
     givenName,
     familyName,
-    nameScript: detectNameScript(`${familyName} ${givenName}`),
+    nameScript: detectNameScript(`${familyName ?? ''} ${givenName}`),
     givenNameLatin,
     familyNameLatin,
   };
+}
+
+function isBlank(value: unknown): boolean {
+  return (
+    value === null || value === undefined || (typeof value === 'string' && value.trim() === '')
+  );
+}
+
+/** A name part as typed and trimmed; null when it may be and is left out; NAME_INVALID otherwise. */
+function namePart(value: unknown, optional: boolean): Checked<string | null> {
+  if (optional && isBlank(value)) return null;
+  return nativeName(value) ?? { code: 'NAME_INVALID' };
 }
 
 /** Trimmed, or null when it breaks a name rule. */
@@ -224,18 +296,28 @@ function nativeName(value: unknown): string | null {
   return valid ? name : null;
 }
 
-/** The Latin-script form of a name part (NFKC); the part itself when it is Latin and none was given. */
-function latinName(native: string | null, value: unknown): string | { code: ErrorCode } {
-  const missing =
-    value === null || value === undefined || (typeof value === 'string' && value.trim() === '');
-  if (missing) {
-    if (native === null) return '';
-    if (detectNameScript(native) !== 'latin') return { code: 'NAME_ROMANIZATION_REQUIRED' };
+/**
+ * The Latin-script form of a name part (NFKC): the one given, else the part itself when it is
+ * Latin, else none (null), or NAME_ROMANIZATION_REQUIRED when the site requires one. A form for a
+ * part left out is NAME_INVALID; for a part that is itself invalid, the part's issue is enough.
+ */
+function latinName(
+  native: Checked<string | null>,
+  value: unknown,
+  rules: GuestNameRules,
+): Checked<string | null> {
+  if (isBlank(value)) {
+    if (native === null || failed(native)) return null;
+    if (detectNameScript(native) !== 'Latn') {
+      return rules.latinForm === 'required' ? { code: 'NAME_ROMANIZATION_REQUIRED' } : null;
+    }
+  } else if (native === null) {
+    return { code: 'NAME_INVALID' };
   }
-  const source = missing ? native : value;
+  const source = isBlank(value) ? native : value;
   const latin = nativeName(typeof source === 'string' ? source.normalize('NFKC') : source);
   if (latin === null) return { code: 'NAME_INVALID' };
-  return detectNameScript(latin) === 'latin' ? latin : { code: 'NAME_ROMANIZATION_REQUIRED' };
+  return detectNameScript(latin) === 'Latn' ? latin : { code: 'NAME_ROMANIZATION_REQUIRED' };
 }
 
 function isEmail(email: string): boolean {

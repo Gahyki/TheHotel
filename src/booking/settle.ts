@@ -101,7 +101,11 @@ async function authorizeRequest(
   const property = await ctx.deps.db.orm.public.Property.where({ id: booking.propertyId })
     .select('name')
     .first();
-  const name = [booking.guestGivenNameLatin, booking.guestFamilyNameLatin].filter(Boolean);
+  // Each part in Latin script where the guest gave it so, else as typed (the site may ask for none).
+  const name = [
+    booking.guestGivenNameLatin ?? booking.guestGivenName,
+    booking.guestFamilyNameLatin ?? booking.guestFamilyName,
+  ].filter(Boolean);
   const i18n = i18nFor(ctx.deps.settings);
   return {
     idempotencyKey: attempt.idempotencyKey,

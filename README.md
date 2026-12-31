@@ -44,12 +44,14 @@ Without it they are skipped locally and fail in CI.
 Install as a git dependency pinned to a commit, list the Prisma 8 packages and `pg` beside it, and
 point `prisma.config.ts` at `thehotelOrmConfig()`. Then `npx prisma db update --no-advance-ref`
 creates the tables (Prisma 8 has no `db push`). Give each property its time zone, currency, tax and
-address; give the deps the site's locales (`settings.i18n`) and payment method ids
-(`settings.paymentMethods`). Mount `createBookingApi(...).handle` in a catch-all route, pass a
+address; give the deps the site's locales (`settings.i18n`), its payment method ids
+(`settings.paymentMethods`, required) and, where its defaults do not fit, which name parts guests
+give (`settings.guestNames`). Mount `createBookingApi(...).handle` in a catch-all route, pass a
 `PaymentPort`, an `AdminGuard` and a `guestAccess` check that binds holds and bookings to the
 browser that made them, and run the email and payment jobs. In production set `clientIpHeader` (it
 turns on the per-client hold cap) with a `clientKeySecret`. Browser code imports only `/client` and
-`/dates`. A seed uses the `/testing` builders and inserters (or `seedDemoData`). Details in
+`/dates`. A seed uses the `/testing` builders and inserters (or `seedDemoData` with the site's
+locales and payment methods). Details in
 [docs/consuming.md](docs/consuming.md).
 
 The demo seed's properties, places and reviews are invented sample content. Replace the reviews

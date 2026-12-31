@@ -5,8 +5,11 @@ import pg from 'pg';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { getBooking, previewCancellation } from '../booking/lifecycle.ts';
 import { createHotelDeps } from '../core/deps.ts';
+import { resolveSettings } from '../core/settings.ts';
 import type { IsoDate } from '../core/types.ts';
 import { addDays } from '../dates/calendar.ts';
+import { i18nFor } from '../i18n/i18n.ts';
+import { addressFor } from '../outbox/enqueue.ts';
 import { quoteRatePlan } from '../pricing/load.ts';
 import type { PriceQuote } from '../pricing/types.ts';
 import { getPropertyDetail } from '../search/property.ts';
@@ -18,6 +21,7 @@ import { buildPropertyFixture, insertInventory } from '../testing/fixtures.ts';
 import { fixtureId } from '../testing/ids.ts';
 import { TEST_SETTINGS } from '../testing/settings.ts';
 import { describeDb } from '../testing/vitest.ts';
+import { addressOf } from './address.ts';
 import { createHotelDb, type HotelDb } from './client.ts';
 import { textOf } from './json.ts';
 
@@ -270,6 +274,10 @@ describeDb('the generic properties migration on existing rows', () => {
     cancelledHold: fixtureId('hold', n + 1),
     booking: fixtureId('booking', n),
     cancelled: fixtureId('booking', n + 1),
+    erasedProfile: fixtureId('profile', n + 1),
+    erasedHold: fixtureId('hold', n + 2),
+    erased: fixtureId('booking', n + 2),
+    nearby: fixtureId('nearby', n),
   };
   const stay = { checkIn: '2028-03-01' as IsoDate, checkOut: '2028-03-03' as IsoDate };
   const later = { checkIn: '2028-04-01' as IsoDate, checkOut: '2028-04-03' as IsoDate };
@@ -385,6 +393,7 @@ describeDb('the generic properties migration on existing rows', () => {
     'Region',
     'Area',
     'Property',
+    'NearbyPlace',
     'RoomTier',
     'RoomType',
     'CancellationPolicy',
@@ -592,6 +601,95 @@ describeDb('the generic properties migration on existing rows', () => {
         payload: payloadV1,
         availableAt: now,
       });
+      // A guest erased before the upgrade, as eraseProfile then left them: the profile and the
+      // booking without personal fields, the messages redacted to an empty payload.
+      await insert(client, 'GuestProfile', {
+        id: ids.erasedProfile,
+        preferredLocale: 'ja',
+        anonymizedAt: now,
+        updatedAt: now,
+      });
+      await insert(client, 'Hold', {
+        id: ids.erasedHold,
+        propertyId: ids.property,
+        roomTypeId: ids.roomType,
+        ratePlanId: ids.plan,
+        checkIn: '2028-05-01',
+        checkOut: '2028-05-03',
+        rooms: 1,
+        adults: 2,
+        children: 0,
+        quotedTotalYen: 98_450,
+        policySnapshot: snapshotOf('2028-05-01' as IsoDate, '2028-05-01T06:00:00.000Z'),
+        status: 'converted',
+        expiresAt: now,
+        updatedAt: now,
+      });
+      await insert(client, 'Booking', {
+        id: ids.erased,
+        reference: 'LEGACY0003',
+        propertyId: ids.property,
+        roomTypeId: ids.roomType,
+        ratePlanId: ids.plan,
+        holdId: ids.erasedHold,
+        guestProfileId: ids.erasedProfile,
+        status: 'cancelled',
+        checkIn: '2028-05-01',
+        checkOut: '2028-05-03',
+        checkInAt: new Date('2028-05-01T06:00:00.000Z'),
+        nights: 2,
+        rooms: 1,
+        adults: 2,
+        children: 0,
+        locale: 'ja',
+        roomSubtotalYen: 84_000,
+        feesYen: 5_500,
+        taxYen: 8_950,
+        totalYen: 98_450,
+        priceBreakdown: quoteV1(['2028-05-01', '2028-05-02']),
+        policyText: 'Free cancellation until 48 hours before check-in.',
+        policyLocale: 'ja',
+        policySnapshot: snapshotOf('2028-05-01' as IsoDate, '2028-05-01T06:00:00.000Z'),
+        paymentMethod: 'card',
+        paidYen: 98_450,
+        refundedYen: 98_450,
+        cancellationFeeYen: 0,
+        cancelledBy: 'admin',
+        cancellationCode: 'staff_cancelled',
+        cancelledAt: now,
+        confirmedAt: now,
+        anonymizedAt: now,
+        updatedAt: now,
+      });
+      for (const [kind, status] of [
+        ['booking_confirmation', 'sent'],
+        ['booking_cancellation', 'cancelled'],
+      ] as const) {
+        await insert(client, 'OutboundMessage', {
+          id: randomUUID(),
+          kind,
+          status,
+          dedupeKey: `${kind}:${ids.erased}`,
+          locale: 'ja',
+          toEmail: null,
+          bookingId: ids.erased,
+          payload: {},
+          availableAt: now,
+          sentAt: status === 'sent' ? now : null,
+          redactedAt: now,
+        });
+      }
+      await insert(client, 'NearbyPlace', {
+        id: ids.nearby,
+        propertyId: ids.property,
+        code: 'example-beach',
+        kind: 'beach',
+        name: legacyText('Example Beach', '見本ビーチ'),
+        latitude: 30.51,
+        longitude: 140.51,
+        minutes: 12,
+        mode: 'drive',
+      });
       before = await counts(client);
     });
     await prisma(url, 'db', 'migrate', '--no-advance-ref');
@@ -620,7 +718,6 @@ describeDb('the generic properties migration on existing rows', () => {
       locality: '見本町',
       addressLine1: '1-2-3',
       addressLine2: '見本ビル',
-      addressForms: { en: '1-2-3 Mihon-cho, Mihon Prefecture' },
       timezone: 'Asia/Tokyo',
       currency: 'JPY',
       taxName: { en: 'Tax' },
@@ -628,6 +725,21 @@ describeDb('the generic properties migration on existing rows', () => {
       pricesIncludeTax: false,
       taxRounding: 'floor',
     });
+    // The forms each language's emails used: romanized for en and ko, Japanese for ja and zh.
+    const romanized = '1-2-3 Mihon-cho, Mihon Prefecture';
+    const japanese = '〒000-0000 見本県見本町1-2-3 見本ビル';
+    expect(row?.addressForms).toEqual({
+      en: romanized,
+      ko: romanized,
+      ja: japanese,
+      'zh-CN': japanese,
+      'zh-TW': japanese,
+    });
+    const i18n = i18nFor(resolveSettings(TEST_SETTINGS));
+    const address = addressOf(row as NonNullable<typeof row>);
+    expect(
+      ['en', 'ko', 'ja', 'zh-CN', 'zh-TW'].map((locale) => addressFor(address, locale, i18n)),
+    ).toEqual([romanized, romanized, japanese, japanese, japanese]);
     expect(row?.name).toEqual({
       en: 'Example Bay House',
       ja: '見本ベイハウス',
@@ -778,6 +890,62 @@ describeDb('the generic properties migration on existing rows', () => {
     expect(message?.locale).toBe('zh-CN');
     const profile = await db.orm.public.GuestProfile.where({ id: ids.profile }).first();
     expect(profile?.preferredLocale).toBe('zh-TW');
+  });
+
+  it('keeps a guest erased before the upgrade as erasure left them, messages redacted and empty', async () => {
+    const messages = await db.orm.public.OutboundMessage.where({ bookingId: ids.erased }).all();
+    expect(messages.map((message) => [message.status, message.toEmail, message.payload])).toEqual(
+      expect.arrayContaining([
+        ['sent', null, {}],
+        ['cancelled', null, {}],
+      ]),
+    );
+    expect(messages.every((message) => message.redactedAt !== null)).toBe(true);
+    const profile = await db.orm.public.GuestProfile.where({ id: ids.erasedProfile }).first();
+    expect(profile).toMatchObject({ email: null, givenName: null, nameScript: null });
+    expect(profile?.anonymizedAt).not.toBeNull();
+    const deps = createHotelDeps({ db, clock: createTestClock(), settings: TEST_SETTINGS });
+    const erased = await getBooking(deps, ids.erased);
+    expect(erased).toMatchObject({
+      currency: 'JPY',
+      guest: { givenName: null, familyName: null, email: null },
+      payment: { paidAmount: 98_450, refundedAmount: 98_450 },
+    });
+    // The redaction check holds again: an erased message cannot take a payload back.
+    const write = await withClient(database?.url ?? '', (client) =>
+      client
+        .query(`UPDATE "OutboundMessage" SET "payload" = '{"version": 2}' WHERE "bookingId" = $1`, [
+          ids.erased,
+        ])
+        .catch((error: unknown) => error),
+    );
+    expect(String(write)).toMatch(/outbound_message_redacted/);
+  });
+
+  it('turns the stored name script into its ISO 15924 code and keeps the travel mode', async () => {
+    const profile = await db.orm.public.GuestProfile.where({ id: ids.profile }).first();
+    expect(profile?.nameScript).toBe('Hani');
+    const place = await db.orm.public.NearbyPlace.where({ id: ids.nearby }).first();
+    expect(place).toMatchObject({ kind: 'beach', mode: 'drive', minutes: 12 });
+    const deps = createHotelDeps({ db, clock: createTestClock(), settings: TEST_SETTINGS });
+    const detail = await getPropertyDetail(deps, { slug: 'example-bay-house' });
+    expect(detail.nearby.map((entry) => [entry.code, entry.mode])).toEqual([
+      ['example-beach', 'drive'],
+    ]);
+    await db.orm.public.NearbyPlace.where({ id: ids.nearby }).updateFirst({ mode: 'ferry' });
+    expect((await db.orm.public.NearbyPlace.where({ id: ids.nearby }).first())?.mode).toBe('ferry');
+    const refused = await withClient(database?.url ?? '', async (client) => [
+      await client
+        .query(`UPDATE "NearbyPlace" SET "mode" = 'By Ferry' WHERE "id" = $1`, [ids.nearby])
+        .catch((error: unknown) => error),
+      await client
+        .query(`UPDATE "GuestProfile" SET "nameScript" = 'han' WHERE "id" = $1`, [ids.profile])
+        .catch((error: unknown) => error),
+    ]);
+    expect(refused.map(String)).toEqual([
+      expect.stringMatching(/nearby_place_mode/),
+      expect.stringMatching(/guest_profile_name_script/),
+    ]);
   });
 
   it('works out cancellation deadlines in Asia/Tokyo from the kept snapshot', async () => {

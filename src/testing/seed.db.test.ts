@@ -19,7 +19,7 @@ describeDb('seedDemoData', (database) => {
   let seed: DemoSeed;
 
   beforeAll(async () => {
-    seed = await seedDemoData(database().db, { clock });
+    seed = await seedDemoData(database().db, { clock, ...TEST_SETTINGS });
   });
 
   it('loads into an empty database with sound tier ladders and no inventory drift', async () => {
@@ -48,6 +48,12 @@ describeDb('seedDemoData', (database) => {
       expect(booking.policyText.length).toBeGreaterThan(0);
       expect(booking.policyLocale).toBe(booking.locale);
     }
+    // Written with the site's catalogs, in each guest's site locale.
+    const japanese = bookings.filter((booking) => booking.locale === 'ja');
+    expect(japanese.length).toBeGreaterThan(0);
+    for (const booking of japanese) expect(booking.policyText).toMatch(/[\u3040-\u30ff]/);
+    const methods = new Set(bookings.map((booking) => booking.paymentMethod));
+    expect([...methods].every((id) => TEST_SETTINGS.paymentMethods.includes(id))).toBe(true);
   });
 
   it('keeps a stay across 29 February 2028 bookable from 2026-12-29 under the defaults', async () => {
@@ -112,7 +118,9 @@ describeDb('seedDemoData', (database) => {
   });
 
   it('refuses to seed a database that already has properties', async () => {
-    const error = await seedDemoData(database().db, { clock }).catch((e: unknown) => e);
+    const error = await seedDemoData(database().db, { clock, ...TEST_SETTINGS }).catch(
+      (e: unknown) => e,
+    );
     expect(error).toBeInstanceOf(HotelError);
     expect((error as HotelError).code).toBe('CONFLICT');
   });
@@ -121,7 +129,10 @@ describeDb('seedDemoData', (database) => {
 describeDb('seedDemoData after the leap day', (database) => {
   it('seeds no leap stay once the next 29 February is beyond the 540-day horizon', async () => {
     const { db } = database();
-    const seed = await seedDemoData(db, { clock: createTestClock('2028-03-01T03:00:00.000Z') });
+    const seed = await seedDemoData(db, {
+      clock: createTestClock('2028-03-01T03:00:00.000Z'),
+      ...TEST_SETTINGS,
+    });
     expect(seed.leapDay).toBeNull();
     expect(seed.leapStay).toBeNull();
     expect(await findInventoryDrift(db)).toEqual([]);
@@ -132,5 +143,28 @@ describeDb('seedDemoData after the leap day', (database) => {
         (booking) => booking.checkIn <= '2028-02-29' && booking.checkOut > '2028-02-29',
       ),
     ).toBe(false);
+  });
+});
+
+describeDb("seedDemoData with the site's own policy sentences", (database) => {
+  it("writes each booking's policy text with the site's catalogs", async () => {
+    const { db } = database();
+    const footer = 'Uhrzeiten: Ortszeit ({zone}). Anreise: {checkIn}.';
+    const seed = await seedDemoData(db, {
+      clock: createTestClock(SEASON),
+      i18n: {
+        locales: ['de', 'en'],
+        defaultLocale: 'de',
+        messages: { de: { policy: { footer } } },
+      },
+      paymentMethods: ['invoice'],
+    });
+    const bookings = await db.orm.public.Booking.all();
+    expect(bookings).toHaveLength(seed.bookings.length);
+    expect(bookings.map((booking) => booking.locale)).toContain('de');
+    for (const booking of bookings.filter((entry) => entry.locale === 'de')) {
+      expect(booking.policyText.split('\n').at(-1)).toMatch(/^Uhrzeiten: Ortszeit \(/);
+    }
+    expect(new Set(bookings.map((booking) => booking.paymentMethod))).toEqual(new Set(['invoice']));
   });
 });

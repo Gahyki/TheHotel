@@ -6,6 +6,7 @@ import type { IsoDate, Locale } from '../core/types.ts';
 import { DECLINE_CODES } from '../payments/port.ts';
 import { createTestClock } from '../testing/clock.ts';
 import { buildDemoSeed } from '../testing/seed.ts';
+import { TEST_SETTINGS } from '../testing/settings.ts';
 import { createI18n } from './i18n.ts';
 import { renderPolicyText } from './policy-text.ts';
 
@@ -30,6 +31,7 @@ function expectScript(text: string, locale: Locale, label: string): void {
   expect(text.normalize('NFC'), label).toBe(text);
   switch (locale) {
     case 'en':
+    case 'es':
       expect(text, label).toMatch(LATIN);
       for (const script of [HAN, KANA, HANGUL]) expect(text, label).not.toMatch(script);
       break;
@@ -107,10 +109,11 @@ describe('every locale is written in its own script, without broken characters',
   });
 
   it("the demo seed's tier names, which each property chooses, in the languages it has", () => {
-    const seed = buildDemoSeed({ clock: createTestClock() });
-    for (const locale of ['en', 'ja']) {
-      for (const tier of seed.properties.flatMap((property) => property.tiers))
+    const seed = buildDemoSeed({ clock: createTestClock(), ...TEST_SETTINGS });
+    for (const tier of seed.properties.flatMap((property) => property.tiers)) {
+      for (const locale of Object.keys(tier.name)) {
         expectScript(i18n.localize(tier.name, locale), locale, `${locale} ${tier.code}`);
+      }
     }
   });
 });

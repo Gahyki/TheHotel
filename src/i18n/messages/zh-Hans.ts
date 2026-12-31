@@ -12,7 +12,7 @@ export const errors: Record<ErrorCode, string> = {
   STAY_TOO_FAR_AHEAD: '暂不接受这么远日期的预订，请选择更近的日期。',
   OCCUPANCY_INVALID: '请检查入住人数和房间数。',
   NAME_INVALID: '请输入有效的姓名。',
-  NAME_ROMANIZATION_REQUIRED: '请同时填写与护照一致的拼音或英文姓名。',
+  NAME_ROMANIZATION_REQUIRED: '请同时用拉丁字母填写姓名。',
   EMAIL_INVALID: '请输入有效的电子邮箱地址。',
   PHONE_INVALID: '请输入包含国家或地区代码（例如 +86）的有效电话号码。',
   CANCELLATION_RULES_INVALID: '取消政策无效，请检查每个时段的小时数和收费比例。',

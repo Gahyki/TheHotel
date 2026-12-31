@@ -10,8 +10,12 @@ import type {
 /** What a guest types at checkout. Names may be in any script. */
 export interface GuestInput {
   givenName: string;
-  familyName: string;
-  /** Required when the native name is not Latin script (as on a passport). */
+  /** May be left out when the site's settings.guestNames.familyName is 'optional'. */
+  familyName?: string | null;
+  /**
+   * The name parts in Latin script, when they are in another. Asked for only when the site's
+   * settings.guestNames.latinForm is 'required'; kept when given.
+   */
   givenNameLatin?: string | null;
   familyNameLatin?: string | null;
   email: string;
@@ -29,10 +33,12 @@ export interface GuestInput {
 
 export interface ValidGuest {
   givenName: string;
-  familyName: string;
+  /** Null for a guest with one name, where the site allows it. */
+  familyName: string | null;
   nameScript: NameScript;
-  givenNameLatin: string;
-  familyNameLatin: string;
+  /** The part itself when it is in Latin script; null when it is not and none was given. */
+  givenNameLatin: string | null;
+  familyNameLatin: string | null;
   /** Trimmed and lower-cased. */
   email: string;
   phoneE164: string;

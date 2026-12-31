@@ -67,9 +67,10 @@ export interface I18n {
   policyLocale(locale: Locale): Locale;
   /**
    * The site's label for a zone in a locale (catalog timeZones), else its Intl name ("Eastern
-   * Time").
+   * Time") as of `at`: zones change their offsets and names over the years, so pass the instant
+   * the label is about (a policy text passes its check-in).
    */
-  timeZoneLabel(timeZone: TimeZone, locale: Locale): string;
+  timeZoneLabel(timeZone: TimeZone, locale: Locale, at: Date): string;
 }
 
 const TAG_IN_TEXT = /^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$/;
@@ -239,16 +240,20 @@ export function createI18n(input: I18nSettings): I18n {
         ) ?? BASE_CATALOG_LOCALE;
       return sameScript(tag, locale) ? locale : tag;
     },
-    timeZoneLabel: (timeZone, locale) =>
-      message(locale, 'timeZones', timeZone) ?? intlZoneName(timeZone, chain(locale)),
+    timeZoneLabel: (timeZone, locale, at) =>
+      message(locale, 'timeZones', timeZone) ?? intlZoneName(timeZone, chain(locale), at),
   };
 }
 
-/** Intl's generic name for the zone ("Eastern Time", "日本標準時"), else the IANA name. */
-function intlZoneName(timeZone: TimeZone, tags: readonly Locale[]): string {
+/**
+ * Intl's generic name for the zone at an instant ("Eastern Time", "日本標準時"), else the IANA
+ * name. The instant matters: Europe/Lisbon was on Central European time in 1970 and is on Western
+ * European time now.
+ */
+function intlZoneName(timeZone: TimeZone, tags: readonly Locale[], at: Date): string {
   try {
     const name = new Intl.DateTimeFormat([...tags], { timeZone, timeZoneName: 'longGeneric' })
-      .formatToParts(0)
+      .formatToParts(at)
       .find((part) => part.type === 'timeZoneName')?.value;
     return name && !/^(GMT|UTC)[+-−]/.test(name) ? name : timeZone;
   } catch {

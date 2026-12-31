@@ -126,7 +126,7 @@ const ZONES = [
 
 describe('time zones', () => {
   it('knows IANA names, and not offsets or made-up zones', () => {
-    for (const zone of [...ZONES, 'UTC', 'Etc/GMT-9']) expect(isTimeZone(zone)).toBe(true);
+    for (const zone of [...ZONES, 'UTC', 'Etc/GMT-12']) expect(isTimeZone(zone)).toBe(true);
     for (const zone of ['+05:30', 'Mars/Olympus', '', 'Asia/', 42, null]) {
       expect(isTimeZone(zone)).toBe(false);
     }

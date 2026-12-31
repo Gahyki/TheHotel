@@ -13,7 +13,7 @@ export const errors: Record<ErrorCode, string> = {
   STAY_TOO_FAR_AHEAD: 'その日程はまだ予約を受け付けていません。より近い日付を選択してください。',
   OCCUPANCY_INVALID: 'ご利用人数と部屋数をご確認ください。',
   NAME_INVALID: '有効なお名前を入力してください。',
-  NAME_ROMANIZATION_REQUIRED: 'パスポートと同じローマ字表記のお名前もご入力ください。',
+  NAME_ROMANIZATION_REQUIRED: 'お名前をローマ字(ラテン文字)でもご入力ください。',
   EMAIL_INVALID: '有効なメールアドレスを入力してください。',
   PHONE_INVALID: '国番号(+で始まる番号)を含む有効な電話番号を入力してください。',
   CANCELLATION_RULES_INVALID:

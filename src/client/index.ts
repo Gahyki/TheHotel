@@ -11,6 +11,8 @@ export {
 export { isCurrencyCode, isMoney, minorUnitDigits, toDecimalString } from '../core/money.ts';
 export {
   type CurrencyCode,
+  DEFAULT_GUEST_NAME_RULES,
+  type GuestNameRules,
   type IsoDate,
   type Locale,
   type LocalizedText,

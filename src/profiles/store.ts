@@ -106,8 +106,9 @@ export async function findProfileByEmail(
 }
 
 /**
- * Validates the patch against the merged profile (validateProfilePatch): a name part in the patch
- * needs its Latin-script form in the patch too, unless the new part is Latin. Throws
+ * Validates the patch against the merged profile (validateProfilePatch, with the site's
+ * settings.guestNames): a name part in the patch takes its Latin-script form from the patch only,
+ * which the site's rules may require for a part not in Latin script. Throws
  * PROFILE_NOT_FOUND, VALIDATION_FAILED, or CONFLICT for an erased profile.
  */
 export async function updateProfile(
@@ -117,7 +118,12 @@ export async function updateProfile(
 ): Promise<GuestProfileView> {
   return runTransaction(deps.db, async (tx) => {
     const current = await lockLiveProfile(tx, profileId);
-    const changes = validateProfilePatch(current, patch, deps.settings.i18n);
+    const changes = validateProfilePatch(
+      current,
+      patch,
+      deps.settings.i18n,
+      deps.settings.guestNames,
+    );
     if (Object.keys(changes).length === 0) return current;
     const row = await tx.orm.public.GuestProfile.where({ id: profileId }).updateFirst(changes);
     return toProfileView(required(row));

@@ -237,7 +237,7 @@ export async function placeBooking(
       'Terms not accepted',
     );
   }
-  const guest = validateGuestInput(input.guest, i18nFor(deps.settings));
+  const guest = validateGuestInput(input.guest, i18nFor(deps.settings), deps.settings.guestNames);
   const payment = parsePayment(input.payment, deps.settings.paymentMethods);
   const now = deps.clock.now();
   const opened = await runTransaction(deps.db, async (tx) => {

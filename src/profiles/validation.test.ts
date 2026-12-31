@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { HotelError } from '../core/errors.ts';
+import { DEFAULT_GUEST_NAME_RULES, type GuestNameRules } from '../core/types.ts';
 import type { GuestInput, GuestProfileView } from './types.ts';
 import {
   detectNameScript,
@@ -10,10 +11,16 @@ import {
 } from './validation.ts';
 
 // The site's locales: guests may book only in these.
-const SITE = { locales: ['en', 'ja', 'zh-CN', 'zh-TW', 'ko', 'de-CH'] };
-const validate = (input: GuestInput) => validateGuestInput(input, SITE);
-const patchOf = (current: GuestProfileView, patch: Parameters<typeof validateProfilePatch>[1]) =>
-  validateProfilePatch(current, patch, SITE);
+const SITE = { locales: ['en', 'ja', 'zh-CN', 'zh-TW', 'ko', 'de-CH', 'ru'] };
+// A site whose guests must give their names in Latin script too (to match a passport, say).
+const ROMANIZED: GuestNameRules = { latinForm: 'required', familyName: 'required' };
+const validate = (input: GuestInput, rules?: GuestNameRules) =>
+  validateGuestInput(input, SITE, rules);
+const patchOf = (
+  current: GuestProfileView,
+  patch: Parameters<typeof validateProfilePatch>[1],
+  rules: GuestNameRules = ROMANIZED,
+) => validateProfilePatch(current, patch, SITE, rules);
 
 const base: GuestInput = {
   givenName: 'Taro',
@@ -34,8 +41,8 @@ function issuesOf(run: () => unknown): Array<{ path: string; code: string }> {
   throw new Error('expected VALIDATION_FAILED');
 }
 
-const guestIssues = (input: Partial<GuestInput> | null) =>
-  issuesOf(() => validate(input === null ? (null as never) : { ...base, ...input }));
+const guestIssues = (input: Partial<GuestInput> | null, rules: GuestNameRules = ROMANIZED) =>
+  issuesOf(() => validate(input === null ? (null as never) : { ...base, ...input }, rules));
 
 describe('validateGuestInput: names in any script', () => {
   it('keeps 王小明 with Wang Xiaoming and normalizes the contact details', () => {
@@ -54,7 +61,7 @@ describe('validateGuestInput: names in any script', () => {
     ).toEqual({
       givenName: '小明',
       familyName: '王',
-      nameScript: 'han',
+      nameScript: 'Hani',
       givenNameLatin: 'Xiaoming',
       familyNameLatin: 'Wang',
       email: 'wang.xiaoming@example.com',
@@ -66,7 +73,7 @@ describe('validateGuestInput: names in any script', () => {
     });
   });
 
-  it('reads 山田太郎 as han, kana names as kana and kanji with kana as mixed', () => {
+  it('reads 山田太郎 as Hani, kana names as Hira or Kana and kanji with kana as Jpan (ISO 15924)', () => {
     const japanese = (givenName: string, familyName: string) =>
       validate({
         ...base,
@@ -75,12 +82,13 @@ describe('validateGuestInput: names in any script', () => {
         givenNameLatin: 'Taro',
         familyNameLatin: 'Yamada',
       }).nameScript;
-    expect(japanese('太郎', '山田')).toBe('han');
-    expect(japanese('たろう', 'やまだ')).toBe('kana');
-    expect(japanese('タロウ', 'ヤマダ')).toBe('kana');
-    expect(japanese('ﾀﾛｳ', 'ﾔﾏﾀﾞ')).toBe('kana');
-    expect(japanese('さくら', '山田')).toBe('mixed');
-    expect(japanese('ルーク', '佐々木')).toBe('mixed');
+    expect(japanese('太郎', '山田')).toBe('Hani');
+    expect(japanese('たろう', 'やまだ')).toBe('Hira');
+    expect(japanese('タロウ', 'ヤマダ')).toBe('Kana');
+    expect(japanese('ﾀﾛｳ', 'ﾔﾏﾀﾞ')).toBe('Kana');
+    expect(japanese('タロウ', 'やまだ')).toBe('Hrkt');
+    expect(japanese('さくら', '山田')).toBe('Jpan');
+    expect(japanese('ルーク', '佐々木')).toBe('Jpan');
   });
 
   it('keeps 김민준 with Kim Minjun', () => {
@@ -97,7 +105,7 @@ describe('validateGuestInput: names in any script', () => {
     expect(guest).toMatchObject({
       givenName: '민준',
       familyName: '김',
-      nameScript: 'hangul',
+      nameScript: 'Hang',
       givenNameLatin: 'Minjun',
       familyNameLatin: 'Kim',
       phoneE164: '+821012345678',
@@ -115,7 +123,7 @@ describe('validateGuestInput: names in any script', () => {
       expect(validate({ ...base, givenName, familyName })).toMatchObject({
         givenName,
         familyName,
-        nameScript: 'latin',
+        nameScript: 'Latn',
         givenNameLatin: givenName,
         familyNameLatin: familyName,
       });
@@ -126,7 +134,7 @@ describe('validateGuestInput: names in any script', () => {
     expect(validate({ ...base, givenName: 'Ｔａｒｏ', familyName: 'Garci\u0301a' })).toMatchObject({
       givenName: 'Ｔａｒｏ',
       familyName: 'Garci\u0301a',
-      nameScript: 'latin',
+      nameScript: 'Latn',
       givenNameLatin: 'Taro',
       familyNameLatin: 'Garc\u00eda',
     });
@@ -149,7 +157,70 @@ describe('validateGuestInput: names in any script', () => {
     });
   });
 
-  it('requires a Latin-script name for each part that is not Latin', () => {
+  it('takes a name in any script without a Latin-script form unless the site requires one', () => {
+    expect(DEFAULT_GUEST_NAME_RULES.latinForm).toBe('optional');
+    for (const [givenName, familyName, script, locale] of [
+      ['Иван', 'Петров', 'Cyrl', 'ru'],
+      ['민준', '김', 'Hang', 'ko'],
+      ['小明', '王', 'Hani', 'zh-CN'],
+      ['Νίκος', 'Παπαδόπουλος', 'Grek', 'en'],
+      ['สมชาย', 'ใจดี', 'Thai', 'en'],
+      ['أحمد', 'الحسن', 'Arab', 'en'],
+      ['अमित', 'शर्मा', 'Deva', 'en'],
+    ] as const) {
+      expect(validate({ ...base, givenName, familyName, locale })).toMatchObject({
+        givenName,
+        familyName,
+        nameScript: script,
+        givenNameLatin: null,
+        familyNameLatin: null,
+        locale,
+      });
+    }
+    // A Latin form that is given is kept, and one that is not Latin is still refused.
+    expect(
+      validate({ ...base, givenName: 'Иван', familyName: 'Петров', givenNameLatin: 'Ivan' }),
+    ).toMatchObject({ givenNameLatin: 'Ivan', familyNameLatin: null });
+    expect(
+      guestIssues(
+        { givenName: 'Иван', familyName: 'Петров', familyNameLatin: 'Петров' },
+        DEFAULT_GUEST_NAME_RULES,
+      ),
+    ).toEqual([{ path: 'guest.familyNameLatin', code: 'NAME_ROMANIZATION_REQUIRED' }]);
+  });
+
+  it('requires a family name unless the site lets guests with one name book', () => {
+    expect(DEFAULT_GUEST_NAME_RULES.familyName).toBe('required');
+    expect(guestIssues({ givenName: 'Sukarno', familyName: '' }, DEFAULT_GUEST_NAME_RULES)).toEqual(
+      [{ path: 'guest.familyName', code: 'NAME_INVALID' }],
+    );
+    const oneName: GuestNameRules = { latinForm: 'optional', familyName: 'optional' };
+    for (const familyName of ['', '  ', null, undefined]) {
+      expect(validate({ ...base, givenName: 'Sukarno', familyName }, oneName)).toMatchObject({
+        givenName: 'Sukarno',
+        familyName: null,
+        nameScript: 'Latn',
+        givenNameLatin: 'Sukarno',
+        familyNameLatin: null,
+      });
+    }
+    // Still checked when given, and a Latin form needs the name it is a form of.
+    expect(guestIssues({ familyName: '<b>' }, oneName)).toEqual([
+      { path: 'guest.familyName', code: 'NAME_INVALID' },
+    ]);
+    expect(guestIssues({ familyName: '', familyNameLatin: 'Kim' }, oneName)).toEqual([
+      { path: 'guest.familyNameLatin', code: 'NAME_INVALID' },
+    ]);
+    // With a Latin form required, a one-name guest in another script gives one for that name.
+    expect(
+      guestIssues(
+        { givenName: 'ဗိုလ်', familyName: null },
+        { latinForm: 'required', familyName: 'optional' },
+      ),
+    ).toEqual([{ path: 'guest.givenNameLatin', code: 'NAME_ROMANIZATION_REQUIRED' }]);
+  });
+
+  it('requires a Latin-script name for each part that is not Latin where the site asks for one', () => {
     const native = { givenName: '小明', familyName: '王' };
     expect(guestIssues(native)).toEqual([
       { path: 'guest.givenNameLatin', code: 'NAME_ROMANIZATION_REQUIRED' },
@@ -171,6 +242,7 @@ describe('validateGuestInput: names in any script', () => {
       ['Иван', 'Петров'],
     ] as const) {
       expect(guestIssues({ givenName, familyName })).toHaveLength(2);
+      expect(validate({ ...base, givenName, familyName }).givenNameLatin).toBeNull();
     }
     expect(guestIssues({ givenName: 'Anna', familyName: '山田' })).toEqual([
       { path: 'guest.familyNameLatin', code: 'NAME_ROMANIZATION_REQUIRED' },
@@ -461,25 +533,61 @@ describe('validateGuestInput: the rest', () => {
     expect(
       guestIssues({ givenName: 1 as never, familyNameLatin: {} as never }).map((i) => i.path),
     ).toEqual(['guest.givenName', 'guest.familyNameLatin']);
+    expect(
+      guestIssues({ givenName: '', familyName: '', givenNameLatin: '<', familyNameLatin: '<' }).map(
+        (i) => i.path,
+      ),
+    ).toEqual([
+      'guest.givenName',
+      'guest.familyName',
+      'guest.givenNameLatin',
+      'guest.familyNameLatin',
+    ]);
   });
 });
 
 describe('detectNameScript', () => {
   it('ignores characters every script shares and combining marks', () => {
-    expect(detectNameScript('ルーク')).toBe('kana');
-    expect(detectNameScript("O'Brien-Smith Jr. 3")).toBe('latin');
-    expect(detectNameScript('e\u0301')).toBe('latin');
-    expect(detectNameScript('山田・太郎')).toBe('han');
-    expect(detectNameScript('𠮷野')).toBe('han');
+    expect(detectNameScript('ルーク')).toBe('Kana');
+    expect(detectNameScript("O'Brien-Smith Jr. 3")).toBe('Latn');
+    expect(detectNameScript('e\u0301')).toBe('Latn');
+    expect(detectNameScript('山田・太郎')).toBe('Hani');
+    expect(detectNameScript('𠮷野')).toBe('Hani');
   });
 
-  it('says other for another script or no letters, and mixed for more than one script', () => {
-    expect(detectNameScript('Ελένη')).toBe('other');
-    expect(detectNameScript('123')).toBe('other');
-    expect(detectNameScript('')).toBe('other');
-    expect(detectNameScript('李 Lee')).toBe('mixed');
-    expect(detectNameScript('Иван Smith')).toBe('mixed');
-    expect(detectNameScript('김 たろう')).toBe('mixed');
+  it('gives the ISO 15924 code of any script', () => {
+    for (const [name, code] of [
+      ['Ελένη', 'Grek'],
+      ['Иван Петров', 'Cyrl'],
+      ['Արամ', 'Armn'],
+      ['გიორგი', 'Geor'],
+      ['דוד', 'Hebr'],
+      ['فاطمة', 'Arab'],
+      ['अमित', 'Deva'],
+      ['সুমন', 'Beng'],
+      ['முருகன்', 'Taml'],
+      ['สมชาย', 'Thai'],
+      ['ສົມ', 'Laoo'],
+      ['သူဇာ', 'Mymr'],
+      ['សុខា', 'Khmr'],
+      ['አበበ', 'Ethi'],
+      ['ᏣᎳᎩ', 'Cher'],
+      ['ㄅㄆ', 'Bopo'],
+    ] as const) {
+      expect(detectNameScript(name), name).toBe(code);
+    }
+  });
+
+  it("names ISO 15924's mixes, and Zyyy for any other mix or no letters", () => {
+    expect(detectNameScript('山田はなこ')).toBe('Jpan');
+    expect(detectNameScript('はなこ ハナコ')).toBe('Hrkt');
+    expect(detectNameScript('金 민준')).toBe('Kore');
+    expect(detectNameScript('陳ㄅ')).toBe('Hanb');
+    expect(detectNameScript('李 Lee')).toBe('Zyyy');
+    expect(detectNameScript('Иван Smith')).toBe('Zyyy');
+    expect(detectNameScript('김 たろう')).toBe('Zyyy');
+    expect(detectNameScript('123')).toBe('Zyyy');
+    expect(detectNameScript('')).toBe('Zyyy');
   });
 });
 
@@ -510,7 +618,7 @@ describe('validateProfilePatch', () => {
     email: 'taro@example.com',
     givenName: '太郎',
     familyName: '山田',
-    nameScript: 'han',
+    nameScript: 'Hani',
     givenNameLatin: 'Taro',
     familyNameLatin: 'Yamada',
     phoneE164: '+819012345678',
@@ -535,14 +643,14 @@ describe('validateProfilePatch', () => {
     expect(patchOf(current, { givenName: ' さくら ', givenNameLatin: 'Sakura' })).toEqual({
       givenName: 'さくら',
       familyName: '山田',
-      nameScript: 'mixed',
+      nameScript: 'Jpan',
       givenNameLatin: 'Sakura',
       familyNameLatin: 'Yamada',
     });
     expect(patchOf(current, { familyName: 'Smith' })).toMatchObject({
       familyName: 'Smith',
       familyNameLatin: 'Smith',
-      nameScript: 'mixed',
+      nameScript: 'Zyyy',
     });
     expect(patchIssues({ givenNameLatin: 'たろう' })).toEqual([
       { path: 'givenNameLatin', code: 'NAME_ROMANIZATION_REQUIRED' },
@@ -557,12 +665,12 @@ describe('validateProfilePatch', () => {
       ...current,
       givenName: 'Taro',
       familyName: 'Yamada',
-      nameScript: 'latin' as const,
+      nameScript: 'Latn',
     };
     expect(patchOf(latin, { givenName: 'Jiro' })).toEqual({
       givenName: 'Jiro',
       familyName: 'Yamada',
-      nameScript: 'latin',
+      nameScript: 'Latn',
       givenNameLatin: 'Jiro',
       familyNameLatin: 'Yamada',
     });
@@ -579,13 +687,23 @@ describe('validateProfilePatch', () => {
     expect(patchOf(current, { givenName: '次郎', givenNameLatin: 'Jiro' })).toEqual({
       givenName: '次郎',
       familyName: '山田',
-      nameScript: 'han',
+      nameScript: 'Hani',
       givenNameLatin: 'Jiro',
       familyNameLatin: 'Yamada',
     });
     expect(patchOf(current, { givenNameLatin: 'Tarou' })).toMatchObject({
       givenName: '太郎',
       givenNameLatin: 'Tarou',
+      familyNameLatin: 'Yamada',
+    });
+  });
+
+  it('leaves a changed part in another script without a Latin form where the site asks for none', () => {
+    expect(patchOf(current, { givenName: '次郎' }, DEFAULT_GUEST_NAME_RULES)).toEqual({
+      givenName: '次郎',
+      familyName: '山田',
+      nameScript: 'Hani',
+      givenNameLatin: null,
       familyNameLatin: 'Yamada',
     });
   });

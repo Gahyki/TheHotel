@@ -121,7 +121,16 @@ A locale with no shipped catalog (fr above) gets its messages and policy text fr
 English; a site supplies `messages.fr` to translate them. Guests can only choose a listed locale
 (`validateGuestInput` refuses another at `guest.locale`), and the HTTP API answers in `?locale=`,
 else `Accept-Language`, else the default. Methods not in `paymentMethods` are refused at
-`payment.method`; the `PaymentPort` maps each id to its provider.
+`payment.method`; the `PaymentPort` maps each id to its provider. `paymentMethods` has no default:
+`createHotelDeps` throws when it lists none, so a missing setting fails at startup, not at checkout.
+
+Guests' names follow `settings.guestNames` (pass the same rules to `validateGuestInput` in the
+browser): `latinForm` `'optional'` by default, `'required'` for a site whose guests must also give
+each name part in Latin script (to match a passport, say); `familyName` `'required'` by default,
+`'optional'` to let a guest with one name book. A property's emails take its `addressForms` entry
+for the guest's language, else `settings.formatPropertyAddress(address, locale)` when the site sets
+it, else `formatAddress` in a neutral order; give one or the other for each country your properties
+are in, since the payload's address is fixed when the email is queued.
 
 Example: a property in Japan (Asia/Tokyo, yen, 10% consumption tax included in shown prices,
 labelled in Japanese and English):
@@ -154,19 +163,24 @@ const i18n = {
     en: { timeZones: { 'Asia/Tokyo': 'Japan time (JST)' } },
   },
 };
+// Guests must give their names in Latin script too, as on their passports.
+const guestNames = { latinForm: 'required', familyName: 'required' } as const;
 ```
 
 (The address is invented.) A Japanese address reads largest part first; pass that order to
 `formatAddress` (`order: ['postalCode', 'administrativeArea', 'locality', 'addressLine1',
-'addressLine2']`, `separator: ' '`) or use the `addressForms` entry. Without a `timeZones` label
-the policy text names the zone by Intl ("Japan Standard Time", "日本標準時").
+'addressLine2']`, `separator: ' '`), in `settings.formatPropertyAddress` for emails, or use the
+`addressForms` entry. Without a `timeZones` label the policy text names the zone by Intl ("Japan
+Standard Time", "日本標準時").
 
 ## Seeding
 
 A seed is plain Node code against `@gahyki/thehotel/testing`, run once on an empty database.
-Either call `seedDemoData(db, { clock, bookingHorizonDays })` for TheHotel's generic demo, or (as a
-branded site does) build your own data with the same builders and inserters, never writing
-TheHotel's tables through `db.orm` directly:
+Either call `seedDemoData(db, { clock, i18n, paymentMethods, bookingHorizonDays })` for TheHotel's
+generic demo, with the same `i18n` and `paymentMethods` as the site's settings (its invented guests
+book in the site locale nearest their own language, else the default, and pay with the site's
+methods in turn; it throws without a method), or (as a branded site does) build your own data with
+the same builders and inserters, never writing TheHotel's tables through `db.orm` directly:
 
 ```ts
 import { createHotelDb, systemClock } from '@gahyki/thehotel';
@@ -254,7 +268,9 @@ only while it is inside `bookingHorizonDays` (default 540, about 18 months). Fro
 2028-02-29; after that day the next one, 2032-02-29, comes inside the horizon only in September
 2030, and `seedDemoData` reports `leapDay: null` until then. A site that lowers the horizon loses
 those stays until closer to the date. The demo has three invented properties in three zones and
-currencies (America/New_York USD, Europe/London GBP, Asia/Tokyo JPY); the returned `DemoSeed` lists
+currencies (America/New_York USD with texts in English and Spanish, Europe/London GBP in English,
+Asia/Tokyo JPY in English and Japanese); a locale of the site without them reads them along its
+fallback chain. The returned `DemoSeed` lists
 each property's own today (`todayByProperty`), its `bookings`, the `fullyBooked` stays (one property
 is sold out entirely) and a bookable `leapStay`, for end-to-end tests.
 
@@ -277,7 +293,11 @@ passes `tiers` (top first) to `buildPropertyFixture` instead of `lowerTiers` and
 ```ts
 // lib/hotel.ts — module scope, one client per process
 import { createHotelDb, createHotelDeps } from '@gahyki/thehotel';
-export const hotel = createHotelDeps({ db: createHotelDb({ url: process.env.DATABASE_URL }) });
+import { settings } from '@/lib/hotel-settings'; // i18n, paymentMethods, clientIpHeader, ...
+export const hotel = createHotelDeps({
+  db: createHotelDb({ url: process.env.DATABASE_URL }),
+  settings,
+});
 
 // app/api/hotel/[...path]/route.ts
 import { createBookingApi } from '@gahyki/thehotel/http';
@@ -395,8 +415,12 @@ same checks as the server. `"sideEffects": false` lets the bundler drop the rest
 - `paymentGraceSeconds` and `paymentAttemptStaleSeconds`: your payment adapters must give up and
   answer `timeout` well within `paymentAttemptStaleSeconds`, which must not exceed
   `paymentGraceSeconds` (`createHotelDeps` throws otherwise).
-- `i18n` and `paymentMethods`: the site's languages and method ids (above). The defaults (`en`
-  only, no methods) take no booking, so a site always sets them.
+- `i18n` and `paymentMethods`: the site's languages and method ids (above). `i18n` defaults to
+  `en` only; `paymentMethods` has no default, and `createHotelDeps` throws without it.
+- `guestNames`: whether a Latin-script form of a name in another script is required and whether a
+  family name is (above).
+- `formatPropertyAddress`: the one-line address emails use where a property has no `addressForms`
+  entry for the guest's language (above).
 - `bookingHorizonDays` and `maxStayNights`: how far ahead, from each property's own today, and how
   long a stay may be.
 
@@ -519,10 +543,51 @@ and `taxName` to `{ en: 'Tax' }`, and each booking's `currency` to `JPY`; set yo
 (and anything else) afterwards. It renames the yen columns to `nightlyRate`, `amount`,
 `quotedTotal`, `roomSubtotal`, `feeTotal`, `taxAmount`, `total`, `paidAmount`, `refundedAmount` and
 `cancellationFee`, and the address columns to `administrativeArea`, `locality`, `addressLine1`,
-`addressLine2`; the romanized address becomes `addressForms.en`. LocalizedText keys `zhCN` and
-`zhTW` become `zh-CN` and `zh-TW`. Stored quotes and email payloads move to version 2 (the same
-amounts under the new names, the tax line `tax`, `taxIncluded: false`); policy snapshots already
-carried their zone and stay as they are.
+`addressLine2`. The address forms keep what each language's emails showed: the romanized address
+under `en` and `ko`, the Japanese one-line form (`〒<postal code> <prefecture><municipality><street>
+<building>`) under `ja`, `zh-CN` and `zh-TW`. LocalizedText keys `zhCN` and `zhTW` become `zh-CN`
+and `zh-TW`. Stored quotes and email payloads move to version 2 (the same amounts under the new
+names, the tax line `tax`, `taxIncluded: false`); the empty payloads of erased guests' emails stay
+empty. Policy snapshots already carried their zone and stay as they are. Migration
+`20261231T0006_open_name_scripts_and_travel_modes` then turns each stored `nameScript` into its ISO
+15924 code (`latin` Latn, `han` Hani, `kana` Hrkt, `hangul` Hang; `mixed` and `other` become Zyyy,
+undetermined, until the profile's next confirmed booking), and lets `NearbyPlace.mode` take any id
+of the site's (`on_foot` and `drive` rows are kept).
+
+The settings had defaults that matched the one site the library served; now the site says them.
+To keep today's behaviour, pass:
+
+```ts
+settings: {
+  i18n: { locales: ['en', 'ja', 'zh-CN', 'zh-TW', 'ko'], defaultLocale: 'en' },
+  paymentMethods: ['card', 'alipay', 'wechat_pay', 'kakao_pay'],
+  guestNames: { latinForm: 'required', familyName: 'required' },
+}
+```
+
+Without `paymentMethods`, `createHotelDeps` throws; without `i18n`, guests in any locale but `en`
+are refused at `guest.locale`; without `guestNames.latinForm: 'required'`, a name in another
+script books without a Latin form. Code that reads the JSON of the HTTP API or the service results
+gets `undefined`, not a type error, for a renamed field, so rename these:
+
+| Before                                                                                                | Now                                                                                                                |
+| ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `fromTotalYen` (search hit)                                                                           | `fromTotal`, with the hit's `currency`                                                                             |
+| `fromNightlyYen` (calendar)                                                                           | `fromNightly` before or with the tax as entered, `fromNightlyTax`, `taxIncluded`                                   |
+| `paidYen`, `refundedYen` (payment)                                                                    | `paidAmount`, `refundedAmount`, with the booking's `currency`                                                      |
+| `amountYen` (payment attempt)                                                                         | `amount`, `currency`                                                                                               |
+| `cancellation.feeYen`                                                                                 | `cancellation.fee`                                                                                                 |
+| quote `roomSubtotalYen`, `feesYen`, `taxableYen`, `taxYen`, `totalYen`, lines' `unitYen`, `amountYen` | `roomSubtotal`, `feeTotal`, `taxableAmount`, `taxAmount`, `total`, `unitAmount`, `amount`                          |
+| `PRICE_CHANGED` details `priceChanged.quotedTotalYen`, `totalYen`                                     | `quotedTotal`, `total`, `currency`                                                                                 |
+| detail `address.prefecture`, `municipality`, `streetAddress`, `building`, `romanized`                 | `administrativeArea`, `locality`, `addressLine1`, `addressLine2`, `forms` (by locale), `countryCode`, `postalCode` |
+| `nameScript` `latin`, `han`, `kana`, `hangul`, `mixed`, `other`                                       | ISO 15924 codes (above)                                                                                            |
+
+`/client` no longer exports `formatYen`, `formatHotelDate`, `formatHotelTime`,
+`formatHotelDateTime`, `localize`, `negotiateLocale`, `isLocale`, `errorMessage`, `errorMessages`,
+`declineMessage`, `LOCALES` or `DEFAULT_LOCALE`: build an I18n with `createI18n(settings.i18n)`
+for the lookups (`localize`, `negotiate`, `isLocale`, `errorMessage`, `declineMessage`, ...), and
+use `formatMoney` with the property's currency, `formatDate` and `formatTime`, and `formatDateTime`
+with the property's zone.
 
 ## What was proven
 

@@ -13,7 +13,7 @@ export const errors: Record<ErrorCode, string> = {
   STAY_TOO_FAR_AHEAD: '아직 해당 날짜의 예약을 받지 않습니다. 더 가까운 날짜를 선택해 주세요.',
   OCCUPANCY_INVALID: '투숙 인원과 객실 수를 확인해 주세요.',
   NAME_INVALID: '올바른 이름을 입력해 주세요.',
-  NAME_ROMANIZATION_REQUIRED: '여권과 같은 영문 이름도 입력해 주세요.',
+  NAME_ROMANIZATION_REQUIRED: '이름을 로마자(라틴 문자)로도 입력해 주세요.',
   EMAIL_INVALID: '올바른 이메일 주소를 입력해 주세요.',
   PHONE_INVALID: '국가 번호(예: +82)를 포함한 올바른 전화번호를 입력해 주세요.',
   CANCELLATION_RULES_INVALID:

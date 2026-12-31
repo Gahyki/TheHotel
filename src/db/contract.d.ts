@@ -19,7 +19,7 @@ import type {
 } from '@prisma/orm-postgres/contract-types';
 
 export type StorageHash =
-  StorageHashBase<'816c0c0d105b55556fda29a870a6262922eece79bc1b95169b1c3153a2e2a61e'>;
+  StorageHashBase<'115dd38d497116fd0a06407e3dc305ff5d0eece6ca644dc59e221e10401e5159'>;
 export type ExecutionHash =
   ExecutionHashBase<'6932778e3d21e3d8cc87df496c59d661a2d477932038354c299a85c4e98ce916'>;
 export type ProfileHash =
@@ -337,12 +337,6 @@ type FieldTypeOverrides = {
             'pending' | 'confirmed' | 'cancelled' | 'no_show' | 'checked_in' | 'checked_out';
         };
       };
-      readonly GuestProfile: {
-        readonly nameScript: {
-          readonly output: 'latin' | 'han' | 'kana' | 'hangul' | 'mixed' | 'other';
-          readonly input: 'latin' | 'han' | 'kana' | 'hangul' | 'mixed' | 'other';
-        };
-      };
       readonly Hold: {
         readonly releaseReason: {
           readonly output:
@@ -353,12 +347,6 @@ type FieldTypeOverrides = {
         readonly status: {
           readonly output: 'active' | 'converted' | 'released';
           readonly input: 'active' | 'converted' | 'released';
-        };
-      };
-      readonly NearbyPlace: {
-        readonly mode: {
-          readonly output: 'on_foot' | 'drive';
-          readonly input: 'on_foot' | 'drive';
         };
       };
       readonly OutboundMessage: {
@@ -456,12 +444,6 @@ type ColumnTypeOverrides = {
           'pending' | 'confirmed' | 'cancelled' | 'no_show' | 'checked_in' | 'checked_out';
       };
     };
-    readonly GuestProfile: {
-      readonly nameScript: {
-        readonly output: 'latin' | 'han' | 'kana' | 'hangul' | 'mixed' | 'other';
-        readonly input: 'latin' | 'han' | 'kana' | 'hangul' | 'mixed' | 'other';
-      };
-    };
     readonly Hold: {
       readonly releaseReason: {
         readonly output:
@@ -473,9 +455,6 @@ type ColumnTypeOverrides = {
         readonly output: 'active' | 'converted' | 'released';
         readonly input: 'active' | 'converted' | 'released';
       };
-    };
-    readonly NearbyPlace: {
-      readonly mode: { readonly output: 'on_foot' | 'drive'; readonly input: 'on_foot' | 'drive' };
     };
     readonly OutboundMessage: {
       readonly kind: {
@@ -3608,10 +3587,6 @@ type ContractBase = Omit<
               readonly kind: 'valueSet';
               readonly values: readonly ['pending', 'sending', 'sent', 'failed', 'cancelled'];
             };
-            readonly NameScript: {
-              readonly kind: 'valueSet';
-              readonly values: readonly ['latin', 'han', 'kana', 'hangul', 'mixed', 'other'];
-            };
             readonly PaymentAttemptStatus: {
               readonly kind: 'valueSet';
               readonly values: readonly [
@@ -3638,10 +3613,6 @@ type ContractBase = Omit<
             readonly TierKind: {
               readonly kind: 'valueSet';
               readonly values: readonly ['suite', 'deluxe', 'superior', 'standard'];
-            };
-            readonly TravelMode: {
-              readonly kind: 'valueSet';
-              readonly values: readonly ['on_foot', 'drive'];
             };
           };
           readonly valueObject: {
@@ -6238,17 +6209,6 @@ type ContractBase = Omit<
               { readonly name: 'cancelled'; readonly value: 'cancelled' },
             ];
           };
-          readonly NameScript: {
-            readonly codecId: 'pg/text@1';
-            readonly members: readonly [
-              { readonly name: 'latin'; readonly value: 'latin' },
-              { readonly name: 'han'; readonly value: 'han' },
-              { readonly name: 'kana'; readonly value: 'kana' },
-              { readonly name: 'hangul'; readonly value: 'hangul' },
-              { readonly name: 'mixed'; readonly value: 'mixed' },
-              { readonly name: 'other'; readonly value: 'other' },
-            ];
-          };
           readonly PaymentAttemptStatus: {
             readonly codecId: 'pg/text@1';
             readonly members: readonly [
@@ -6291,13 +6251,6 @@ type ContractBase = Omit<
               { readonly name: 'deluxe'; readonly value: 'deluxe' },
               { readonly name: 'superior'; readonly value: 'superior' },
               { readonly name: 'standard'; readonly value: 'standard' },
-            ];
-          };
-          readonly TravelMode: {
-            readonly codecId: 'pg/text@1';
-            readonly members: readonly [
-              { readonly name: 'on_foot'; readonly value: 'on_foot' },
-              { readonly name: 'drive'; readonly value: 'drive' },
             ];
           };
         };
@@ -6351,14 +6304,6 @@ type ContractBase = Omit<
             { readonly name: 'failed'; readonly value: 'failed' },
             { readonly name: 'cancelled'; readonly value: 'cancelled' },
           ];
-          readonly NameScript: readonly [
-            { readonly name: 'latin'; readonly value: 'latin' },
-            { readonly name: 'han'; readonly value: 'han' },
-            { readonly name: 'kana'; readonly value: 'kana' },
-            { readonly name: 'hangul'; readonly value: 'hangul' },
-            { readonly name: 'mixed'; readonly value: 'mixed' },
-            { readonly name: 'other'; readonly value: 'other' },
-          ];
           readonly PaymentAttemptStatus: readonly [
             { readonly name: 'pending'; readonly value: 'pending' },
             { readonly name: 'requires_action'; readonly value: 'requires_action' },
@@ -6387,10 +6332,6 @@ type ContractBase = Omit<
             { readonly name: 'deluxe'; readonly value: 'deluxe' },
             { readonly name: 'superior'; readonly value: 'superior' },
             { readonly name: 'standard'; readonly value: 'standard' },
-          ];
-          readonly TravelMode: readonly [
-            { readonly name: 'on_foot'; readonly value: 'on_foot' },
-            { readonly name: 'drive'; readonly value: 'drive' },
           ];
         };
       };

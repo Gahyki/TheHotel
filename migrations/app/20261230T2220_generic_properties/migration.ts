@@ -60,6 +60,9 @@ const LINE_KEYS = [
   ['unitYen', 'unitAmount'],
   ['amountYen', 'amount'],
 ] as const;
+// The one-line Japanese address emails used before this migration (columns already renamed):
+// 〒<postal code> <prefecture><municipality><street>, then a space and the building when there is one.
+const JAPANESE_LINE = `'〒' || "postalCode" || ' ' || "administrativeArea" || "locality" || "addressLine1" || coalesce(' ' || "addressLine2", '')`;
 
 export default class M extends Migration<Start, End> {
   override readonly startContractJson = startContract;
@@ -375,10 +378,46 @@ export default class M extends Migration<Start, End> {
             to: 'tax',
           }),
         ),
-        // Quotes before this were tax-exclusive.
-        this.fillStoredKey({ schema: 'public', table, column, path: '$.taxIncluded', value: false }),
         this.replaceStoredValue({ schema: 'public', table, column, path: '$.version', from: 1, to: 2 }),
       ]),
+      // Quotes before this were tax-exclusive.
+      this.fillStoredKey({
+        schema: 'public',
+        table: 'Booking',
+        column: 'priceBreakdown',
+        path: '$.taxIncluded',
+        value: false,
+      }),
+      // An erased guest's messages were redacted to an empty payload, which the redaction check
+      // keeps empty: fill the key with the check off, then empty those payloads again.
+      this.dropCheckConstraint({
+        schema: 'public',
+        table: 'OutboundMessage',
+        constraint: 'outbound_message_redacted_f6da5753',
+      }),
+      this.fillStoredKey({
+        schema: 'public',
+        table: 'OutboundMessage',
+        column: 'payload',
+        path: '$.taxIncluded',
+        value: false,
+      }),
+      this.dataTransform(this.endContract, 'keep-redacted-OutboundMessage-payload-empty', {
+        check: () =>
+          db.public.OutboundMessage.select('id')
+            .where((f, fns) => fns.and(fns.ne(f.redactedAt, null), fns.ne(f.payload, {})))
+            .limit(1),
+        run: () =>
+          db.public.OutboundMessage.update({ payload: {} }).where((f, fns) =>
+            fns.and(fns.ne(f.redactedAt, null), fns.ne(f.payload, {})),
+          ),
+      }),
+      this.addCheckConstraint({
+        schema: 'public',
+        table: 'OutboundMessage',
+        constraint: 'outbound_message_redacted_f6da5753',
+        expression: sql`"redactedAt" IS NULL OR ("toEmail" IS NULL AND "payload" = '{}'::jsonb)`,
+      }),
       this.fillStoredKey({
         schema: 'public',
         table: 'Booking',
@@ -461,12 +500,14 @@ export default class M extends Migration<Start, End> {
           db.public.Property.update({ taxRounding: 'floor' }).where((f, fns) => fns.eq(f.taxRounding, null)),
       }),
       this.setNotNull({ schema: 'public', table: 'Property', column: 'taxRounding' }),
+      // The romanized address was what English and Korean readers got; Japanese and Chinese readers
+      // got the Japanese one-line form, kept here under their locales so emails read as before.
       this.alterColumnType({
         schema: 'public',
         table: 'Property',
         column: 'addressForms',
         type: 'jsonb',
-        using: sql`jsonb_build_object('en', "addressForms")`,
+        using: `jsonb_build_object('en', "addressForms", 'ko', "addressForms", 'ja', ${JAPANESE_LINE}, 'zh-CN', ${JAPANESE_LINE}, 'zh-TW', ${JAPANESE_LINE})`,
       }),
       this.dropNotNull({ schema: 'public', table: 'Property', column: 'addressForms' }),
       this.alterColumnType({

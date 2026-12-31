@@ -47,7 +47,8 @@ export interface NearbyPlaceFixture {
   longitude: number;
   /** 1 to 600. */
   minutes: number;
-  mode: 'on_foot' | 'drive';
+  /** The site's id for how the trip is made, like kind: 'on_foot', 'drive', 'transit', 'boat'... */
+  mode: string;
   sortOrder?: number;
 }
 

@@ -122,13 +122,11 @@ export function guestFromBooking(booking: BookingRow): ValidGuest | null {
     guestEmail: email,
     guestPhoneE164: phoneE164,
   } = booking;
-  if (!givenName || !familyName || !givenNameLatin || !familyNameLatin || !email || !phoneE164) {
-    return null;
-  }
+  if (booking.anonymizedAt || !givenName || !email || !phoneE164) return null;
   return {
     givenName,
     familyName,
-    nameScript: detectNameScript(`${familyName}${givenName}`),
+    nameScript: detectNameScript(`${familyName ?? ''} ${givenName}`),
     givenNameLatin,
     familyNameLatin,
     email,

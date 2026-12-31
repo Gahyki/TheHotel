@@ -79,8 +79,11 @@ site; the fallback chain finds one (below).
 Rules the database itself enforces:
 
 - A property's `timezone` has the shape of an IANA name (letters, `/`, `_`, `+`, `-`; no offsets
-  such as `+09:00`); that Intl knows it is checked in code (`parseTimeZone`, run by the fixtures and
-  by every service that reads it). `currency` is three capital letters, `countryCode` an ISO 3166-1
+  such as `+09:00`); that Intl knows it is checked in code (`parseTimeZone`) by the fixtures and
+  `buildPolicySnapshot`. A stored zone Intl does not know (a typo such as `America/NewYork`) is a
+  server fault: search leaves that property out and answers for the others (as it leaves out a plan
+  with bad rules), and what needs its dates alone (the calendar, its detail with a stay, a hold)
+  fails with a 500. `currency` is three capital letters, `countryCode` an ISO 3166-1
   alpha-2 code, `taxBasisPoints` 0 to 10,000, latitude and longitude on the globe, `addressLine1`
   not empty, and `postalCode` (optional) letters, digits, spaces and hyphens. Check-in and check-out
   are `HH:MM`, defaulting to 15:00 and 11:00.
@@ -90,7 +93,8 @@ Rules the database itself enforces:
 - A property is in an `Area` of a `Region` (composite foreign key on `region`, `area`); both are
   keyed by their URL code (`^[a-z][a-z0-9-]*$`) and carry a localized name and a sort order.
   `NearbyPlace` rows (beach, supermarket, ...) have a localized name, coordinates, and 1 to 600
-  minutes `on_foot` or by `drive`.
+  minutes by a `mode`; both `kind` and `mode` are the site's ids (`^[a-z][a-z0-9_]{0,31}$`:
+  `on_foot`, `drive`, `transit`, `cycle`, `boat`, ...), which it names and draws itself.
 - Each property has its own tier ladder: rank 0 is its top tier, one tier per rank (unique
   `(propertyId, rank)`, `rank >= 0`), and the property names every tier itself (localized `name`,
   e.g. Sky Suite > Garden Suite > Studio Suite). A room type's tier belongs to the
@@ -116,6 +120,7 @@ Rules the database itself enforces:
 - A payment attempt waiting for the guest (`requires_action`) stores its action. Only a `failed`
   attempt may be `retryable`. Only an authorize stores `providerReturn` (a JSON object) and
   `paymentToken`.
+- A guest profile's `nameScript` is an ISO 15924 code (`^[A-Z][a-z]{3}$`).
 - A guest profile's email is stored normalized (lower case). An erased profile has no email, phone,
   phone country, names in any script or marketing consent; an anonymized booking has no guest
   fields, special requests, marketing consent or staff's cancellation note; a redacted message has
@@ -189,9 +194,10 @@ integers (`computeTax`):
 `taxRounding` rounds that one division to the minor unit: `floor` (down), `half_up` (a half rounds
 up) or `ceil` (up); the property chooses, as its tax authority asks. Because the tax is rounded once and, when included, never added,
 an inclusive price never drifts by a minor unit however the nights add up. A fee that is not
-taxable (a local levy, say) is added as entered and carries no tax either way. `total` is the only
-price shown to guests; `taxIncluded` and the tax line tell a site whether to say "includes" or
-"plus".
+taxable (a local levy, say) is added as entered and carries no tax either way. `total` is what the
+guest pays. How prices are shown is the site's choice: with the tax (`total`), or before it and
+"plus tax" (`roomSubtotal` + `feeTotal`, then the tax line) where prices exclude it; `taxIncluded`
+says which way the property enters them.
 
 ## Cancellation
 
@@ -428,8 +434,14 @@ include bookings someone else made with the same email; a loyalty program must n
 it without a verified owner.
 
 Names are kept as typed in any script, trimmed, at most 100 characters, with a letter and no control
-or invisible formatting character and no `<` or `>`, with a detected script and a Latin-script name
-(required for each name part that is not Latin, as on a passport). Emails and phone digits typed
+or invisible formatting character and no `<` or `>`, with the ISO 15924 code of their script
+(`detectNameScript`: `Latn`, `Cyrl`, `Arab`, `Hang`, ...; `Jpan`, `Kore`, `Hrkt` or `Hanb` for the
+mixes ISO 15924 names, `Zyyy` for any other). The site's `settings.guestNames` decides the rest:
+`latinForm` `'optional'` (the default) keeps a Latin-script form when the guest gives one, and
+`'required'` asks one for each name part not in Latin script (for a site whose guests must match a
+passport); `familyName` `'required'` (the default), or `'optional'` so that a guest with one name
+books with the given name alone. A part in Latin script is its own Latin form; the payment customer
+name takes each part's Latin form where there is one, else the part as typed. Emails and phone digits typed
 full-width are folded. Phones are stored in E.164 (`libphonenumber-js`), with every country code;
 a number with an extension or of no country (+800 ...) is refused. A guest's locale must be one of
 the site's (`settings.i18n.locales`, in any letter case) and is stored canonical.
@@ -454,7 +466,7 @@ area names, coordinates, cover photo (the property photo, not a room's, with the
 `sortOrder`) and rating, plus one rating over all of them, for a home page, a map or a region
 select. `searchProperties` needs a stay and returns only properties with free rooms.
 `getPropertyDetail` adds tiers, room types, amenities, photos and `nearby` places, and live offers
-when a stay is given. An offer is `scarce` only from real inventory: some of the room type's rooms
+when a stay is given, once the stay is bookable in the property's own zone. An offer is `scarce` only from real inventory: some of the room type's rooms
 for the stay are taken (it has fewer free than the fewest any night of the stay has for sale) and
 `availableRooms` is at or below `scarcityThreshold`, so a one-room listing that is free never is.
 
@@ -466,8 +478,10 @@ them through the classes their tiers were given. An id that names no tier is `VA
 (`minTier`). Ranks alone cannot compare ladders of different lengths, and tier codes need not be
 shared, so neither is used across properties. `getPropertyCalendar` reports, per night of a range of
 up to 92 nights (from the property's own today), the room types open for an occupancy and the lowest
-nightly "from" price with the tax (added when the property's prices exclude it; before fees), so a
-date picker can grey out sold-out nights. Search hits and property views carry the property's
+nightly "from" price (before fees) as the property enters it, `fromNightly`, with the tax on it
+beside it, `fromNightlyTax`, and `taxIncluded`: where prices exclude the tax, a site shows
+`fromNightly` "plus tax" or `fromNightly + fromNightlyTax`; where they include it, `fromNightly` is
+already the price with the tax. A date picker can grey out sold-out nights. Search hits and property views carry the property's
 `timezone` and `currency`, and the detail its structured `address` and `tax`. Ratings are always
 computed from stored reviews; `includesSamples` says when sample reviews are among them.
 
@@ -480,8 +494,11 @@ the cancellation by `cancelBooking` for a booking that was confirmed; a pending 
 never had a confirmation. The payload is already in the guest's language, including each price line
 (fee and tax names too), carries the booking's `currency`, the property's `timezone` and
 `taxIncluded`, and its check-in time is the booking's own (from its policy snapshot). Its one-line
-`propertyAddress` is the property's address form for the guest's locale (`addressForms`) when it has
-one, else `formatAddress` of the structured address. The greeting name is family name first, with no
+`propertyAddress`, fixed when the message is queued, is the property's address form for the guest's
+locale (`addressForms`) when it has one, else the site's `settings.formatPropertyAddress(address,
+locale)`, else `formatAddress` in `DEFAULT_ADDRESS_ORDER`, a neutral order and not any country's. A
+site gives each property a form for every language it emails in, or passes the formatter with each
+country's order. The greeting name is family name first, with no
 space, only for a name whose letters are all Han, kana or Hangul (山田はなこ as well as 山田太郎); staff see
 names in the same order (`writesFamilyNameFirst`). The consumer runs `deliverPendingMessages` with
 its own `render` (copy and branding) and `MailTransport`; delivery claims rows with `SKIP LOCKED`,
@@ -507,10 +524,12 @@ on the server) gives the lookups; the same object works in the browser.
   locale gets the default.
 - **Policy text** is written in the first language of the guest's chain that has policy copy (a
   site locale without copy reads it in that language throughout, dates too); `Booking.policyLocale`
-  stores that language. Each deadline is a local date and time in the property's zone, and the
-  closing line names the zone by `timeZoneLabel`: the catalog's `timeZones` entry when the site gave
-  one, else Intl's generic name ("Eastern Time"), else the IANA name. It never prints a fixed
-  abbreviation.
+  stores that language. Each deadline is a local date and time in the property's zone, a charge is a
+  percent as that language writes one (`Intl.NumberFormat`: "50%", "50 %", "%50"), and the closing
+  line names the zone by `timeZoneLabel(zone, locale, at)` at the booking's check-in: the catalog's
+  `timeZones` entry when the site gave one, else Intl's generic name at that instant ("Eastern
+  Time", "Western European Time" for Lisbon, which was on Central European time in 1970), else the
+  IANA name. It never prints a fixed abbreviation.
 
 ## Addresses
 
@@ -592,10 +611,11 @@ and reads back through the services. Each
 files run in parallel and concurrency tests can use many connections. Without `TEST_DATABASE_URL`,
 DB tests fail when `CI=true` and are skipped otherwise.
 
-Tests use `createTestClock` (fixed at 2028-02-25 01:00Z, 10:00 in the fixtures' default zone
-`Etc/GMT-9`; tests of the booking horizon also set it to the real season, e.g. 2026-12-29), the
-deterministic fixtures of `/testing` (USD by default, any zone, currency, tax and address by
-option), `insertBookingFixture` (a confirmed booking written as the booking flow leaves it),
+Tests use `createTestClock` (fixed at 2028-02-24 22:00Z, which is already 10:00 on the 25th in the
+fixtures' default zone `Etc/GMT-12`, a fixed UTC+12 chosen only so that the local date runs ahead of
+the UTC date and code that reads a date in UTC fails; tests of the booking horizon also set it to
+the real season, e.g. 2026-12-29), the deterministic fixtures of `/testing` (USD and an arbitrary
+10% added on top, half rounded up, by default; any zone, currency, tax and address by option), `insertBookingFixture` (a confirmed booking written as the booking flow leaves it),
 `findInventoryDrift`, `createTestAdmin`, `expireHoldNow` (ends a hold's time at once, so a hold
 expiry test need not wait out `holdMinutes`), and `createFakePaymentPort`, which honours idempotency
 keys, can script declines, timeouts and actions, charge on authorize like a wallet, hold a call in
@@ -609,9 +629,12 @@ table; a shared region or area is created once), `insertAmenities`, `insertPrope
 links, photos, reviews, nearby places, rate days), batched `insertInventory` (many ranges, 1,000
 nights per statement) and `insertBookingFixture`. The demo seed (`seedDemoData`) is built from them:
 three invented properties in three zones and currencies (Example Bay Suites, America/New_York, USD,
-sales tax added on top; Example Fells Lodge, Europe/London, GBP, VAT included, a deluxe-class top
-tier; Example Isle Villas, Asia/Tokyo, JPY, tax included), each with its own ladder. A site's own
-seed uses them the same way.
+sales tax added on top, texts in English and Spanish; Example Fells Lodge, Europe/London, GBP, VAT
+included, a deluxe-class top tier, English only; Example Isle Villas, Asia/Tokyo, JPY, tax included,
+English and Japanese), each with its own ladder. It takes the site's `i18n` and `paymentMethods`:
+its invented guests (from Mexico, Russia, Egypt, Japan and the United States) book in the site
+locale nearest their own language, else the site's default, and pay with the site's methods in
+turn. A site's own seed uses the builders the same way.
 
 ## Changing shared files
 

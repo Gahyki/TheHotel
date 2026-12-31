@@ -14,8 +14,7 @@ export const errors: Record<ErrorCode, string> = {
     'We are not taking bookings that far ahead yet. Please choose an earlier date.',
   OCCUPANCY_INVALID: 'Please check the number of guests and rooms.',
   NAME_INVALID: 'Please enter a valid name.',
-  NAME_ROMANIZATION_REQUIRED:
-    'Please also enter your name in Latin letters, as it appears on your passport.',
+  NAME_ROMANIZATION_REQUIRED: 'Please also enter your name in Latin letters.',
   EMAIL_INVALID: 'Please enter a valid email address.',
   PHONE_INVALID: 'Please enter a valid phone number with its country code, for example +44.',
   CANCELLATION_RULES_INVALID:

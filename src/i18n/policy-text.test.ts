@@ -69,7 +69,7 @@ describe('renderPolicyText', () => {
       expect(text).toContain(formatDateTime(half, 'Asia/Tokyo', locale));
       expect(text).toContain('50%');
       expect(text).toContain('100%');
-      expect(text).toContain(i18n.timeZoneLabel('Asia/Tokyo', locale));
+      expect(text).toContain(i18n.timeZoneLabel('Asia/Tokyo', locale, new Date(policy.checkInAt)));
       expect(text).not.toContain('JST');
       expect(text.split('\n')).toHaveLength(4);
     }
@@ -101,8 +101,9 @@ describe('renderPolicyText', () => {
       '時刻はすべて施設の現地時間(日本時間)です。チェックインは2028年3月1日(水) 15:00です。',
     );
     const german = renderPolicyText(snapshot([], { timezone: 'Europe/Berlin' }), 'de', site);
+    // Germany keeps daylight saving now (it did not in 1970), so its generic name has no "Normalzeit".
     expect(german.split('\n').at(-1)).toBe(
-      'Alle Zeiten in Mitteleuropäische Normalzeit. Anreise: Mi., 1. März 2028, 15:00.',
+      'Alle Zeiten in Mitteleuropäische Zeit. Anreise: Mi., 1. März 2028, 15:00.',
     );
   });
 
@@ -121,6 +122,27 @@ describe('renderPolicyText', () => {
     expect(kathmandu.split('\n').at(-1)).toBe(
       'All times are local time at the property (Nepal Time). Check-in is Wed, 1 Mar 2028, 15:00.',
     );
+  });
+
+  it('names the zone as it is called at check-in, not as it was called in 1970', () => {
+    const footer = (timezone: string, locale = 'en') =>
+      render(snapshot(FLEX48, { timezone, checkIn: '2028-03-10' }), locale)
+        .split('\n')
+        .at(-1);
+    // Portugal is on Western European time; in 1970 Lisbon kept Central European time.
+    expect(footer('Europe/Lisbon')).toBe(
+      'All times are local time at the property (Western European Time). Check-in is Fri, Mar 10, 2028, 3:00 PM.',
+    );
+    expect(footer('Europe/Lisbon', 'ja')).toContain('(西ヨーロッパ時間)');
+    // Lord Howe Island is at UTC+11 in March, its own zone, not Australian Eastern time.
+    expect(footer('Australia/Lord_Howe')).toBe(
+      'All times are local time at the property (Lord Howe Time). Check-in is Fri, Mar 10, 2028, 3:00 PM.',
+    );
+    expect(
+      snapshot(FLEX48, { timezone: 'Australia/Lord_Howe', checkIn: '2028-03-10' }).checkInAt,
+    ).toBe('2028-03-10T04:00:00.000Z');
+    // Cancun has kept Eastern Standard Time since 2015.
+    expect(footer('America/Cancun')).toContain('(Eastern Standard Time)');
   });
 
   it('names a window by its local deadline alone, never as hours before check-in', () => {
@@ -184,6 +206,26 @@ describe('renderPolicyText', () => {
     expect(text[3]).toBe(
       'After Wed, Mar 1, 2028, 3:00 PM, cancelling or not showing up costs 100% of the total price.',
     );
+  });
+
+  it('writes the charge as the language writes a percent', () => {
+    const site = createI18n({
+      locales: ['fr', 'tr', 'en'],
+      defaultLocale: 'en',
+      messages: {
+        fr: { policy: { charge: "Jusqu'au {until}, l'annulation coûte {percent} du prix total." } },
+        tr: {
+          policy: {
+            charge: '{until} tarihine kadar iptal ücreti toplam fiyatın {percent} kadarıdır.',
+          },
+        },
+      },
+    });
+    const policy = snapshot([{ hoursBeforeCheckIn: 24, chargeBasisPoints: 3_333 }]);
+    const first = (locale: string) => renderPolicyText(policy, locale, site).split('\n')[0];
+    expect(first('fr')).toContain('coûte 33,33\u00a0% du prix');
+    expect(first('tr')).toContain('fiyatın %33,33 kadarıdır');
+    expect(first('en')).toContain('costs 33.33% of the total price');
   });
 
   it('writes small percents with their leading zero', () => {

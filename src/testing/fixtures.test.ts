@@ -1,6 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import { assertTierLadder } from '../core/tiers.ts';
+import type { IsoDate } from '../core/types.ts';
+import { instantToLocal, isTimeZone, localToInstant } from '../dates/calendar.ts';
+import { FIXED_NOW } from './clock.ts';
 import { buildPropertyFixture, FIXTURE_CURRENCY, FIXTURE_TIME_ZONE, sameText } from './fixtures.ts';
+
+describe('the fixtures default zone and clock', () => {
+  it('is a fixed offset whose date at FIXED_NOW is already a day ahead of the UTC date', () => {
+    expect(isTimeZone(FIXTURE_TIME_ZONE)).toBe(true);
+    expect(FIXED_NOW.slice(0, 10)).toBe('2028-02-24');
+    expect(instantToLocal(new Date(FIXED_NOW), FIXTURE_TIME_ZONE)).toMatchObject({
+      date: '2028-02-25',
+      time: '10:00',
+    });
+    expect(localToInstant('2028-02-25' as IsoDate, '15:00', FIXTURE_TIME_ZONE).toISOString()).toBe(
+      '2028-02-25T03:00:00.000Z',
+    );
+  });
+});
 
 describe('buildPropertyFixture', () => {
   it('is deterministic, with a generic two-tier ladder by default', () => {
@@ -31,7 +48,7 @@ describe('buildPropertyFixture', () => {
       currency: FIXTURE_CURRENCY,
       taxBasisPoints: 1000,
       pricesIncludeTax: false,
-      taxRounding: 'floor',
+      taxRounding: 'half_up',
       locality: 'Example Bay',
       addressForms: null,
     });

@@ -12,6 +12,7 @@ import {
   insertPropertyFixture,
   type PropertyFixture,
 } from '../testing/fixtures.ts';
+import { TEST_SETTINGS } from '../testing/settings.ts';
 import { describeDb } from '../testing/vitest.ts';
 import { getAvailability } from './availability.ts';
 import { createHold, getHold, releaseHold, sweepExpiredHolds } from './holds.ts';
@@ -64,7 +65,11 @@ describeDb('holds', (database) => {
       total: options.total ?? 1,
     });
     const clock = createTestClock();
-    const deps = { db, clock, settings: resolveSettings(options.settings ?? {}) };
+    const deps = {
+      db,
+      clock,
+      settings: resolveSettings({ ...TEST_SETTINGS, ...options.settings }),
+    };
     used = db;
     return { db, deps, clock, fixture, roomTypeId: roomType.id, ratePlanId: ratePlan.id };
   }
@@ -108,7 +113,7 @@ describeDb('holds', (database) => {
         tier: { id: fixture.tiers[0]?.id, kind: 'suite', rank: 0, code: 'suite' },
       },
       ratePlan: { code: 'flex', refundable: true },
-      policy: { refundable: true, checkIn: '2028-02-28', checkInAt: '2028-02-28T06:00:00.000Z' },
+      policy: { refundable: true, checkIn: '2028-02-28', checkInAt: '2028-02-28T03:00:00.000Z' },
       quote: {
         nights: 2,
         roomSubtotal: 60_000,

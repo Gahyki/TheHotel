@@ -6,6 +6,7 @@ import type { HotelDb } from '../db/client.ts';
 import { toJsonColumn } from '../db/json.ts';
 import { type PaymentMethod, paymentIdempotencyKey } from '../payments/port.ts';
 import type { PriceQuote } from '../pricing/types.ts';
+import { detectNameScript } from '../profiles/validation.ts';
 import { fixtureId } from './ids.ts';
 
 export interface BookingFixtureInput {
@@ -19,9 +20,9 @@ export interface BookingFixtureInput {
   guest: {
     email: string;
     givenName: string;
-    familyName: string;
-    givenNameLatin: string;
-    familyNameLatin: string;
+    familyName: string | null;
+    givenNameLatin: string | null;
+    familyNameLatin: string | null;
     phoneE164: string;
     phoneCountry: string;
     locale: Locale;
@@ -66,7 +67,7 @@ export async function insertBookingFixture(
         email: guest.email,
         givenName: guest.givenName,
         familyName: guest.familyName,
-        nameScript: guest.givenName === guest.givenNameLatin ? 'latin' : 'other',
+        nameScript: detectNameScript(`${guest.familyName ?? ''} ${guest.givenName}`),
         givenNameLatin: guest.givenNameLatin,
         familyNameLatin: guest.familyNameLatin,
         phoneE164: guest.phoneE164,

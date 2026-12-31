@@ -8,19 +8,18 @@ import { interpolate } from './catalog.ts';
 import { formatDateTime } from './format.ts';
 import type { I18n } from './i18n.ts';
 
-/** 5000 -> "50%", 3333 -> "33.33%", 2550 -> "25.5%". */
-function percent(basisPoints: number): string {
-  const whole = Math.floor(basisPoints / 100);
-  const cents = basisPoints % 100;
-  const fraction = cents === 0 ? '' : `.${String(cents).padStart(2, '0').replace(/0$/, '')}`;
-  return `${whole}${fraction}%`;
+/** A charge as the language writes a percent: 5000 is "50%" in English, "50 %" in French, "%50" in Turkish. */
+function percent(basisPoints: number, language: string): string {
+  return new Intl.NumberFormat(language, { style: 'percent', maximumFractionDigits: 2 }).format(
+    basisPoints / 10_000,
+  );
 }
 
 /**
  * The exact cancellation policy text shown at review and confirmation and stored on the booking,
  * one sentence per line, from the locale's policy copy (i18n.policyCopy) and in its language
  * (i18n.policyLocale). Each deadline is a date and time in the snapshot's own zone, and the last
- * line names the zone by its label (i18n.timeZoneLabel, which the site can set). Windows with the
+ * line names the zone by its label at check-in (i18n.timeZoneLabel, which the site can set). Windows with the
  * same charge read as one, and the windows charging 100% merge into the closing sentence. A stored
  * snapshot is never guest input, so one that is not valid throws a RangeError (a server fault).
  */
@@ -53,7 +52,7 @@ export function renderPolicyText(snapshot: PolicySnapshot, locale: Locale, i18n:
     windows.forEach((window, index) => {
       const until = at(window.hours);
       const previous = windows[index - 1];
-      const values = { until, percent: percent(window.chargeBasisPoints) };
+      const values = { until, percent: percent(window.chargeBasisPoints, language) };
       if (previous) {
         lines.push(interpolate(copy.between, { ...values, from: at(previous.hours) }));
       } else {
@@ -66,7 +65,7 @@ export function renderPolicyText(snapshot: PolicySnapshot, locale: Locale, i18n:
   lines.push(
     interpolate(copy.footer, {
       checkIn: at(0),
-      zone: i18n.timeZoneLabel(snapshot.timezone, language),
+      zone: i18n.timeZoneLabel(snapshot.timezone, language, new Date(snapshot.checkInAt)),
     }),
   );
   return lines.join('\n');

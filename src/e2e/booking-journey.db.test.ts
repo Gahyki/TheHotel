@@ -54,7 +54,7 @@ import {
 import { describeDb } from '../testing/vitest.ts';
 
 const d = (value: string) => value as IsoDate;
-/** Across 29 February 2028; check-in 2028-02-28 15:00 at the property (UTC+9). */
+/** Across 29 February 2028; check-in 2028-02-28 15:00 at the property (UTC+12). */
 const stay: Stay = { checkIn: d('2028-02-28'), checkOut: d('2028-03-01') };
 const occupancy = { adults: 2, children: 0, rooms: 1 };
 /** Top tier, flexible: 2 nights x 30,000 + cleaning 3,000, plus 10% tax, in cents. */
@@ -324,11 +324,11 @@ describeDb('booking journey through the public entry points', (database) => {
 
   it("cancels by the stored policy in the property's zone and refunds what the window allows", async () => {
     const admin = await createTestAdmin();
-    // 48 hours before 2028-02-28 15:00 at UTC+9, written as a guest in UTC-8 would see it: free.
+    // 48 hours before 2028-02-28 15:00 at UTC+12, written as a guest in UTC-8 would see it: free.
     expect(freeCancellationDeadline(booked('wang').policy.snapshot)).toEqual(
-      new Date('2028-02-26T15:00:00+09:00'),
+      new Date('2028-02-26T15:00:00+12:00'),
     );
-    clock.set('2028-02-25T22:00:00-08:00');
+    clock.set('2028-02-25T19:00:00-08:00');
     expect(await previewCancellation(deps, booked('wang').id)).toMatchObject({
       hoursBeforeCheckIn: 48,
       fee: 0,
@@ -344,13 +344,13 @@ describeDb('booking journey through the public entry points', (database) => {
     });
 
     // One minute past the free window: 50%, rounded down.
-    clock.set('2028-02-26T15:01:00+09:00');
+    clock.set('2028-02-26T15:01:00+12:00');
     const second = await cancelBooking(paying, { bookingId: booked('kim').id, admin });
     expect(second.evaluation).toMatchObject({ chargeBasisPoints: 5_000, fee: 34_650 });
     expect(second.booking.payment).toMatchObject({ paidAmount: TOTAL, refundedAmount: 34_650 });
 
     // Inside the last 24 hours: nothing is owed back, so no refund call.
-    clock.set('2028-02-27T15:00:01+09:00');
+    clock.set('2028-02-27T15:00:01+12:00');
     const third = await cancelBooking(paying, { bookingId: booked('yamada').id, admin });
     expect(third.evaluation).toMatchObject({ chargeBasisPoints: 10_000, refund: 0 });
     expect(third.refund).toBeNull();
@@ -370,7 +370,7 @@ describeDb('booking journey through the public entry points', (database) => {
     expect(profile).toMatchObject({
       id: booked('wang').guestProfileId,
       givenName: '小明',
-      nameScript: 'han',
+      nameScript: 'Hani',
       phoneE164: '+8613800138000',
       preferredLocale: 'zh-CN',
       marketingEmailConsent: true,

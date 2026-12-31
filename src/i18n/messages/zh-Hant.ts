@@ -12,7 +12,7 @@ export const errors: Record<ErrorCode, string> = {
   STAY_TOO_FAR_AHEAD: '目前尚未開放這麼遠日期的訂房，請選擇較近的日期。',
   OCCUPANCY_INVALID: '請確認入住人數與房間數。',
   NAME_INVALID: '請輸入有效的姓名。',
-  NAME_ROMANIZATION_REQUIRED: '請同時填寫與護照相同的英文拼音姓名。',
+  NAME_ROMANIZATION_REQUIRED: '請同時以拉丁字母填寫姓名。',
   EMAIL_INVALID: '請輸入有效的電子郵件地址。',
   PHONE_INVALID: '請輸入包含國碼（例如 +886）的有效電話號碼。',
   CANCELLATION_RULES_INVALID: '取消政策無效，請檢查每個時段的小時數和收費比例。',

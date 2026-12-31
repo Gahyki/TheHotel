@@ -9,6 +9,7 @@ import {
   insertInventory,
   insertPropertyFixture,
 } from '../testing/fixtures.ts';
+import { TEST_SETTINGS } from '../testing/settings.ts';
 import { describeDb } from '../testing/vitest.ts';
 import { searchProperties } from './search.ts';
 
@@ -52,7 +53,7 @@ describeDb('stored cancellation rules that break the policy rules', (database) =
     await db.orm.public.CancellationPolicy.where({ id: bad.policy.id }).updateAndCount({
       rules: falling,
     });
-    const deps = createHotelDeps({ db, clock: createTestClock() });
+    const deps = createHotelDeps({ db, clock: createTestClock(), settings: TEST_SETTINGS });
     const { hits } = await searchProperties(deps, { stay, occupancy: two });
     const plans = (id: string) =>
       hits

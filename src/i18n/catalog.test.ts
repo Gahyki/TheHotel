@@ -56,6 +56,14 @@ describe('the shipped catalogs', () => {
       expect(all.includes(word), word).toBe(false);
     }
   });
+
+  it('ask for a Latin-script name without assuming a passport, which a site may not need', () => {
+    for (const catalog of Object.values(SHIPPED_CATALOGS)) {
+      expect(catalog.errors.NAME_ROMANIZATION_REQUIRED).not.toMatch(
+        /passport|パスポート|여권|护照|護照/i,
+      );
+    }
+  });
 });
 
 describe('looking messages up', () => {
@@ -141,10 +149,18 @@ describe("a site's own messages", () => {
     expect(site.policyCopy('de').after).toBe(SHIPPED_CATALOGS.en?.policy.after);
   });
 
-  it('label time zones, else Intl names them in the language', () => {
-    expect(site.timeZoneLabel('Europe/Berlin', 'de')).toBe('Ortszeit Berlin');
-    expect(site.timeZoneLabel('America/New_York', 'en')).toBe('Eastern Time');
-    expect(site.timeZoneLabel('Asia/Tokyo', 'ja')).toBe('日本標準時');
-    expect(site.timeZoneLabel('Etc/GMT-9', 'en')).toBe('Etc/GMT-9');
+  it('label time zones, else Intl names them in the language as of the instant given', () => {
+    const at = new Date('2028-03-01T06:00:00.000Z');
+    expect(site.timeZoneLabel('Europe/Berlin', 'de', at)).toBe('Ortszeit Berlin');
+    expect(site.timeZoneLabel('America/New_York', 'en', at)).toBe('Eastern Time');
+    expect(site.timeZoneLabel('Asia/Tokyo', 'ja', at)).toBe('日本標準時');
+    expect(site.timeZoneLabel('Etc/GMT-12', 'en', at)).toBe('Etc/GMT-12');
+    // A zone's name is the one it has at that instant, not the one it had in 1970.
+    expect(site.timeZoneLabel('Europe/Lisbon', 'en', at)).toBe('Western European Time');
+    expect(site.timeZoneLabel('Europe/Lisbon', 'en', new Date(0))).toBe(
+      'Central European Standard Time',
+    );
+    expect(site.timeZoneLabel('America/Cancun', 'en', at)).toBe('Eastern Standard Time');
+    expect(site.timeZoneLabel('Australia/Lord_Howe', 'en', at)).toBe('Lord Howe Time');
   });
 });

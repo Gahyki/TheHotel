@@ -13,6 +13,10 @@ export type PaymentOperation = 'authorize' | 'capture' | 'cancel_authorization' 
 
 export interface PaymentCustomer {
   email: string;
+  /**
+   * Given name first, each part in Latin script where the guest gave one, else as typed; no family
+   * name for a guest with one name. Empty once the guest was erased.
+   */
   name: string;
   phoneE164: string | null;
   /**

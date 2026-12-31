@@ -25,9 +25,10 @@ export interface BookingMessagePayload {
   guestName: string;
   propertyName: string;
   /**
-   * The address on one line: the property's form for the guest's locale (addressForms) when it has
-   * one, else formatAddress of the address as the country writes it. The structured address is on
-   * the property (PropertyDetail.address) for a site that formats it its own way.
+   * The address on one line, fixed when the message is queued: the property's form for the guest's
+   * locale (addressForms) when it has one, else settings.formatPropertyAddress, else formatAddress
+   * in DEFAULT_ADDRESS_ORDER, which is a neutral order and not any country's. A site gives each
+   * property a form for every language it emails in, or passes formatPropertyAddress.
    */
   propertyAddress: string;
   roomTypeName: string;

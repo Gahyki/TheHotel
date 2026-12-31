@@ -20,9 +20,10 @@ import { deferred, waitForLockWaiters } from '../profiles/db-test-helpers.ts';
 import { eraseProfile } from '../profiles/store.ts';
 import type { GuestInput } from '../profiles/types.ts';
 import { createTestAdmin, findInventoryDrift } from '../testing/bookings.ts';
-import { createTestClock, type TestClock } from '../testing/clock.ts';
+import { createTestClock, FIXED_NOW, type TestClock } from '../testing/clock.ts';
 import {
   buildPropertyFixture,
+  FIXTURE_TIME_ZONE,
   insertInventory,
   insertPropertyFixture,
   type PropertyFixture,
@@ -116,12 +117,13 @@ async function scenario(
     settings?: Partial<HotelSettings>;
     timeoutsApplied?: boolean;
     authorizeCaptures?: boolean;
+    fixture?: Omit<Parameters<typeof buildPropertyFixture>[0], 'n'>;
   } = {},
 ): Promise<Scenario> {
   const { db, truncate } = database();
   await truncate();
   n += 1;
-  const fixture = buildPropertyFixture({ n });
+  const fixture = buildPropertyFixture({ n, ...options.fixture });
   await insertPropertyFixture(db, fixture);
   await db.orm.public.PropertyFee.where({ propertyId: fixture.property.id }).updateAndCount({
     name: FEE_NAME,
@@ -241,6 +243,76 @@ describeDb('placeBooking and retryPayment', (database) => {
     current = undefined;
   });
 
+  it("checks the guest's names by the site's rules", async () => {
+    const s = await setup({
+      settings: { guestNames: { latinForm: 'required', familyName: 'required' } },
+    });
+    const holdId = await s.hold();
+    const unromanized = guestInput({ givenNameLatin: null, familyNameLatin: null });
+    expect(await s.place(holdId, { guest: unromanized }).catch((e: unknown) => e)).toMatchObject({
+      code: 'VALIDATION_FAILED',
+      details: {
+        issues: [
+          { path: 'guest.givenNameLatin', code: 'NAME_ROMANIZATION_REQUIRED' },
+          { path: 'guest.familyNameLatin', code: 'NAME_ROMANIZATION_REQUIRED' },
+        ],
+      },
+    });
+    expect(await s.free()).toBe(0);
+  });
+
+  it("writes the property's address in emails by the site's formatter", async () => {
+    const s = await setup({
+      settings: {
+        formatPropertyAddress: (address, locale) => `${locale}: ${address.addressLine1}`,
+      },
+    });
+    const placed = await s.place(await s.hold());
+    const [message] = await payloads(s.db, placed.booking.id);
+    expect(message?.payload.propertyAddress).toBe(`ko: ${s.fixture.property.addressLine1}`);
+  });
+
+  it('books a guest with one name and no Latin form where the site allows it', async () => {
+    const s = await setup({
+      settings: { guestNames: { latinForm: 'optional', familyName: 'optional' } },
+    });
+    const authorize = vi.spyOn(s.port, 'authorize');
+    s.port.queue('authorize', 'action_required');
+    const pending = await s.place(await s.hold(), {
+      guest: guestInput({
+        givenName: 'ဗိုလ်',
+        familyName: null,
+        givenNameLatin: null,
+        familyNameLatin: null,
+      }),
+    });
+    expect(pending.outcome).toBe('action_required');
+    expect(authorize.mock.calls[0]?.[0].customer.name).toBe('ဗိုလ်');
+    // The payment settles in a later request, which takes the guest from the stored booking.
+    s.port.completeAction(key(pending.booking.id, 'authorize'), 'success');
+    s.clock.advance({ seconds: 120 });
+    await resolvePendingPayments(s.deps, { bookingId: pending.booking.id });
+    const placed = { booking: await getBooking(s.deps, pending.booking.id) };
+    expect(placed.booking.status).toBe('confirmed');
+    expect(await s.booking(placed.booking.holdId)).toMatchObject({
+      guestGivenName: 'ဗိုလ်',
+      guestFamilyName: null,
+      guestGivenNameLatin: null,
+      guestFamilyNameLatin: null,
+    });
+    const profile = await s.db.orm.public.GuestProfile.where({
+      id: placed.booking.guestProfileId,
+    }).first();
+    expect(profile).toMatchObject({
+      givenName: 'ဗိုလ်',
+      familyName: null,
+      nameScript: 'Mymr',
+      detailsBookingId: placed.booking.id,
+    });
+    const [message] = await payloads(s.db, placed.booking.id);
+    expect(message?.payload.guestName).toBe('ဗိုလ်');
+  });
+
   it('confirms, captures, books the nights, refreshes the profile and queues one email', async () => {
     const s = await setup();
     const holdId = await s.hold({ clientKey: 'c'.repeat(64) });
@@ -256,8 +328,8 @@ describeDb('placeBooking and retryPayment', (database) => {
       guest: { givenName: '민준', email: 'minjun.kim@example.com', phoneE164: '+821012345678' },
       specialRequests: 'Late arrival',
       quote: { total: TOTAL },
-      policy: { locale: 'ko', snapshot: { checkInAt: '2028-02-28T06:00:00.000Z' } },
-      checkInAt: new Date('2028-02-28T06:00:00.000Z'),
+      policy: { locale: 'ko', snapshot: { checkInAt: '2028-02-28T03:00:00.000Z' } },
+      checkInAt: new Date('2028-02-28T03:00:00.000Z'),
       holdExpiresAt: null,
       payment: { method: 'card', paidAmount: TOTAL, refundedAmount: 0, declines: 0 },
       cancellation: null,
@@ -268,7 +340,7 @@ describeDb('placeBooking and retryPayment', (database) => {
       renderPolicyText(booking.policy.snapshot, 'ko', i18nFor(s.deps.settings)),
     );
     expect(booking.policy.text).toContain('2028년 2월 26일');
-    expect(booking.policy.text).toContain('Etc/GMT-9');
+    expect(booking.policy.text).toContain(FIXTURE_TIME_ZONE);
     expect(await s.attempts(booking.id)).toEqual([
       ['authorize', 1, 'succeeded'],
       ['capture', 1, 'succeeded'],
@@ -1268,7 +1340,7 @@ describeDb('placeBooking and retryPayment', (database) => {
         details: { issues: [{ path: 'payment.token', code: 'VALIDATION_FAILED' }] },
       });
     }
-    expect(await failure(s.place(holdId, { guest: guestInput({ givenNameLatin: null }) }))).toBe(
+    expect(await failure(s.place(holdId, { guest: guestInput({ givenName: '' }) }))).toBe(
       'VALIDATION_FAILED',
     );
     expect(await getHold(s.deps, holdId)).toMatchObject({ priceChanged: false });
@@ -1706,7 +1778,7 @@ describeDb('cancelBooking, stay transitions and the outbox', (database) => {
   });
 
   /**
-   * 1 March 2028, one night: 30,000 + cleaning 3,000 + 10% tax. Check-in 15:00 at UTC+9 = 06:00Z.
+   * 1 March 2028, one night: 30,000 + cleaning 3,000 + 10% tax. Check-in 15:00 at UTC+12 = 03:00Z.
    */
   const marchFirst = stayOf('2028-03-01', '2028-03-02');
   const MARCH_TOTAL = 36_300;
@@ -1737,11 +1809,11 @@ describeDb('cancelBooking, stay transitions and the outbox', (database) => {
       (await s.place(await s.hold({ stay: marchFirst, ratePlanId }))).booking.id;
     const cases = [
       // exactly 48 h before 15:00 local on 1 March 2028 (a leap year: 28 Feb, 15:00 local)
-      { at: '2028-02-28T06:00:00.000Z', fee: 0, refund: MARCH_TOTAL, free: true },
+      { at: '2028-02-28T03:00:00.000Z', fee: 0, refund: MARCH_TOTAL, free: true },
       // one second later the 50% window applies (floor of half)
-      { at: '2028-02-28T06:00:01.000Z', fee: 18_150, refund: 18_150, free: false },
+      { at: '2028-02-28T03:00:01.000Z', fee: 18_150, refund: 18_150, free: false },
       // 23:59 local on 29 Feb is under 24 h before check-in: no window, 100%
-      { at: '2028-02-29T14:59:00.000Z', fee: MARCH_TOTAL, refund: 0, free: false },
+      { at: '2028-02-29T11:59:00.000Z', fee: MARCH_TOTAL, refund: 0, free: false },
     ];
     for (const expected of cases) {
       const bookingId = await book();
@@ -1795,7 +1867,7 @@ describeDb('cancelBooking, stay transitions and the outbox', (database) => {
         cancellationFee: expected.fee,
         refundAmount: expected.refund,
       });
-      s.clock.set('2028-02-25T01:00:00.000Z');
+      s.clock.set(FIXED_NOW);
     }
     const nonRefundable = await book(s.nonRefundablePlanId);
     const kept = await cancelBooking(s.deps, { bookingId: nonRefundable, admin });
@@ -1979,8 +2051,8 @@ describeDb('cancelBooking, stay transitions and the outbox', (database) => {
     expect(await failure(markNoShow(s.deps, admin, absent.booking.id))).toBe(
       'BOOKING_STATE_INVALID',
     );
-    // 28 Feb 00:00 local (UTC+9) is still 27 Feb in UTC
-    s.clock.set('2028-02-27T15:00:00.000Z');
+    // 28 Feb 00:00 local (UTC+12) is still 27 Feb in UTC
+    s.clock.set('2028-02-27T12:00:00.000Z');
     const inHouse = await checkInBooking(s.deps, admin, stay.booking.id);
     expect(inHouse).toMatchObject({ status: 'checked_in', checkedInAt: s.clock.now() });
     expect(await failure(cancelBooking(s.deps, { bookingId: stay.booking.id, admin }))).toBe(
@@ -1991,14 +2063,14 @@ describeDb('cancelBooking, stay transitions and the outbox', (database) => {
       'BOOKING_STATE_INVALID',
     );
     // a guest may still arrive late on the arrival day: 23:59:59 local on 28 Feb
-    s.clock.set('2028-02-28T14:59:59.000Z');
+    s.clock.set('2028-02-28T11:59:59.000Z');
     expect(await failure(markNoShow(s.deps, admin, absent.booking.id))).toBe(
       'BOOKING_STATE_INVALID',
     );
-    s.clock.set('2028-02-28T15:00:00.000Z');
+    s.clock.set('2028-02-28T12:00:00.000Z');
     const noShow = await markNoShow(s.deps, admin, absent.booking.id);
     expect(noShow).toMatchObject({ status: 'no_show', noShowAt: s.clock.now() });
-    s.clock.set('2028-03-01T02:00:00.000Z');
+    s.clock.set('2028-02-29T23:00:00.000Z');
     const left = await checkOutBooking(s.deps, admin, stay.booking.id);
     expect(left).toMatchObject({ status: 'checked_out', checkedOutAt: s.clock.now() });
     expect(await failure(checkInBooking(s.deps, admin, stay.booking.id))).toBe(
@@ -2139,3 +2211,141 @@ describeDb('cancelBooking, stay transitions and the outbox', (database) => {
     });
   });
 });
+
+describeDb(
+  'a booking in another currency at a property whose prices include the tax',
+  (database) => {
+    let current: Scenario | undefined;
+    // Kuwaiti dinars, three minor-unit digits: 38,000 fils a night, with 10% tax in the price.
+    const kwd = {
+      nightlyRate: 38_000,
+      property: {
+        currency: 'KWD',
+        pricesIncludeTax: true,
+        taxBasisPoints: 1000,
+        taxRounding: 'floor',
+      },
+    } as const;
+    /** 2 x 38,000 + cleaning 3,000, as entered: the guest pays exactly that. */
+    const KWD_TOTAL = 79_000;
+    const setup = async (options?: Parameters<typeof scenario>[1]) => {
+      current = await scenario(database, { fixture: kwd, ...options });
+      return current;
+    };
+    afterEach(async () => {
+      if (current) expect(await findInventoryDrift(current.db)).toEqual([]);
+      current = undefined;
+    });
+
+    /** The currency of every request the port received that carries one. */
+    function currencies(port: FakePaymentPort) {
+      const spies = (['authorize', 'capture', 'refund', 'retrieve'] as const).map(
+        (operation) => [operation, vi.spyOn(port, operation)] as const,
+      );
+      return () =>
+        spies.flatMap(([operation, spy]) =>
+          spy.mock.calls.map(([request]) => [operation, request.currency] as const),
+        );
+    }
+    const attemptCurrencies = async (s: Scenario, bookingId: string) =>
+      (await getBooking(s.deps, bookingId)).payment.attempts.map((a) => [
+        a.operation,
+        a.attemptNo,
+        a.currency,
+      ]);
+
+    it('books, retries, captures and refunds in the property currency, at exactly the entered prices', async () => {
+      const s = await setup();
+      const seen = currencies(s.port);
+      s.port.queue('authorize', 'declined');
+      const placed = await s.place(await s.hold());
+      expect(placed.outcome).toBe('declined');
+      const bookingId = placed.booking.id;
+      expect(
+        await retryPayment(s.deps, {
+          bookingId,
+          payment: { method: 'card', token: 'tok_second' },
+        }),
+      ).toMatchObject({ outcome: 'confirmed' });
+      expect(await s.booking((await getBooking(s.deps, bookingId)).holdId)).toMatchObject({
+        currency: 'KWD',
+        taxIncluded: true,
+        roomSubtotal: 76_000,
+        feeTotal: 3_000,
+        // 79,000 x 1000 / 11,000 = 7,181.8, rounded down: the part of the total that is tax.
+        taxAmount: 7_181,
+        total: KWD_TOTAL,
+        paidAmount: KWD_TOTAL,
+      });
+      const view = await getBooking(s.deps, bookingId);
+      expect(view).toMatchObject({
+        currency: 'KWD',
+        quote: { taxIncluded: true, total: KWD_TOTAL },
+      });
+      await cancelBooking(s.deps, { bookingId, admin: await createTestAdmin() });
+      expect(await attemptCurrencies(s, bookingId)).toEqual([
+        ['authorize', 1, 'KWD'],
+        ['authorize', 2, 'KWD'],
+        ['capture', 1, 'KWD'],
+        ['refund', 1, 'KWD'],
+      ]);
+      const calls = seen();
+      expect(calls.map(([operation]) => operation)).toEqual(
+        expect.arrayContaining(['authorize', 'capture', 'refund']),
+      );
+      expect(calls.every(([, currency]) => currency === 'KWD')).toBe(true);
+      expect((await getBooking(s.deps, bookingId)).payment.refundedAmount).toBe(KWD_TOTAL);
+    });
+
+    it('undoes an abandoned session and a late success in the booking currency', async () => {
+      const s = await setup();
+      const seen = currencies(s.port);
+      s.port.queue('authorize', 'action_required');
+      s.port.queue('cancel_authorization', 'declined');
+      const holdId = await s.hold();
+      const bookingId = (await s.place(holdId)).booking.id;
+      s.clock.advance({ seconds: 120 });
+      await expireHoldNow(s.db, holdId, s.clock.now());
+      const release = s.port.pause('cancel_authorization');
+      const resolving = resolvePendingPayments(s.deps);
+      await vi.waitFor(() => expect(s.calls('cancel_authorization')).toHaveLength(1));
+      s.port.completeAction(key(bookingId, 'authorize'), 'success');
+      release();
+      await resolving;
+      expect(await attemptCurrencies(s, bookingId)).toEqual([
+        ['authorize', 1, 'KWD'],
+        ['cancel_authorization', 1, 'KWD'],
+        ['cancel_authorization', 2, 'KWD'],
+      ]);
+      expect(seen().every(([, currency]) => currency === 'KWD')).toBe(true);
+    });
+
+    it('refunds a charged late success in the booking currency', async () => {
+      const s = await setup({ authorizeCaptures: true });
+      const seen = currencies(s.port);
+      s.port.queue('authorize', 'action_required');
+      s.port.queue('cancel_authorization', 'error');
+      const holdId = await s.hold();
+      const bookingId = (await s.place(holdId)).booking.id;
+      s.clock.advance({ minutes: 15 });
+      const release = s.port.pause('cancel_authorization');
+      const resolving = resolvePendingPayments(s.deps);
+      await vi.waitFor(() => expect(s.calls('cancel_authorization')).toHaveLength(1));
+      s.port.completeAction(key(bookingId, 'authorize'), 'success');
+      release();
+      await resolving;
+      await resolvePendingPayments(s.deps);
+      expect(await attemptCurrencies(s, bookingId)).toEqual([
+        ['authorize', 1, 'KWD'],
+        ['cancel_authorization', 1, 'KWD'],
+        ['refund', 1, 'KWD'],
+      ]);
+      const calls = seen();
+      expect(calls.some(([operation]) => operation === 'refund')).toBe(true);
+      expect(calls.every(([, currency]) => currency === 'KWD')).toBe(true);
+      expect(await getBooking(s.deps, bookingId)).toMatchObject({
+        payment: { paidAmount: KWD_TOTAL, refundedAmount: KWD_TOTAL },
+      });
+    });
+  },
+);

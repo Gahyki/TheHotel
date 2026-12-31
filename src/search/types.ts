@@ -177,7 +177,11 @@ export interface NearbyPlaceView {
   location: { latitude: number; longitude: number };
   /** Travel time from the property. */
   minutes: number;
-  mode: 'on_foot' | 'drive';
+  /**
+   * The site's id for how the trip is made, like kind: e.g. 'on_foot', 'drive', 'transit', 'cycle'
+   * or 'boat'. A lower-case letter, then lower-case letters, digits or _, at most 32 characters.
+   */
+  mode: string;
 }
 
 export interface PropertyListQuery {
@@ -226,9 +230,17 @@ export interface PropertyCalendarNight {
   roomTypeIds: string[];
   /**
    * The lowest nightly rate of one room among those room types' active rate plans (RateDay
-   * overrides applied) with its tax (computeTax on that rate, added unless rates include it),
-   * before fees, in the property's currency; null when none is open. A "from" price, never a stay
-   * total.
+   * overrides applied), as the property enters prices (with its tax in it when taxIncluded, before
+   * the tax otherwise), before fees, in the property's currency; null when none is open. A "from"
+   * price, never a stay total.
    */
   fromNightly: Money | null;
+  /**
+   * The tax on fromNightly (computeTax): the part of it that is tax when taxIncluded, else what the
+   * tax adds on top. The site shows fromNightly, fromNightly + fromNightlyTax, or both, as its
+   * market displays prices. Null when fromNightly is.
+   */
+  fromNightlyTax: Money | null;
+  /** The property's prices include its tax (PropertyDetail.tax.included). */
+  taxIncluded: boolean;
 }

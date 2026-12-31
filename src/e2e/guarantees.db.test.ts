@@ -185,8 +185,8 @@ describeDb('guarantee: leap year', (database) => {
 
 describeDb('guarantee: same-day booking', (database) => {
   it("books check-in today in the property's zone, even when the UTC date is still yesterday", async () => {
-    // 2028-02-25 00:30 at UTC+9 is 2028-02-24 15:30 UTC.
-    const s = await setup(database, { now: '2028-02-25T00:30:00+09:00' });
+    // 2028-02-25 00:30 at UTC+12 is 2028-02-24 12:30 UTC.
+    const s = await setup(database, { now: '2028-02-25T00:30:00+12:00' });
     const today = await book(s, stayOf('2028-02-25', '2028-02-26'));
     expect(today).toMatchObject({
       outcome: 'confirmed',
@@ -202,7 +202,7 @@ describeDb('guarantee: same-day booking', (database) => {
         }),
       ),
     ).toBe('STAY_IN_PAST');
-    s.clock.set('2028-02-25T23:59:00+09:00');
+    s.clock.set('2028-02-25T23:59:00+12:00');
     expect(await book(s, stayOf('2028-02-25', '2028-02-26'))).toMatchObject({
       outcome: 'confirmed',
     });
@@ -290,12 +290,12 @@ describeDb("guarantee: cancellation window in the property's zone", (database) =
     const first = await book(s, stay);
     const second = await book(s, stay);
     const admin = await createTestAdmin();
-    // 2028-03-01 15:00 at UTC+9 - 48 h = 2028-02-28 15:00 there = 2028-02-27 22:00 in UTC-8.
-    s.clock.set('2028-02-27T22:00:00-08:00');
+    // 2028-03-01 15:00 at UTC+12 - 48 h = 2028-02-28 15:00 there = 2028-02-27 19:00 in UTC-8.
+    s.clock.set('2028-02-27T19:00:00-08:00');
     const free = await cancelBooking(s.deps, { bookingId: first.booking.id, admin });
     expect(free.evaluation).toMatchObject({ hoursBeforeCheckIn: 48, chargeBasisPoints: 0 });
     expect(free.booking.payment.refundedAmount).toBe(first.booking.quote.total);
-    s.clock.set('2028-02-27T22:01:00-08:00');
+    s.clock.set('2028-02-27T19:01:00-08:00');
     const half = await cancelBooking(s.deps, { bookingId: second.booking.id, admin });
     expect(half.evaluation).toMatchObject({ chargeBasisPoints: 5_000 });
     expect(half.evaluation.fee).toBe(Math.floor(second.booking.quote.total / 2));
@@ -306,24 +306,24 @@ describeDb("guarantee: cancellation window in the property's zone", (database) =
     const s = await setup(database, { checkInTime: '00:30' });
     const placed = await book(s, stayOf('2028-03-01', '2028-03-02'), 'en');
     const { booking } = placed;
-    // 2028-03-01 00:30 at UTC+9 is still 29 February in UTC and in UTC-8.
-    expect(booking.checkInAt).toEqual(new Date('2028-02-29T07:30:00-08:00'));
+    // 2028-03-01 00:30 at UTC+12 is still 29 February in UTC and in UTC-8.
+    expect(booking.checkInAt).toEqual(new Date('2028-02-29T04:30:00-08:00'));
     const deadline = freeCancellationDeadline(booking.policy.snapshot);
     // 48 hours before is 28 February 00:30 there (29 February exists), 27 February in UTC-8.
-    expect(deadline).toEqual(new Date('2028-02-28T00:30:00+09:00'));
+    expect(deadline).toEqual(new Date('2028-02-28T00:30:00+12:00'));
     const zone = s.fixture.property.timezone;
     expect(booking.policy.text).toContain(formatDateTime(deadline ?? new Date(0), zone, 'en'));
     expect(booking.policy.text).toContain('Mon, Feb 28, 2028, 12:30 AM');
     expect((await getBooking(s.deps, booking.id)).policy.text).toBe(booking.policy.text);
     const admin = await createTestAdmin();
-    s.clock.set('2028-02-27T07:30:00-08:00');
+    s.clock.set('2028-02-27T04:30:00-08:00');
     const other = await book(s, stayOf('2028-03-01', '2028-03-02'));
     const free = await cancelBooking(s.deps, { bookingId: booking.id, admin });
     expect(free.evaluation).toMatchObject({
       chargeBasisPoints: 0,
       refund: booking.quote.total,
     });
-    s.clock.set('2028-02-27T07:31:00-08:00');
+    s.clock.set('2028-02-27T04:31:00-08:00');
     const late = await cancelBooking(s.deps, { bookingId: other.booking.id, admin });
     expect(late.evaluation.chargeBasisPoints).toBe(5_000);
   });

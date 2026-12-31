@@ -92,7 +92,7 @@ function guestInput(parent: Fields, body: JsonObject, locale: Locale): GuestInpu
   const guestLocale = fields.string('locale');
   return {
     givenName: fields.string('givenName', true),
-    familyName: fields.string('familyName', true),
+    familyName: fields.nullableString('familyName') ?? null,
     givenNameLatin: fields.nullableString('givenNameLatin') ?? null,
     familyNameLatin: fields.nullableString('familyNameLatin') ?? null,
     email: fields.string('email', true),

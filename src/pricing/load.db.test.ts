@@ -142,7 +142,7 @@ describeDb('quoteRatePlan', (database) => {
       taxName: { en: 'Tax' },
       taxBasisPoints: 1_000,
       taxIncluded: false,
-      taxRounding: 'floor',
+      taxRounding: 'half_up',
     });
   });
 
@@ -179,11 +179,20 @@ describeDb('quoteRatePlan', (database) => {
       stay: { checkIn: d('2028-02-29'), checkOut: d('2028-03-01') },
       occupancy: { adults: 1, children: 0, rooms: 1 },
     });
-    // 30,000 room + 3,000 cleaning + 9,999 other_fee, at 8%.
+    // 30,000 room + 3,000 cleaning + 9,999 other_fee, at 8%: 3,439.92, the half rounded up.
     expect(quote.taxableAmount).toBe(42_999);
     expect(quote.taxBasisPoints).toBe(800);
-    expect(quote.taxAmount).toBe(3_439);
-    expect(quote.total).toBe(46_438);
+    expect(quote.taxAmount).toBe(3_440);
+    expect(quote.total).toBe(46_439);
+    await db.orm.public.Property.where({ id: other.property.id }).updateFirst({
+      taxRounding: 'floor',
+    });
+    const down = await quoteRatePlan(db, {
+      ratePlanId: otherPlan.id,
+      stay: { checkIn: d('2028-02-29'), checkOut: d('2028-03-01') },
+      occupancy: { adults: 1, children: 0, rooms: 1 },
+    });
+    expect(down).toMatchObject({ taxAmount: 3_439, total: 46_438, taxRounding: 'floor' });
     const ours = await quoteRatePlan(db, {
       ratePlanId: plan.id,
       stay: { checkIn: d('2028-03-02'), checkOut: d('2028-03-03') },

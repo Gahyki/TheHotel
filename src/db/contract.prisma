@@ -109,22 +109,6 @@ enum PaymentAttemptStatus {
   failed          = "failed"
 }
 
-enum NameScript {
-  @@type("pg/text@1")
-  latin  = "latin"
-  han    = "han"
-  kana   = "kana"
-  hangul = "hangul"
-  mixed  = "mixed"
-  other  = "other"
-}
-
-enum TravelMode {
-  @@type("pg/text@1")
-  on_foot = "on_foot"
-  drive   = "drive"
-}
-
 enum ReviewSource {
   @@type("pg/text@1")
   sample   = "sample"
@@ -434,7 +418,8 @@ model GuestProfile {
   email                  String?     @unique
   givenName              String?
   familyName             String?
-  nameScript             NameScript?
+  // ISO 15924 code of the script the names are written in (Latn, Cyrl, Jpan, ...; Zyyy undetermined).
+  nameScript             String?
   givenNameLatin         String?
   familyNameLatin        String?
   phoneE164              String?
@@ -453,6 +438,7 @@ model GuestProfile {
 
   @@check(expression: sql`"email" IS NULL OR "email" = lower("email")`, name: "guest_profile_email_normalized")
   @@check(expression: sql`"phoneE164" IS NULL OR "phoneE164" ~ '^\+[1-9][0-9]{6,14}$'`, name: "guest_profile_phone_e164")
+  @@check(expression: sql`"nameScript" IS NULL OR "nameScript" ~ '^[A-Z][a-z]{3}$'`, name: "guest_profile_name_script")
   @@check(expression: sql`"anonymizedAt" IS NULL OR ("email" IS NULL AND "phoneE164" IS NULL AND "phoneCountry" IS NULL AND "givenName" IS NULL AND "familyName" IS NULL AND "givenNameLatin" IS NULL AND "familyNameLatin" IS NULL AND "marketingEmailConsent" = false)`, name: "guest_profile_anonymized")
   @@check(expression: sql`"anonymizedAt" IS NOT NULL OR "email" IS NOT NULL`, name: "guest_profile_email_required")
   @@check(expression: sql`"preferredLocale" ~ '^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$'`, name: "guest_profile_locale")
@@ -655,11 +641,13 @@ model NearbyPlace {
   latitude   Float
   longitude  Float
   minutes    Int
-  mode       TravelMode
+  // The site's id for how the trip is made, e.g. on_foot, drive, transit, cycle, boat.
+  mode       String
   sortOrder  Int           @default(0)
 
   @@unique([propertyId, code])
   @@check(expression: sql`"kind" ~ '^[a-z][a-z0-9_]{0,31}$'`, name: "nearby_place_kind")
+  @@check(expression: sql`"mode" ~ '^[a-z][a-z0-9_]{0,31}$'`, name: "nearby_place_mode")
   @@check(expression: sql`"minutes" BETWEEN 1 AND 600`, name: "nearby_place_minutes")
   @@check(expression: sql`"latitude" BETWEEN -90 AND 90 AND "longitude" BETWEEN -180 AND 180`, name: "nearby_place_location")
   @@check(expression: sql`jsonb_typeof("name") = 'object' AND "name" <> '{}'::jsonb AND NOT jsonb_path_exists("name", 'strict $.keyvalue() ? (@.value.type() != "string" || !(@.key like_regex "^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$"))')`, name: "nearby_place_name_text")

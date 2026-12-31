@@ -18,7 +18,7 @@ import {
   todayInZone,
 } from '../dates/calendar.ts';
 import type { HotelDb } from '../db/client.ts';
-import { createI18n } from '../i18n/i18n.ts';
+import { createI18n, type I18nSettings } from '../i18n/i18n.ts';
 import { renderPolicyText } from '../i18n/policy-text.ts';
 import type { PaymentMethod } from '../payments/port.ts';
 import { quoteRatePlan } from '../pricing/load.ts';
@@ -43,15 +43,23 @@ import {
   type TierOption,
 } from './fixtures.ts';
 import { fixtureId } from './ids.ts';
-import { TEST_I18N } from './settings.ts';
 
 // An invented demo for TheHotel's own end-to-end tests: three made-up properties in three zones and
-// currencies (one adds tax on top, two include it), no real place, business or review.
+// currencies (one adds tax on top, two include it), no real place, business or review. Each
+// property's texts are in English and the language of its invented place, if another; the guests
+// book in the site's own locales and pay with its own methods.
 
 export interface DemoSeedOptions {
   clock: Clock;
   /** The horizon the site runs with (settings.bookingHorizonDays); 540 by default. */
   bookingHorizonDays?: number;
+  /**
+   * The site's languages (settings.i18n): each demo guest books in the site locale that best
+   * matches their own language (else the site's default), and the policy texts are written with it.
+   */
+  i18n: I18nSettings;
+  /** The site's payment method ids (settings.paymentMethods): the demo bookings take them in turn. */
+  paymentMethods: readonly PaymentMethod[];
 }
 
 /** A confirmed booking the seed writes with insertBookingFixture, priced when it is written. */
@@ -85,16 +93,23 @@ export interface DemoSeed {
   leapStay: Stay | null;
 }
 
-const t = (en: string, ja: string): LocalizedText => ({ en, ja });
+/** English, Spanish (the first property's) and Japanese (the third's), for text they share. */
+const all = (en: string, es: string, ja: string): LocalizedText => ({ en, es, ja });
+/** English and Spanish: the first property, in the United States. */
+const es = (en: string, spanish: string): LocalizedText => ({ en, es: spanish });
+/** English and Japanese: the third property, in Japan. */
+const ja = (en: string, japanese: string): LocalizedText => ({ en, ja: japanese });
+/** English only: the second property, in the United Kingdom. */
+const en = (text: string): LocalizedText => ({ en: text });
 
 const AMENITIES: AmenityFixture[] = (
   [
-    ['kitchen', 'kitchen', t('Full kitchen', 'キッチン')],
-    ['washer', 'washer', t('Washer and dryer', '洗濯乾燥機')],
-    ['balcony', 'balcony', t('Balcony', 'バルコニー')],
-    ['parking', 'parking', t('Free parking', '無料駐車場')],
-    ['wifi', 'wifi', t('Free Wi-Fi', '無料Wi-Fi')],
-    ['sea_view', 'sea', t('Sea view', '海の眺め')],
+    ['kitchen', 'kitchen', all('Full kitchen', 'Cocina completa', 'キッチン')],
+    ['washer', 'washer', all('Washer and dryer', 'Lavadora y secadora', '洗濯乾燥機')],
+    ['balcony', 'balcony', all('Balcony', 'Balcón', 'バルコニー')],
+    ['parking', 'parking', all('Free parking', 'Estacionamiento gratis', '無料駐車場')],
+    ['wifi', 'wifi', all('Free Wi-Fi', 'Wi-Fi gratis', '無料Wi-Fi')],
+    ['sea_view', 'sea', all('Sea view', 'Vista al mar', '海の眺め')],
   ] as const
 ).map(([code, icon, name], index) => ({
   id: fixtureId('amenity', index + 1),
@@ -104,16 +119,17 @@ const AMENITIES: AmenityFixture[] = (
   sortOrder: index,
 }));
 
-const FLEXIBLE = t('Flexible', 'フレキシブル');
-const NON_REFUNDABLE = t('Non-refundable', '返金不可');
+const FLEXIBLE = all('Flexible', 'Flexible', 'フレキシブル');
+const NON_REFUNDABLE = all('Non-refundable', 'No reembolsable', '返金不可');
+// The first and third properties share the coast; the second is in the hills.
 const COAST: PlaceFixture = {
   code: 'example-coast',
-  name: t('Example Coast', '見本海岸'),
+  name: all('Example Coast', 'Costa de Ejemplo', '見本海岸'),
   sortOrder: 0,
 };
 const HILLS: PlaceFixture = {
   code: 'example-hills',
-  name: t('Example Hills', '見本丘陵'),
+  name: en('Example Hills'),
   sortOrder: 1,
 };
 
@@ -127,6 +143,8 @@ interface RoomPlan extends RoomTypeOverride {
 interface PropertyPlan {
   n: number;
   slug: string;
+  /** The language of the invented place besides English; null for English only. */
+  language: 'es' | 'ja' | null;
   region: PlaceFixture;
   area: PlaceFixture;
   property: NonNullable<Parameters<typeof buildPropertyFixture>[0]>['property'];
@@ -152,14 +170,15 @@ const PLANS: PropertyPlan[] = [
     // Tax added on top, in a zone with daylight saving.
     n: 1,
     slug: 'example-bay-suites',
+    language: 'es',
     region: COAST,
-    area: { code: 'example-bay', name: t('Example Bay', '見本湾'), sortOrder: 0 },
+    area: { code: 'example-bay', name: es('Example Bay', 'Bahía de Ejemplo'), sortOrder: 0 },
     property: {
-      name: t('Example Bay Suites', '見本湾スイーツ'),
-      tagline: t('Suites by an invented bay', '架空の湾に建つスイート'),
-      description: t(
+      name: es('Example Bay Suites', 'Suites Bahía de Ejemplo'),
+      tagline: es('Suites by an invented bay', 'Suites junto a una bahía inventada'),
+      description: es(
         'A made-up building for tests: suites with kitchens near a beach that does not exist.',
-        'テスト用の架空の建物です。',
+        'Un edificio inventado para pruebas: suites con cocina cerca de una playa que no existe.',
       ),
       countryCode: 'US',
       postalCode: '00001',
@@ -172,20 +191,20 @@ const PLANS: PropertyPlan[] = [
       longitude: -20.2,
       timezone: 'America/New_York',
       currency: 'USD',
-      taxName: t('Sales tax', '売上税'),
+      taxName: es('Sales tax', 'Impuesto sobre las ventas'),
       taxBasisPoints: 875,
       pricesIncludeTax: false,
       taxRounding: 'half_up',
     },
     tiers: [
-      { code: 'harbor_suite', kind: 'suite', name: t('Harbor Suite', 'ハーバースイート') },
-      { code: 'bay_room', kind: 'deluxe', name: t('Bay Room', 'ベイルーム') },
-      { code: 'garden_room', kind: 'standard', name: t('Garden Room', 'ガーデンルーム') },
+      { code: 'harbor_suite', kind: 'suite', name: es('Harbor Suite', 'Suite Puerto') },
+      { code: 'bay_room', kind: 'deluxe', name: es('Bay Room', 'Habitación Bahía') },
+      { code: 'garden_room', kind: 'standard', name: es('Garden Room', 'Habitación Jardín') },
     ],
     nightlyRate: 32_000,
     rooms: {
       harbor_suite: {
-        name: t('Harbor Suite with kitchen', 'キッチン付きハーバースイート'),
+        name: es('Harbor Suite with kitchen', 'Suite Puerto con cocina'),
         kingBeds: 1,
         doubleBeds: 1,
         sofaBeds: 1,
@@ -195,7 +214,7 @@ const PLANS: PropertyPlan[] = [
         amenityCodes: ['kitchen', 'balcony', 'sea_view'],
       },
       bay_room: {
-        name: t('Bay Room', 'ベイルーム'),
+        name: es('Bay Room', 'Habitación Bahía'),
         queenBeds: 1,
         doubleBeds: 0,
         maxGuests: 2,
@@ -204,7 +223,7 @@ const PLANS: PropertyPlan[] = [
         amenityCodes: ['wifi'],
       },
       garden_room: {
-        name: t('Garden Room', 'ガーデンルーム'),
+        name: es('Garden Room', 'Habitación Jardín'),
         singleBeds: 2,
         doubleBeds: 0,
         maxGuests: 2,
@@ -215,7 +234,10 @@ const PLANS: PropertyPlan[] = [
     },
     policy: {
       code: 'flex48',
-      name: t('Free cancellation until 48 hours before check-in', 'チェックイン48時間前まで無料'),
+      name: es(
+        'Free cancellation until 48 hours before check-in',
+        'Cancelación gratuita hasta 48 horas antes de la llegada',
+      ),
       rules: [
         { hoursBeforeCheckIn: 48, chargeBasisPoints: 0 },
         { hoursBeforeCheckIn: 24, chargeBasisPoints: 5000 },
@@ -224,14 +246,14 @@ const PLANS: PropertyPlan[] = [
     fees: [
       {
         code: 'resort',
-        name: t('Resort fee', 'リゾート料金'),
+        name: es('Resort fee', 'Tarifa del complejo'),
         kind: 'per_night',
         amount: 2_500,
         taxable: true,
       },
       {
         code: 'occupancy_levy',
-        name: t('Occupancy levy', '宿泊税'),
+        name: es('Occupancy levy', 'Impuesto de ocupación'),
         kind: 'per_guest_night',
         amount: 350,
         taxable: false,
@@ -242,7 +264,7 @@ const PLANS: PropertyPlan[] = [
       {
         code: 'example-beach',
         kind: 'beach',
-        name: t('Example Beach', '見本ビーチ'),
+        name: es('Example Beach', 'Playa de Ejemplo'),
         latitude: 10.11,
         longitude: -20.21,
         minutes: 6,
@@ -251,7 +273,7 @@ const PLANS: PropertyPlan[] = [
       {
         code: 'corner-market',
         kind: 'supermarket',
-        name: t('Corner Market', '角のマーケット'),
+        name: es('Corner Market', 'Mercado de la esquina'),
         latitude: 10.102,
         longitude: -20.199,
         minutes: 4,
@@ -263,12 +285,13 @@ const PLANS: PropertyPlan[] = [
     // Tax included in the prices, in a zone with daylight saving, a deluxe-class top tier.
     n: 2,
     slug: 'example-fells-lodge',
+    language: null,
     region: HILLS,
-    area: { code: 'example-fells', name: t('Example Fells', '見本高原'), sortOrder: 0 },
+    area: { code: 'example-fells', name: en('Example Fells'), sortOrder: 0 },
     property: {
-      name: t('Example Fells Lodge', '見本高原ロッジ'),
-      tagline: t('A lodge in invented hills', '架空の丘のロッジ'),
-      description: t('A made-up lodge for tests.', 'テスト用の架空のロッジです。'),
+      name: en('Example Fells Lodge'),
+      tagline: en('A lodge in invented hills'),
+      description: en('A made-up lodge for tests.'),
       countryCode: 'GB',
       postalCode: 'EX1 1AA',
       administrativeArea: null,
@@ -282,19 +305,19 @@ const PLANS: PropertyPlan[] = [
       checkInTime: '16:00',
       checkOutTime: '10:00',
       currency: 'GBP',
-      taxName: t('VAT', '付加価値税'),
+      taxName: en('VAT'),
       taxBasisPoints: 2000,
       pricesIncludeTax: true,
       taxRounding: 'half_up',
     },
     tiers: [
-      { code: 'loft_studio', kind: 'deluxe', name: t('Loft Studio', 'ロフトスタジオ') },
-      { code: 'snug_room', kind: 'standard', name: t('Snug Room', 'スナッグルーム') },
+      { code: 'loft_studio', kind: 'deluxe', name: en('Loft Studio') },
+      { code: 'snug_room', kind: 'standard', name: en('Snug Room') },
     ],
     nightlyRate: 18_000,
     rooms: {
       loft_studio: {
-        name: t('Loft Studio', 'ロフトスタジオ'),
+        name: en('Loft Studio'),
         doubleBeds: 1,
         sofaBeds: 1,
         maxGuests: 3,
@@ -303,7 +326,7 @@ const PLANS: PropertyPlan[] = [
         amenityCodes: ['kitchen'],
       },
       snug_room: {
-        name: t('Snug Room', 'スナッグルーム'),
+        name: en('Snug Room'),
         doubleBeds: 1,
         maxGuests: 2,
         sizeSqm: 20,
@@ -313,13 +336,13 @@ const PLANS: PropertyPlan[] = [
     },
     policy: {
       code: 'flex7d',
-      name: t('Free cancellation until 7 days before check-in', 'チェックイン7日前まで無料'),
+      name: en('Free cancellation until 7 days before check-in'),
       rules: [{ hoursBeforeCheckIn: 168, chargeBasisPoints: 0 }],
     },
     fees: [
       {
         code: 'cleaning',
-        name: t('Cleaning fee', '清掃料'),
+        name: en('Cleaning fee'),
         kind: 'per_stay',
         amount: 4_000,
         taxable: true,
@@ -330,7 +353,7 @@ const PLANS: PropertyPlan[] = [
       {
         code: 'example-trail',
         kind: 'trail',
-        name: t('Example Trail', '見本トレイル'),
+        name: en('Example Trail'),
         latitude: 50.51,
         longitude: -1.51,
         minutes: 10,
@@ -342,12 +365,13 @@ const PLANS: PropertyPlan[] = [
     // Tax included, a currency without minor units; sold out entirely for two nights.
     n: 3,
     slug: 'example-isle-villas',
+    language: 'ja',
     region: COAST,
-    area: { code: 'example-isle', name: t('Example Isle', '見本島'), sortOrder: 1 },
+    area: { code: 'example-isle', name: ja('Example Isle', '見本島'), sortOrder: 1 },
     property: {
-      name: t('Example Isle Villas', '見本島ヴィラ'),
-      tagline: t('Villas on an invented island', '架空の島のヴィラ'),
-      description: t('Made-up villas for tests.', 'テスト用の架空のヴィラです。'),
+      name: ja('Example Isle Villas', '見本島ヴィラ'),
+      tagline: ja('Villas on an invented island', '架空の島のヴィラ'),
+      description: ja('Made-up villas for tests.', 'テスト用の架空のヴィラです。'),
       countryCode: 'JP',
       postalCode: '000-0000',
       administrativeArea: '見本県',
@@ -359,19 +383,19 @@ const PLANS: PropertyPlan[] = [
       longitude: 143.1,
       timezone: 'Asia/Tokyo',
       currency: 'JPY',
-      taxName: t('Tax', '税'),
+      taxName: ja('Tax', '税'),
       taxBasisPoints: 1000,
       pricesIncludeTax: true,
       taxRounding: 'floor',
     },
     tiers: [
-      { code: 'lagoon_villa', kind: 'suite', name: t('Lagoon Villa', 'ラグーンヴィラ') },
-      { code: 'twin_room', kind: 'standard', name: t('Twin Room', 'ツインルーム') },
+      { code: 'lagoon_villa', kind: 'suite', name: ja('Lagoon Villa', 'ラグーンヴィラ') },
+      { code: 'twin_room', kind: 'standard', name: ja('Twin Room', 'ツインルーム') },
     ],
     nightlyRate: 38_000,
     rooms: {
       lagoon_villa: {
-        name: t('Lagoon Villa', 'ラグーンヴィラ'),
+        name: ja('Lagoon Villa', 'ラグーンヴィラ'),
         doubleBeds: 2,
         maxGuests: 4,
         sizeSqm: 90,
@@ -379,7 +403,7 @@ const PLANS: PropertyPlan[] = [
         amenityCodes: ['kitchen', 'sea_view'],
       },
       twin_room: {
-        name: t('Twin Room', 'ツインルーム'),
+        name: ja('Twin Room', 'ツインルーム'),
         singleBeds: 2,
         doubleBeds: 0,
         maxGuests: 2,
@@ -390,7 +414,7 @@ const PLANS: PropertyPlan[] = [
     },
     policy: {
       code: 'flex14d',
-      name: t('Free cancellation until 14 days before check-in', 'チェックイン14日前まで無料'),
+      name: ja('Free cancellation until 14 days before check-in', 'チェックイン14日前まで無料'),
       rules: [{ hoursBeforeCheckIn: 336, chargeBasisPoints: 0 }],
     },
     fees: [],
@@ -399,58 +423,96 @@ const PLANS: PropertyPlan[] = [
   },
 ];
 
-const GUESTS: Record<string, BookingFixtureInput['guest']> = {
-  lin: {
-    email: 'lin.meiling@example.com',
-    givenName: '美玲',
-    familyName: '林',
-    givenNameLatin: 'Meiling',
-    familyNameLatin: 'Lin',
-    phoneE164: '+886912345678',
-    phoneCountry: 'TW',
-    locale: 'zh-TW',
+const PLACEHOLDER_ALT = (slug: string) =>
+  all(`Outside ${slug} (placeholder)`, `Exterior de ${slug} (foto provisional)`, '外観(仮の写真)');
+
+/** The text in English and the plan's own language only. */
+function inLanguage(plan: PropertyPlan, text: LocalizedText): LocalizedText {
+  return Object.fromEntries(
+    Object.entries(text).filter(([locale]) => locale === 'en' || locale === plan.language),
+  );
+}
+
+const SAMPLE_REVIEWS: Record<
+  'en' | 'es' | 'ja',
+  { title: string; body: string; authorDisplayName: string }
+> = {
+  en: {
+    title: 'Sample review',
+    body: 'Sample text: replace with real, verified reviews before going live.',
+    authorDisplayName: 'Sample guest',
   },
-  kim: {
-    email: 'minjun.kim@example.com',
-    givenName: '민준',
-    familyName: '김',
-    givenNameLatin: 'Minjun',
-    familyNameLatin: 'Kim',
-    phoneE164: '+821012345678',
-    phoneCountry: 'KR',
-    locale: 'ko',
+  es: {
+    title: 'Reseña de muestra',
+    body: 'Texto de muestra: sustitúyalo por reseñas reales y verificadas antes de publicar.',
+    authorDisplayName: 'Huésped de muestra',
   },
-  wang: {
-    email: 'wang.xiaoming@example.com',
-    givenName: '小明',
-    familyName: '王',
-    givenNameLatin: 'Xiaoming',
-    familyNameLatin: 'Wang',
-    phoneE164: '+8613800138000',
-    phoneCountry: 'CN',
-    locale: 'zh-CN',
-  },
-  yamada: {
-    email: 'hanako.yamada@example.com',
-    givenName: '花子',
-    familyName: '山田',
-    givenNameLatin: 'Hanako',
-    familyNameLatin: 'Yamada',
-    phoneE164: '+819012345678',
-    phoneCountry: 'JP',
-    locale: 'ja',
-  },
-  wilson: {
-    email: 'emma.wilson@example.com',
-    givenName: 'Emma',
-    familyName: 'Wilson',
-    givenNameLatin: 'Emma',
-    familyNameLatin: 'Wilson',
-    phoneE164: '+14155550123',
-    phoneCountry: 'US',
-    locale: 'en',
+  ja: {
+    title: 'サンプルレビュー',
+    body: 'サンプルの文章です。公開前に実際の確認済みレビューに置き換えてください。',
+    authorDisplayName: 'サンプル',
   },
 };
+
+/**
+ * Invented guests from several countries, each with the language they would choose. A booking
+ * takes the site's locale that best matches it (I18n.match), so a guest never books in a language
+ * the site does not offer. Names in another script carry a Latin-script form too, which every
+ * site's guestNames rules accept.
+ */
+const GUESTS: Record<string, Omit<BookingFixtureInput['guest'], 'locale'> & { language: string }> =
+  {
+    garcia: {
+      email: 'lucia.garcia@example.com',
+      givenName: 'Lucía',
+      familyName: 'García',
+      givenNameLatin: 'Lucía',
+      familyNameLatin: 'García',
+      phoneE164: '+525512345678',
+      phoneCountry: 'MX',
+      language: 'es-MX',
+    },
+    petrova: {
+      email: 'anna.petrova@example.com',
+      givenName: 'Анна',
+      familyName: 'Петрова',
+      givenNameLatin: 'Anna',
+      familyNameLatin: 'Petrova',
+      phoneE164: '+79123456789',
+      phoneCountry: 'RU',
+      language: 'ru',
+    },
+    haddad: {
+      email: 'layla.haddad@example.com',
+      givenName: 'ليلى',
+      familyName: 'حداد',
+      givenNameLatin: 'Layla',
+      familyNameLatin: 'Haddad',
+      phoneE164: '+201012345678',
+      phoneCountry: 'EG',
+      language: 'ar',
+    },
+    tanaka: {
+      email: 'sakura.tanaka@example.com',
+      givenName: 'さくら',
+      familyName: '田中',
+      givenNameLatin: 'Sakura',
+      familyNameLatin: 'Tanaka',
+      phoneE164: '+819012345678',
+      phoneCountry: 'JP',
+      language: 'ja',
+    },
+    wilson: {
+      email: 'emma.wilson@example.com',
+      givenName: 'Emma',
+      familyName: 'Wilson',
+      givenNameLatin: 'Emma',
+      familyNameLatin: 'Wilson',
+      phoneE164: '+14155550123',
+      phoneCountry: 'US',
+      language: 'en-US',
+    },
+  };
 
 function buildProperty(plan: PropertyPlan): PropertyFixture {
   const base = buildPropertyFixture({
@@ -489,7 +551,6 @@ interface Booked {
   stay: Stay | { from: number; nights: number };
   occupancy: Occupancy;
   guest: keyof typeof GUESTS;
-  method: PaymentMethod;
   /** Before the clock's now. */
   confirmedHoursAgo: number;
 }
@@ -503,6 +564,13 @@ interface Booked {
  * /testing fixture builders and inserters, which a site's own seed uses the same way.
  */
 export function buildDemoSeed(options: DemoSeedOptions): DemoSeed {
+  const methods = options.paymentMethods;
+  if (!Array.isArray(methods) || methods.length === 0) {
+    throw new Error(
+      "The demo seed books with the site's payment methods: pass at least one (settings.paymentMethods)",
+    );
+  }
+  const site = createI18n(options.i18n);
   const now = options.clock.now();
   const horizon = options.bookingHorizonDays ?? DEFAULT_SETTINGS.bookingHorizonDays;
   const properties = PLANS.map(buildProperty);
@@ -589,28 +657,27 @@ export function buildDemoSeed(options: DemoSeedOptions): DemoSeed {
         roomEntries.map(({ roomType, room }) => [roomType.id, room.amenityCodes]),
       ),
       photos: [
-        photo(0, t(`Outside ${plan.slug} (placeholder)`, '外観(仮の写真)')),
+        photo(0, inLanguage(plan, PLACEHOLDER_ALT(plan.slug))),
         ...roomEntries.map(({ roomType, room }, index) =>
           photo(50 + index, room.name, roomType.id),
         ),
       ],
-      reviews: [9, 8].map((rating, index) => ({
-        id: fixtureId('review', plan.n * 100 + index),
-        source: 'sample' as const,
-        rating,
-        locale: index === 0 ? 'en' : 'ja',
-        title: index === 0 ? 'Sample review' : 'サンプルレビュー',
-        body:
-          index === 0
-            ? 'Sample text: replace with real, verified reviews before going live.'
-            : 'サンプルの文章です。公開前に実際の確認済みレビューに置き換えてください。',
-        bodyTranslations:
-          index === 0 ? null : { en: 'Sample text: replace with real, verified reviews.' },
-        authorDisplayName: index === 0 ? 'Sample guest' : 'サンプル',
-        authorCountry: null,
-        stayedOn: day(-(17 + index * 9)),
-        publishedAt: localToInstant(day(-(12 + index * 9)), '12:00', fixture.property.timezone),
-      })),
+      // One sample review in English, one in the property's own language.
+      reviews: [9, 8].map((rating, index) => {
+        const locale = index === 0 ? 'en' : (plan.language ?? 'en');
+        const review = SAMPLE_REVIEWS[locale];
+        return {
+          id: fixtureId('review', plan.n * 100 + index),
+          source: 'sample' as const,
+          rating,
+          locale,
+          ...review,
+          bodyTranslations: locale === 'en' ? null : { en: SAMPLE_REVIEWS.en.body },
+          authorCountry: null,
+          stayedOn: day(-(17 + index * 9)),
+          publishedAt: localToInstant(day(-(12 + index * 9)), '12:00', fixture.property.timezone),
+        };
+      }),
       nearby: plan.nearby.map((place, index) => ({
         ...place,
         id: fixtureId('nearby', plan.n * 100 + index),
@@ -629,8 +696,7 @@ export function buildDemoSeed(options: DemoSeedOptions): DemoSeed {
       refundable: true,
       stay: { from: 10, nights: 3 },
       occupancy: { adults: 4, children: 1, rooms: 1 },
-      guest: 'lin',
-      method: 'card',
+      guest: 'garcia',
       confirmedHoursAgo: 24 * 20,
     },
     {
@@ -640,8 +706,7 @@ export function buildDemoSeed(options: DemoSeedOptions): DemoSeed {
       refundable: false,
       stay: { from: 10, nights: 3 },
       occupancy: { adults: 2, children: 2, rooms: 1 },
-      guest: 'kim',
-      method: 'qr_wallet',
+      guest: 'petrova',
       confirmedHoursAgo: 24 * 12,
     },
     // The third property sold out: every room of every type for two nights.
@@ -652,8 +717,7 @@ export function buildDemoSeed(options: DemoSeedOptions): DemoSeed {
       refundable: true,
       stay: { from: 20, nights: 2 },
       occupancy: { adults: 4, children: 0, rooms: 1 },
-      guest: 'wang',
-      method: 'qr_wallet',
+      guest: 'haddad',
       confirmedHoursAgo: 24 * 9,
     },
     {
@@ -663,8 +727,7 @@ export function buildDemoSeed(options: DemoSeedOptions): DemoSeed {
       refundable: false,
       stay: { from: 20, nights: 2 },
       occupancy: { adults: 4, children: 0, rooms: 2 },
-      guest: 'yamada',
-      method: 'card',
+      guest: 'tanaka',
       confirmedHoursAgo: 24 * 7,
     },
     // A guest arriving today (the second property's today).
@@ -676,7 +739,6 @@ export function buildDemoSeed(options: DemoSeedOptions): DemoSeed {
       stay: { from: 0, nights: 2 },
       occupancy: { adults: 2, children: 0, rooms: 1 },
       guest: 'wilson',
-      method: 'card',
       confirmedHoursAgo: 3,
     },
   ];
@@ -688,8 +750,7 @@ export function buildDemoSeed(options: DemoSeedOptions): DemoSeed {
       refundable: true,
       stay: leapStay,
       occupancy: { adults: 2, children: 0, rooms: 1 },
-      guest: 'yamada',
-      method: 'card',
+      guest: 'tanaka',
       confirmedHoursAgo: 24 * 30,
     });
   }
@@ -698,8 +759,9 @@ export function buildDemoSeed(options: DemoSeedOptions): DemoSeed {
     const from = addDays(todayOf(entry.plan), entry.stay.from);
     return { checkIn: from, checkOut: addDays(from, entry.stay.nights) };
   };
-  const bookings: DemoBooking[] = booked.map((entry) => {
+  const bookings: DemoBooking[] = booked.map((entry, index) => {
     const { fixture, roomType } = roomOf(entry.plan, entry.tier);
+    const { language, ...guest } = GUESTS[entry.guest] as (typeof GUESTS)[string];
     return {
       n: entry.n,
       propertyId: fixture.property.id,
@@ -707,9 +769,9 @@ export function buildDemoSeed(options: DemoSeedOptions): DemoSeed {
       ratePlanId: ratePlanOf(entry.plan, entry.tier, entry.refundable).id,
       stay: stayOf(entry),
       occupancy: entry.occupancy,
-      guest: GUESTS[entry.guest] as BookingFixtureInput['guest'],
+      guest: { ...guest, locale: site.match(language) ?? site.defaultLocale },
       reference: `SEED${String(entry.n).padStart(6, '0')}`,
-      paymentMethod: entry.method,
+      paymentMethod: methods[index % methods.length] as PaymentMethod,
       confirmedAt: new Date(now.getTime() - entry.confirmedHoursAgo * 3_600_000),
     };
   });
@@ -740,8 +802,9 @@ export function buildDemoSeed(options: DemoSeedOptions): DemoSeed {
 }
 
 /**
- * Writes buildDemoSeed into an empty database, the bookings' policy texts by TEST_I18N.
- * Refuses (CONFLICT) if properties already exist.
+ * Writes buildDemoSeed into an empty database, the bookings' policy texts in their guests' site
+ * locales (options.i18n). Refuses (CONFLICT) if properties already exist, and throws when
+ * options.paymentMethods is empty.
  */
 export async function seedDemoData(db: HotelDb, options: DemoSeedOptions): Promise<DemoSeed> {
   const { existing } = await db.orm.public.Property.aggregate((aggregate) => ({
@@ -753,7 +816,7 @@ export async function seedDemoData(db: HotelDb, options: DemoSeedOptions): Promi
     });
   }
   const seed = buildDemoSeed(options);
-  const i18n = createI18n(TEST_I18N);
+  const i18n = createI18n(options.i18n);
   await db.transaction(async (tx) => {
     for (const property of seed.properties) await insertPropertyFixture(tx, property);
     await insertAmenities(tx, seed.amenities);

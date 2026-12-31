@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { IsoDate, LocalizedText } from '../core/types.ts';
+import type { IsoDate, LocalizedText, PropertyAddress } from '../core/types.ts';
+import { formatAddress } from '../i18n/format.ts';
 import { createI18n } from '../i18n/i18n.ts';
 import type { PriceQuote } from '../pricing/types.ts';
 import {
@@ -178,6 +179,25 @@ describe('buildBookingMessagePayload', () => {
     expect(addressFor({ ...address, forms: null }, 'en', i18n)).toBe(
       '見本1-1, A棟, 見本市, 見本県, 000-0000',
     );
+  });
+
+  it("writes the address by the site's formatter where the property has no form for the language", () => {
+    const largestFirst = (address: PropertyAddress, locale: string) =>
+      `${locale}: ${formatAddress(address, {
+        order: ['postalCode', 'administrativeArea', 'locality', 'addressLine1', 'addressLine2'],
+        separator: ' ',
+      })}`;
+    const build = (locale: string) =>
+      buildBookingMessagePayload('booking_confirmation', source({ locale }), i18n, largestFirst)
+        .propertyAddress;
+    // The property's own form for English comes first; Japanese has none, so the site's order.
+    expect(build('en')).toBe('1-1 Mihon, Example City, Example Prefecture 000-0000');
+    expect(build('ja')).toBe('ja: 000-0000 見本県 見本市 見本1-1 A棟');
+    const address = source().property.address;
+    expect(addressFor(address, 'ko', i18n, largestFirst)).toBe(
+      'ko: 000-0000 見本県 見本市 見本1-1 A棟',
+    );
+    expect(addressFor(address, 'ko', i18n, null)).toBe('見本1-1, A棟, 見本市, 見本県, 000-0000');
   });
 
   it('states the fee kept and the refund on a cancellation', () => {

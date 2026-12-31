@@ -1,4 +1,10 @@
 import { type I18nSettings, validateI18nSettings } from '../i18n/i18n.ts';
+import {
+  DEFAULT_GUEST_NAME_RULES,
+  type GuestNameRules,
+  type Locale,
+  type PropertyAddress,
+} from './types.ts';
 
 export interface HotelSettings {
   /**
@@ -8,10 +14,23 @@ export interface HotelSettings {
   i18n: I18nSettings;
   /**
    * Payment method ids the site registers (its adapters' names, e.g. 'card', 'bank_transfer'):
-   * a lower-case letter, then lower-case letters, digits, _ or -, at most 32 characters. A booking
-   * may use only these.
+   * a lower-case letter, then lower-case letters, digits, _ or -, at most 32 characters, at least
+   * one. A booking may use only these. There is no default: a site always lists its own.
    */
   paymentMethods: readonly string[];
+  /**
+   * Which name parts a guest gives: a Latin-script form of a name in another script ('required'
+   * or 'optional', the default) and the family name ('required', the default, or 'optional' for
+   * guests with one name). The browser passes the same rules to validateGuestInput.
+   */
+  guestNames: GuestNameRules;
+  /**
+   * The property's address on one line for a reader of `locale`, where the property has no
+   * addressForms entry for that language: emails take it (BookingMessagePayload.propertyAddress).
+   * Null: formatAddress in DEFAULT_ADDRESS_ORDER, a neutral order and not any country's, so a site
+   * whose properties' countries write addresses another way passes each country's order here.
+   */
+  formatPropertyAddress: ((address: PropertyAddress, locale: Locale) => string) | null;
   /** How long a hold keeps rooms out of sale while the guest pays. */
   holdMinutes: number;
   /** Rooms one hold may take. */
@@ -56,6 +75,8 @@ export interface HotelSettings {
 export const DEFAULT_SETTINGS: HotelSettings = {
   i18n: { locales: ['en'], defaultLocale: 'en' },
   paymentMethods: [],
+  guestNames: DEFAULT_GUEST_NAME_RULES,
+  formatPropertyAddress: null,
   holdMinutes: 15,
   maxRoomsPerHold: 4,
   maxActiveHoldsPerClient: 3,
@@ -73,11 +94,18 @@ export const DEFAULT_SETTINGS: HotelSettings = {
 export const MIN_CLIENT_KEY_SECRET_LENGTH = 32;
 export const PAYMENT_METHOD_ID = /^[a-z][a-z0-9_-]{0,31}$/;
 
+const NAME_RULE_VALUES = {
+  latinForm: ['required', 'optional'],
+  familyName: ['required', 'optional'],
+} as const;
+
 /**
  * Throws when clientIpHeader is set without a clientKeySecret of at least 32 characters, when
  * paymentAttemptStaleSeconds exceeds paymentGraceSeconds (a crashed authorize would lose its rooms
- * before it may be sent again), for i18n settings validateI18nSettings refuses, and for a payment
- * method id that is not one or is listed twice. Locales come back canonical ("zh-cn" is zh-CN).
+ * before it may be sent again), for i18n settings validateI18nSettings refuses, when no payment
+ * method is listed (so a missing setting fails at startup, not at checkout), for a payment method
+ * id that is not one or is listed twice, and for guestNames rules it does not know. Locales come
+ * back canonical ("zh-cn" is zh-CN).
  */
 export function resolveSettings(overrides: Partial<HotelSettings> = {}): HotelSettings {
   const settings = { ...DEFAULT_SETTINGS, ...overrides };
@@ -86,7 +114,23 @@ export function resolveSettings(overrides: Partial<HotelSettings> = {}): HotelSe
   if (!Array.isArray(methods) || methods.some((id) => !PAYMENT_METHOD_ID.test(id))) {
     throw new Error(`paymentMethods must be ids matching ${PAYMENT_METHOD_ID}`);
   }
+  if (methods.length === 0) {
+    throw new Error("paymentMethods must list the site's payment method ids (at least one)");
+  }
   if (new Set(methods).size !== methods.length) throw new Error('paymentMethods has duplicates');
+  settings.guestNames = { ...DEFAULT_GUEST_NAME_RULES, ...settings.guestNames };
+  for (const [rule, values] of Object.entries(NAME_RULE_VALUES)) {
+    const value = settings.guestNames[rule as keyof GuestNameRules];
+    if (!(values as readonly string[]).includes(value)) {
+      throw new Error(`guestNames.${rule} must be ${values.join(' or ')}`);
+    }
+  }
+  if (
+    settings.formatPropertyAddress !== null &&
+    typeof settings.formatPropertyAddress !== 'function'
+  ) {
+    throw new Error('formatPropertyAddress must be a function or null');
+  }
   if (settings.paymentAttemptStaleSeconds > settings.paymentGraceSeconds) {
     throw new Error('paymentAttemptStaleSeconds must not exceed paymentGraceSeconds');
   }

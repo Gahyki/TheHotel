@@ -278,7 +278,13 @@ describe('routing and envelopes', () => {
   it('serves reviews and the calendar of the property the slug names', async () => {
     vi.mocked(property.listReviews).mockResolvedValue([]);
     vi.mocked(calendar.getPropertyCalendar).mockResolvedValue([
-      { date: '2028-02-29', roomTypeIds: ['r1'], fromNightly: 33_000 } as never,
+      {
+        date: '2028-02-29',
+        roomTypeIds: ['r1'],
+        fromNightly: 30_000,
+        fromNightlyTax: 3_000,
+        taxIncluded: false,
+      } as never,
     ]);
     const { handle } = api();
     const reviews = await handle(get('/properties/example-bay-suites/reviews?limit=5&order=top'));
@@ -293,7 +299,15 @@ describe('routing and envelopes', () => {
     );
     expect(nights.status).toBe(200);
     expect(await json(nights)).toEqual({
-      data: [{ date: '2028-02-29', roomTypeIds: ['r1'], fromNightly: 33_000 }],
+      data: [
+        {
+          date: '2028-02-29',
+          roomTypeIds: ['r1'],
+          fromNightly: 30_000,
+          fromNightlyTax: 3_000,
+          taxIncluded: false,
+        },
+      ],
     });
     expect(calendar.getPropertyCalendar).toHaveBeenCalledWith(deps, {
       propertyId: PROPERTY_ID,
@@ -874,7 +888,11 @@ describe('holds and bookings', () => {
 
   it('passes a null client key when the cap is off', async () => {
     vi.mocked(holds.createHold).mockResolvedValue({ id: HOLD_ID } as never);
-    const off = createHotelDeps({ db: fakeDb, clock: createTestClock() });
+    const off = createHotelDeps({
+      db: fakeDb,
+      clock: createTestClock(),
+      settings: { paymentMethods: ['card'] },
+    });
     await api({ deps: off }).handle(
       send('POST', '/holds', holdBody, { 'x-client-ip': '203.0.113.7' }),
     );

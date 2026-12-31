@@ -20,8 +20,9 @@ const MAX_CALENDAR_NIGHTS = 92;
 
 /**
  * One entry per night of [from, to): the room types open for the occupancy and the lowest nightly
- * "from" price, in the property's currency. Today and the horizon are the property's own (its
- * zone). Read-only, like getAvailability (expired holds do not count). Throws PROPERTY_NOT_FOUND,
+ * "from" price as the property enters it, with its tax beside it, in the property's currency; the
+ * site decides whether to show it with or without the tax. Today and the horizon are the
+ * property's own (its zone). Read-only, like getAvailability (expired holds do not count). Throws PROPERTY_NOT_FOUND,
  * OCCUPANCY_INVALID, and VALIDATION_FAILED (issue on `to`) when to is not after from or the range
  * exceeds 92 nights.
  */
@@ -72,23 +73,23 @@ export async function getPropertyCalendar(
     rounding: property.taxRounding,
   };
   const lastCheckIn = addDays(today, deps.settings.bookingHorizonDays);
+  const taxIncluded = tax.included;
   return eachNight(range).map((date): PropertyCalendarNight => {
     if (compareIsoDates(date, today) < 0 || compareIsoDates(date, lastCheckIn) > 0) {
-      return { date, roomTypeIds: [], fromNightly: null };
+      return { date, roomTypeIds: [], fromNightly: null, fromNightlyTax: null, taxIncluded };
     }
     const open = roomTypes.filter(
       (room) => (freeByRoom.get(room.id)?.get(date) ?? 0) >= occupancy.rooms,
     );
-    const prices = open.flatMap((room) =>
-      room.ratePlans.map((plan) => {
-        const rate = nightlyRate(plan, date);
-        return tax.included ? rate : rate + computeTax(rate, tax);
-      }),
-    );
+    const rates = open.flatMap((room) => room.ratePlans.map((plan) => nightlyRate(plan, date)));
+    // computeTax never falls as the rate rises, so the lowest rate also has the lowest tax.
+    const fromNightly = rates.length > 0 ? Math.min(...rates) : null;
     return {
       date,
       roomTypeIds: open.map((room) => room.id),
-      fromNightly: prices.length > 0 ? Math.min(...prices) : null,
+      fromNightly,
+      fromNightlyTax: fromNightly === null ? null : computeTax(fromNightly, tax),
+      taxIncluded,
     };
   });
 }

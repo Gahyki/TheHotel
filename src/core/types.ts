@@ -116,7 +116,28 @@ export const BOOKING_CANCELLATION_CODES = [
 ] as const;
 export type BookingCancellationCode = (typeof BOOKING_CANCELLATION_CODES)[number];
 export type FeeKind = 'per_stay' | 'per_night' | 'per_guest_night';
-export type NameScript = 'latin' | 'han' | 'kana' | 'hangul' | 'mixed' | 'other';
+/**
+ * The ISO 15924 code of the script a name is written in, as detectNameScript gives it: 'Latn',
+ * 'Cyrl', 'Arab', 'Deva', 'Thai', 'Hang', 'Hani', ..., ISO 15924's code for a mix it names (Jpan,
+ * Kore, Hrkt, Hanb), or Zyyy (undetermined) for any other mix.
+ */
+export type NameScript = string;
+
+/**
+ * Which name parts a site asks a guest for (settings.guestNames). latinForm 'required': every name
+ * part not in Latin script needs a Latin-script form too (for a site whose guests must match a
+ * passport, say); 'optional': a Latin form is kept when given and never asked for. familyName
+ * 'optional': a guest with one name books with the given name alone.
+ */
+export interface GuestNameRules {
+  latinForm: 'required' | 'optional';
+  familyName: 'required' | 'optional';
+}
+
+export const DEFAULT_GUEST_NAME_RULES: GuestNameRules = {
+  latinForm: 'optional',
+  familyName: 'required',
+};
 
 /** One window of a cancellation policy: cancelling at least `hoursBeforeCheckIn` before check-in costs `chargeBasisPoints` (1/100 of a percent) of the total. */
 export interface CancellationRule {

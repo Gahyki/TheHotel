@@ -26,10 +26,12 @@ export function sameText(text: string, locales: readonly string[] = ['en']): Loc
 }
 
 /**
- * The fixtures' default zone when none is given: a fixed UTC+9 with no daylight saving and no
- * country, so test instants read simply (15:00 local is 06:00Z). Pass timezone for any other.
+ * The fixtures' default zone when none is given: a fixed UTC+12 with no daylight saving and no
+ * country, chosen only so the local date runs ahead of the UTC date for half of each day (at
+ * FIXED_NOW it is already the 25th there and still the 24th in UTC), which catches code that
+ * reads a date in UTC by mistake. 15:00 local is 03:00Z. Pass timezone for any other.
  */
-export const FIXTURE_TIME_ZONE = 'Etc/GMT-9';
+export const FIXTURE_TIME_ZONE = 'Etc/GMT-12';
 /** The fixtures' default currency (two minor-unit digits): amounts are cents. */
 export const FIXTURE_CURRENCY = 'USD';
 
@@ -159,8 +161,8 @@ export interface PropertyFixtureOptions {
   rules?: CancellationRule[];
   /**
    * Replaces generated property fields: names, address, location, zone (FIXTURE_TIME_ZONE by
-   * default), check-in and check-out times, currency (FIXTURE_CURRENCY) and tax (10% added on top,
-   * rounded down, named "Tax").
+   * default), check-in and check-out times, currency (FIXTURE_CURRENCY) and tax (an arbitrary 10%
+   * added on top, half rounded up, named "Tax").
    */
   property?: Partial<Omit<PropertyFixture['property'], 'id' | 'slug' | 'region' | 'area'>>;
   /** Per tier code: that tier's room type, beds included (two double beds unless given). */
@@ -281,7 +283,7 @@ export function buildPropertyFixture(options: PropertyFixtureOptions = {}): Prop
       taxName: sameText('Tax'),
       taxBasisPoints: 1000,
       pricesIncludeTax: false,
-      taxRounding: 'floor',
+      taxRounding: 'half_up',
       ...options.property,
       region: region.code,
       area: area.code,

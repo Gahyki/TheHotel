@@ -151,7 +151,7 @@ describeDb('eraseProfile', (database) => {
     const second = await book(db, 2, who, confirmedAt);
     const profileId = first.guestProfileId;
     await db.orm.public.GuestProfile.where({ id: profileId }).updateFirst({
-      nameScript: 'han',
+      nameScript: 'Hani',
       marketingEmailConsent: true,
       marketingEmailConsentAt: confirmedAt,
     });

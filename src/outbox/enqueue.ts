@@ -60,17 +60,29 @@ export function greetingName(booking: MessageSource['booking']): string {
 }
 
 /**
- * The address for a reader of `locale`: the property's own form for that language (addressForms,
- * e.g. a romanized one under "en"), else the address as the country writes it, on one line.
+ * The address on one line for a reader of `locale`: the property's own form for that language
+ * (addressForms, e.g. a romanized one under "en"), else the site's settings.formatPropertyAddress,
+ * else formatAddress in DEFAULT_ADDRESS_ORDER (lines, locality, area, postal code: a neutral order,
+ * not any country's).
  */
-export function addressFor(address: PropertyAddress, locale: Locale, i18n: I18n): string {
-  return i18n.localizeIfPresent(address.forms, locale) ?? formatAddress(address);
+export function addressFor(
+  address: PropertyAddress,
+  locale: Locale,
+  i18n: I18n,
+  format: HotelSettings['formatPropertyAddress'] = null,
+): string {
+  return (
+    i18n.localizeIfPresent(address.forms, locale) ??
+    format?.(address, locale) ??
+    formatAddress(address)
+  );
 }
 
 export function buildBookingMessagePayload(
   kind: MessageKind,
   source: MessageSource,
   i18n: I18n,
+  formatPropertyAddress: HotelSettings['formatPropertyAddress'] = null,
 ): BookingMessagePayload {
   const { booking, property } = source;
   const { locale, quote } = booking;
@@ -93,7 +105,7 @@ export function buildBookingMessagePayload(
     locale,
     guestName: greetingName(booking),
     propertyName: localize(property.name),
-    propertyAddress: addressFor(property.address, locale, i18n),
+    propertyAddress: addressFor(property.address, locale, i18n, formatPropertyAddress),
     roomTypeName: localize(source.roomTypeName),
     checkIn: booking.checkIn,
     checkOut: booking.checkOut,
@@ -128,7 +140,7 @@ export function buildBookingMessagePayload(
 export async function enqueueBookingMessage(
   tx: HotelTx,
   input: { kind: MessageKind; bookingId: string; now: Date },
-  settings: Pick<HotelSettings, 'i18n'>,
+  settings: Pick<HotelSettings, 'i18n'> & Partial<Pick<HotelSettings, 'formatPropertyAddress'>>,
 ): Promise<void> {
   const orm = tx.orm.public;
   const booking = await orm.Booking.where({ id: input.bookingId }).first();
@@ -160,6 +172,7 @@ export async function enqueueBookingMessage(
       roomTypeName: textOf(roomType.name),
     },
     i18nFor(settings),
+    settings.formatPropertyAddress,
   );
   await orm.OutboundMessage.createAndCount(
     [

@@ -54,11 +54,11 @@ describe('client key', () => {
       expect(() => clientKeyFor(headers, { clientIpHeader: 'x-real-ip', clientKeySecret })).toThrow(
         /clientKeySecret/,
       );
-      expect(() => resolveSettings({ clientIpHeader: 'x-real-ip', clientKeySecret })).toThrow(
-        /clientKeySecret/,
-      );
+      expect(() =>
+        resolveSettings({ paymentMethods: ['card'], clientIpHeader: 'x-real-ip', clientKeySecret }),
+      ).toThrow(/clientKeySecret/);
     }
-    expect(resolveSettings(settings).clientKeySecret).toBe(secret);
-    expect(resolveSettings().clientIpHeader).toBeNull();
+    expect(resolveSettings({ ...settings, paymentMethods: ['card'] }).clientKeySecret).toBe(secret);
+    expect(resolveSettings({ paymentMethods: ['card'] }).clientIpHeader).toBeNull();
   });
 });

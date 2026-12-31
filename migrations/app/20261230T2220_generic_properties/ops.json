@@ -4572,36 +4572,6 @@
     ]
   },
   {
-    "id": "fillStoredKey.Booking.priceBreakdown.$.taxIncluded",
-    "label": "Fill key \"taxIncluded\" at path \"$\" in column \"priceBreakdown\" of \"Booking\"",
-    "operationClass": "widening",
-    "target": {
-      "id": "postgres",
-      "details": {
-        "schema": "public",
-        "objectType": "column",
-        "name": "priceBreakdown",
-        "table": "Booking"
-      }
-    },
-    "precheck": [],
-    "execute": [
-      {
-        "description": "fill key \"taxIncluded\" at path \"$\" in column \"priceBreakdown\" of \"Booking\" in every object that lacks it or holds JSON null there",
-        "sql": "UPDATE \"public\".\"Booking\" SET \"priceBreakdown\" = CASE WHEN jsonb_typeof((\"priceBreakdown\"::jsonb)) = 'object' AND coalesce((\"priceBreakdown\"::jsonb) -> 'taxIncluded', 'null'::jsonb) = 'null'::jsonb THEN (\"priceBreakdown\"::jsonb) || jsonb_build_object('taxIncluded', $1::jsonb) ELSE (\"priceBreakdown\"::jsonb) END WHERE jsonb_path_exists((\"priceBreakdown\"::jsonb), 'strict $ ? (@.type() == \"object\" && !(exists(@.keyvalue() ? (@.key == \"taxIncluded\" && @.value.type() != \"null\"))))')",
-        "params": [
-          "false"
-        ]
-      }
-    ],
-    "postcheck": [
-      {
-        "description": "verify every object at path \"$\" in column \"priceBreakdown\" of \"Booking\" has key \"taxIncluded\"",
-        "sql": "SELECT NOT EXISTS (SELECT 1 FROM \"public\".\"Booking\" WHERE jsonb_path_exists((\"priceBreakdown\"::jsonb), 'strict $ ? (@.type() == \"object\" && !(exists(@.keyvalue() ? (@.key == \"taxIncluded\" && @.value.type() != \"null\"))))')) AS result"
-      }
-    ]
-  },
-  {
     "id": "replaceStoredValue.Booking.priceBreakdown.$.version.1",
     "label": "Replace value 1 with 2 at path \"$.version\" in column \"priceBreakdown\" of \"Booking\"",
     "operationClass": "widening",
@@ -4960,6 +4930,120 @@
     ]
   },
   {
+    "id": "replaceStoredValue.OutboundMessage.payload.$.version.1",
+    "label": "Replace value 1 with 2 at path \"$.version\" in column \"payload\" of \"OutboundMessage\"",
+    "operationClass": "widening",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "payload",
+        "table": "OutboundMessage"
+      }
+    },
+    "precheck": [],
+    "execute": [
+      {
+        "description": "replace value 1 with 2 at path \"$.version\" in column \"payload\" of \"OutboundMessage\"",
+        "sql": "UPDATE \"public\".\"OutboundMessage\" SET \"payload\" = CASE WHEN jsonb_typeof((\"payload\"::jsonb)) = 'object' AND (\"payload\"::jsonb) -> 'version' = $1::jsonb THEN jsonb_set((\"payload\"::jsonb), ARRAY['version'], $2::jsonb) ELSE (\"payload\"::jsonb) END WHERE jsonb_path_exists((\"payload\"::jsonb), 'strict $ ? (@.type() == \"object\" && exists(@.keyvalue() ? (@.key == \"version\" && @.value == $v)))', jsonb_build_object('v', $1::jsonb))",
+        "params": [
+          "1",
+          "2"
+        ]
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify no row holds value 1 at path \"$.version\" in column \"payload\" of \"OutboundMessage\"",
+        "sql": "SELECT NOT EXISTS (SELECT 1 FROM \"public\".\"OutboundMessage\" WHERE jsonb_path_exists((\"payload\"::jsonb), 'strict $ ? (@.type() == \"object\" && exists(@.keyvalue() ? (@.key == \"version\" && @.value == $v)))', jsonb_build_object('v', $1::jsonb))) AS result",
+        "params": [
+          "1"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "fillStoredKey.Booking.priceBreakdown.$.taxIncluded",
+    "label": "Fill key \"taxIncluded\" at path \"$\" in column \"priceBreakdown\" of \"Booking\"",
+    "operationClass": "widening",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "priceBreakdown",
+        "table": "Booking"
+      }
+    },
+    "precheck": [],
+    "execute": [
+      {
+        "description": "fill key \"taxIncluded\" at path \"$\" in column \"priceBreakdown\" of \"Booking\" in every object that lacks it or holds JSON null there",
+        "sql": "UPDATE \"public\".\"Booking\" SET \"priceBreakdown\" = CASE WHEN jsonb_typeof((\"priceBreakdown\"::jsonb)) = 'object' AND coalesce((\"priceBreakdown\"::jsonb) -> 'taxIncluded', 'null'::jsonb) = 'null'::jsonb THEN (\"priceBreakdown\"::jsonb) || jsonb_build_object('taxIncluded', $1::jsonb) ELSE (\"priceBreakdown\"::jsonb) END WHERE jsonb_path_exists((\"priceBreakdown\"::jsonb), 'strict $ ? (@.type() == \"object\" && !(exists(@.keyvalue() ? (@.key == \"taxIncluded\" && @.value.type() != \"null\"))))')",
+        "params": [
+          "false"
+        ]
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify every object at path \"$\" in column \"priceBreakdown\" of \"Booking\" has key \"taxIncluded\"",
+        "sql": "SELECT NOT EXISTS (SELECT 1 FROM \"public\".\"Booking\" WHERE jsonb_path_exists((\"priceBreakdown\"::jsonb), 'strict $ ? (@.type() == \"object\" && !(exists(@.keyvalue() ? (@.key == \"taxIncluded\" && @.value.type() != \"null\"))))')) AS result"
+      }
+    ]
+  },
+  {
+    "id": "dropCheckConstraint.OutboundMessage.outbound_message_redacted_f6da5753",
+    "label": "Drop check constraint \"outbound_message_redacted_f6da5753\" on \"OutboundMessage\"",
+    "operationClass": "widening",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "checkConstraint",
+        "name": "outbound_message_redacted_f6da5753",
+        "table": "OutboundMessage"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure constraint \"outbound_message_redacted_f6da5753\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "outbound_message_redacted_f6da5753",
+          "public",
+          "\"public\".\"OutboundMessage\""
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "constraint \"outbound_message_redacted_f6da5753\" on \"OutboundMessage\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "drop check constraint \"outbound_message_redacted_f6da5753\"",
+        "sql": "ALTER TABLE \"public\".\"OutboundMessage\" DROP CONSTRAINT \"outbound_message_redacted_f6da5753\""
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify constraint \"outbound_message_redacted_f6da5753\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "outbound_message_redacted_f6da5753",
+          "public",
+          "\"public\".\"OutboundMessage\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "constraint \"outbound_message_redacted_f6da5753\" on \"OutboundMessage\""
+        }
+      }
+    ]
+  },
+  {
     "id": "fillStoredKey.OutboundMessage.payload.$.taxIncluded",
     "label": "Fill key \"taxIncluded\" at path \"$\" in column \"payload\" of \"OutboundMessage\"",
     "operationClass": "widening",
@@ -4990,35 +5074,84 @@
     ]
   },
   {
-    "id": "replaceStoredValue.OutboundMessage.payload.$.version.1",
-    "label": "Replace value 1 with 2 at path \"$.version\" in column \"payload\" of \"OutboundMessage\"",
-    "operationClass": "widening",
+    "id": "data_migration.keep-redacted-OutboundMessage-payload-empty",
+    "label": "Data transform: keep-redacted-OutboundMessage-payload-empty",
+    "operationClass": "data",
     "target": {
-      "id": "postgres",
-      "details": {
-        "schema": "public",
-        "objectType": "column",
-        "name": "payload",
-        "table": "OutboundMessage"
-      }
+      "id": "postgres"
     },
-    "precheck": [],
+    "precheck": [
+      {
+        "description": "Check keep-redacted-OutboundMessage-payload-empty has work to do",
+        "sql": "SELECT EXISTS (SELECT \"id\" AS \"id\" FROM \"public\".\"OutboundMessage\" WHERE (\"OutboundMessage\".\"redactedAt\" IS NOT NULL AND \"OutboundMessage\".\"payload\" != $1::jsonb) LIMIT 1) AS ok",
+        "params": [
+          "{}"
+        ]
+      }
+    ],
     "execute": [
       {
-        "description": "replace value 1 with 2 at path \"$.version\" in column \"payload\" of \"OutboundMessage\"",
-        "sql": "UPDATE \"public\".\"OutboundMessage\" SET \"payload\" = CASE WHEN jsonb_typeof((\"payload\"::jsonb)) = 'object' AND (\"payload\"::jsonb) -> 'version' = $1::jsonb THEN jsonb_set((\"payload\"::jsonb), ARRAY['version'], $2::jsonb) ELSE (\"payload\"::jsonb) END WHERE jsonb_path_exists((\"payload\"::jsonb), 'strict $ ? (@.type() == \"object\" && exists(@.keyvalue() ? (@.key == \"version\" && @.value == $v)))', jsonb_build_object('v', $1::jsonb))",
+        "description": "Run keep-redacted-OutboundMessage-payload-empty",
+        "sql": "UPDATE \"public\".\"OutboundMessage\" SET \"payload\" = $1::jsonb WHERE (\"OutboundMessage\".\"redactedAt\" IS NOT NULL AND \"OutboundMessage\".\"payload\" != $2::jsonb)",
         "params": [
-          "1",
-          "2"
+          "{}",
+          "{}"
         ]
       }
     ],
     "postcheck": [
       {
-        "description": "verify no row holds value 1 at path \"$.version\" in column \"payload\" of \"OutboundMessage\"",
-        "sql": "SELECT NOT EXISTS (SELECT 1 FROM \"public\".\"OutboundMessage\" WHERE jsonb_path_exists((\"payload\"::jsonb), 'strict $ ? (@.type() == \"object\" && exists(@.keyvalue() ? (@.key == \"version\" && @.value == $v)))', jsonb_build_object('v', $1::jsonb))) AS result",
+        "description": "Verify keep-redacted-OutboundMessage-payload-empty resolved all violations",
+        "sql": "SELECT NOT EXISTS (SELECT \"id\" AS \"id\" FROM \"public\".\"OutboundMessage\" WHERE (\"OutboundMessage\".\"redactedAt\" IS NOT NULL AND \"OutboundMessage\".\"payload\" != $1::jsonb) LIMIT 1) AS ok",
         "params": [
-          "1"
+          "{}"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "checkConstraint.OutboundMessage.outbound_message_redacted_f6da5753",
+    "label": "Add check constraint \"outbound_message_redacted_f6da5753\" on \"OutboundMessage\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "checkConstraint",
+        "name": "outbound_message_redacted_f6da5753",
+        "table": "OutboundMessage"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure constraint \"outbound_message_redacted_f6da5753\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "outbound_message_redacted_f6da5753",
+          "public",
+          "\"public\".\"OutboundMessage\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "constraint \"outbound_message_redacted_f6da5753\" on \"OutboundMessage\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add check constraint \"outbound_message_redacted_f6da5753\"",
+        "sql": "ALTER TABLE \"public\".\"OutboundMessage\" ADD CONSTRAINT \"outbound_message_redacted_f6da5753\" CHECK (\"redactedAt\" IS NULL OR (\"toEmail\" IS NULL AND \"payload\" = '{}'::jsonb))"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify check constraint \"outbound_message_redacted_f6da5753\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4)) AS \"result\"",
+        "params": [
+          "outbound_message_redacted_f6da5753",
+          "public",
+          "\"public\".\"OutboundMessage\"",
+          "c"
         ]
       }
     ]
@@ -5139,7 +5272,7 @@
         "sql": "UPDATE \"public\".\"Booking\" SET \"currency\" = $1, \"updatedAt\" = $2 WHERE \"Booking\".\"currency\" IS NULL",
         "params": [
           "JPY",
-          "2026-12-30T22:21:21.600Z"
+          "2026-12-31T00:06:10.607Z"
         ]
       }
     ],
@@ -5303,7 +5436,7 @@
         "sql": "UPDATE \"public\".\"Property\" SET \"countryCode\" = $1, \"updatedAt\" = $2 WHERE \"Property\".\"countryCode\" IS NULL",
         "params": [
           "JP",
-          "2026-12-30T22:21:21.602Z"
+          "2026-12-31T00:06:10.609Z"
         ]
       }
     ],
@@ -5467,7 +5600,7 @@
         "sql": "UPDATE \"public\".\"Property\" SET \"currency\" = $1, \"updatedAt\" = $2 WHERE \"Property\".\"currency\" IS NULL",
         "params": [
           "JPY",
-          "2026-12-30T22:21:21.602Z"
+          "2026-12-31T00:06:10.609Z"
         ]
       }
     ],
@@ -5631,7 +5764,7 @@
         "sql": "UPDATE \"public\".\"Property\" SET \"taxName\" = $1::jsonb, \"updatedAt\" = $2 WHERE \"Property\".\"taxName\" IS NULL",
         "params": [
           "{\"en\":\"Tax\"}",
-          "2026-12-30T22:21:21.603Z"
+          "2026-12-31T00:06:10.609Z"
         ]
       }
     ],
@@ -5795,7 +5928,7 @@
         "sql": "UPDATE \"public\".\"Property\" SET \"taxRounding\" = $1, \"updatedAt\" = $2 WHERE \"Property\".\"taxRounding\" IS NULL",
         "params": [
           "floor",
-          "2026-12-30T22:21:21.603Z"
+          "2026-12-31T00:06:10.609Z"
         ]
       }
     ],
@@ -5904,7 +6037,7 @@
     "execute": [
       {
         "description": "alter type of \"addressForms\" to jsonb",
-        "sql": "ALTER TABLE \"public\".\"Property\" ALTER COLUMN \"addressForms\" TYPE jsonb USING jsonb_build_object('en', \"addressForms\")",
+        "sql": "ALTER TABLE \"public\".\"Property\" ALTER COLUMN \"addressForms\" TYPE jsonb USING jsonb_build_object('en', \"addressForms\", 'ko', \"addressForms\", 'ja', '〒' || \"postalCode\" || ' ' || \"administrativeArea\" || \"locality\" || \"addressLine1\" || coalesce(' ' || \"addressLine2\", ''), 'zh-CN', '〒' || \"postalCode\" || ' ' || \"administrativeArea\" || \"locality\" || \"addressLine1\" || coalesce(' ' || \"addressLine2\", ''), 'zh-TW', '〒' || \"postalCode\" || ' ' || \"administrativeArea\" || \"locality\" || \"addressLine1\" || coalesce(' ' || \"addressLine2\", ''))",
         "meta": {
           "convertedColumn": {
             "table": "Property",

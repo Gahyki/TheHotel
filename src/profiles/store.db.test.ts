@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { HotelError } from '../core/errors.ts';
-import { resolveSettings } from '../core/settings.ts';
+import { type HotelSettings, resolveSettings } from '../core/settings.ts';
 import { createHotelDb, type HotelDb } from '../db/client.ts';
 import { runTransaction } from '../db/tx.ts';
 import { createTestClock } from '../testing/clock.ts';
@@ -60,7 +60,7 @@ describeDb('guest profiles', (database) => {
         email: 'wang@example.com',
         givenName: '小明',
         familyName: '王',
-        nameScript: 'han',
+        nameScript: 'Hani',
         givenNameLatin: 'Xiaoming',
         familyNameLatin: 'Wang',
         phoneE164: '+8613800138000',
@@ -182,7 +182,7 @@ describeDb('guest profiles', (database) => {
         email: 'refresh@example.com',
         givenName: 'Ming',
         familyName: 'Wong',
-        nameScript: 'latin',
+        nameScript: 'Latn',
         givenNameLatin: 'Ming',
         familyNameLatin: 'Wong',
         phoneE164: '+886912345678',
@@ -354,7 +354,7 @@ describeDb('guest profiles', (database) => {
       expect(updated).toMatchObject({
         givenName: '美玲',
         familyName: '王',
-        nameScript: 'han',
+        nameScript: 'Hani',
         givenNameLatin: 'Meiling',
         familyNameLatin: 'Wang',
         phoneE164: '+886912345678',
@@ -365,12 +365,21 @@ describeDb('guest profiles', (database) => {
       expect(await getProfile(deps(), created.id)).toEqual(updated);
       expect(await updateProfile(deps(), created.id, {})).toEqual(updated);
 
-      const refused = await updateProfile(deps(), created.id, {
-        familyName: '李',
-        phoneE164: 'garbage',
-      }).catch((error: unknown) => error);
-      expect(refused).toBeInstanceOf(HotelError);
-      expect((refused as HotelError).details.issues).toEqual([
+      const patch = { familyName: '李', phoneE164: 'garbage' };
+      const issues = async (settings: Partial<HotelSettings>) => {
+        const refused = await updateProfile(
+          { ...deps(), settings: resolveSettings({ ...TEST_SETTINGS, ...settings }) },
+          created.id,
+          patch,
+        ).catch((error: unknown) => error);
+        expect(refused).toBeInstanceOf(HotelError);
+        return (refused as HotelError).details.issues;
+      };
+      // The site's name rules decide whether the new family name needs a Latin form.
+      expect(await issues({})).toEqual([{ path: 'phoneE164', code: 'PHONE_INVALID' }]);
+      expect(
+        await issues({ guestNames: { latinForm: 'required', familyName: 'required' } }),
+      ).toEqual([
         { path: 'familyNameLatin', code: 'NAME_ROMANIZATION_REQUIRED' },
         { path: 'phoneE164', code: 'PHONE_INVALID' },
       ]);

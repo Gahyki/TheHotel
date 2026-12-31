@@ -19,8 +19,11 @@ export const TEST_PAYMENT_METHODS: readonly PaymentMethod[] = [
   'app_wallet',
 ];
 
-/** Settings for createHotelDeps or resolveSettings in tests; spread before your own overrides. */
-export const TEST_SETTINGS: Partial<HotelSettings> = {
+/**
+ * Settings for createHotelDeps or resolveSettings in tests (spread before your own overrides), and
+ * the site options of seedDemoData.
+ */
+export const TEST_SETTINGS: Pick<HotelSettings, 'i18n' | 'paymentMethods'> = {
   i18n: TEST_I18N,
   paymentMethods: TEST_PAYMENT_METHODS,
 };
