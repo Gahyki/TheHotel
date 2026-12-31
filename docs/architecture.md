@@ -338,14 +338,19 @@ keeps its rooms until it may be sent again.
      past `paidAmount`), else by the attempt's.
    - action_required: the attempt becomes `requires_action` with its action; the booking stays
      pending. The guest's return (`retryPayment`, which asks `retrieve`) or the resolver settles it.
-   - declined: the booking stays `pending` and the hold is kept until it expires; the guest may try
-     again, with any method, as a new attempt with a new key: `retryPayment` with a `payment` whose
-     token is not the declined attempt's (that token again is a resent request and gets the decline
-     back, as does a retry without `payment`). After `maxPaymentDeclines` declines the booking is
-     cancelled (`attempts_exhausted`) and the hold released. The `declined` and `pending` answers
-     carry `payBefore`: the hold's expiry, or `paymentAttemptStaleSeconds` before the
-     `paymentDeadline` when that is sooner, the last moment a new attempt or resend is sure to be
-     sent (`action_required` carries the hold's expiry).
+   - declined: the booking stays `pending` and the hold is kept until `payBefore`; the guest may
+     try again, with any method, as a new attempt with a new key: `retryPayment` with a `payment`
+     whose token is not the declined attempt's (that token again is a resent request and gets the
+     decline back, as does a retry without `payment`). After `maxPaymentDeclines` declines the
+     booking is cancelled (`attempts_exhausted`) and the hold released. The `declined` and
+     `pending` answers carry `payBefore`: the hold's expiry, or `paymentAttemptStaleSeconds` before
+     the `paymentDeadline` when that is sooner, the last moment a new attempt or resend is sure to
+     be sent (`action_required` carries the hold's expiry). A payment grace may have kept the hold
+     to the deadline for the call; once it is declined nothing is in flight, so the transaction
+     that records the decline (Hold row, then the hold's days) ends the hold and its unreleased
+     rows by `payBefore`, and its rooms are back on sale from then, even when the decline came
+     after it. A `pending` answer keeps the hold to its expiry, which a resend sent by `payBefore`
+     needs while in flight.
    - timeout or retryable error: the booking stays `pending` and the hold is kept. A retry first asks
      the provider (`retrieve`) and otherwise resends the same request (key, method, amount and the
      token stored with the attempt), so a payment that did go through is never charged twice.

@@ -454,7 +454,8 @@ uses it carries every language's messages, whatever the site lists (about 23 KB 
   An authorize is sent only while `paymentAttemptStaleSeconds` are left before then, so a payment
   in flight keeps its rooms until it answers; closer to it the booking is cancelled
   (`hold_expired`). Every `action_required`, `declined` and `pending` answer carries `payBefore`,
-  the last moment the guest is sure to finish paying (it can come before `holdExpiresAt`): end a
+  the last moment the guest is sure to finish paying (a `pending` one's can come before
+  `holdExpiresAt`; after a decline the hold ends there and its rooms are back on sale): end a
   checkout countdown there.
 - `paymentDescription`: the text every authorize of a booking carries (often on the guest's
   statement), from its reference, property name and dates; worked out once and stored. Without it,

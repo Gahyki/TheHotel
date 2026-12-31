@@ -179,20 +179,21 @@ export type PlaceBookingResult<TBooking = BookingView> =
       payBefore: Date;
     }
   /**
-   * Hold kept until it expires (never extended past the booking's paymentDeadline); another
-   * attempt, any method, may follow: retryPayment with a payment whose token is new.
+   * Hold kept until payBefore; another attempt, any method, may follow: retryPayment with a
+   * payment whose token is new.
    */
   | {
       outcome: 'declined';
       booking: TBooking;
       declineCode: DeclineCode;
       attemptsLeft: number;
+      /** As payBefore: a decline ends the hold there; its rooms are on sale from then. */
       holdExpiresAt: Date;
       /**
-       * The last moment a retry is sure to reach the provider: holdExpiresAt, or
-       * paymentAttemptStaleSeconds before the booking's paymentDeadline when that is sooner. After
-       * it, a retry that has to send a payment may find the rooms gone or the deadline too near
-       * for the call, and then cancels the booking (hold_expired).
+       * The last moment a retry is sure to reach the provider: the hold's expiry, never later than
+       * paymentAttemptStaleSeconds before the booking's paymentDeadline. After it, a retry that has
+       * to send a payment may find the rooms gone or the deadline too near for the call, and then
+       * cancels the booking (hold_expired).
        */
       payBefore: Date;
     }
@@ -201,8 +202,14 @@ export type PlaceBookingResult<TBooking = BookingView> =
       outcome: 'pending';
       booking: TBooking;
       reason: 'timeout' | 'provider_error';
+      /** Never past the paymentDeadline; may outlast payBefore, for a resend's call in flight. */
       holdExpiresAt: Date;
-      /** As on 'declined'. */
+      /**
+       * The last moment a retry is sure to reach the provider: holdExpiresAt, or
+       * paymentAttemptStaleSeconds before the booking's paymentDeadline when that is sooner. After
+       * it, a retry that has to send the payment again may find the rooms gone or the deadline too
+       * near for the call, and then cancels the booking (hold_expired).
+       */
       payBefore: Date;
     }
   /** Terminal: the booking is cancelled and its rooms released; reason is its cancellation code. */

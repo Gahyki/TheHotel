@@ -36,6 +36,7 @@ import { parsePayment, parseProviderReturn } from './inputs.ts';
 import { type BookingRow, loadBookingRow, withBookingLocked } from './records.ts';
 import { generateBookingReference } from './reference.ts';
 import {
+  lastSendAt,
   newTally,
   type PayContext,
   PortCallRejected,
@@ -83,7 +84,7 @@ export function answerFor(
       payBefore: holdExpiresAt,
     };
   }
-  const lastSend = paymentDeadline.getTime() - settings.paymentAttemptStaleSeconds * 1000;
+  const lastSend = lastSendAt(paymentDeadline, settings).getTime();
   const open = { holdExpiresAt, payBefore: new Date(Math.min(holdExpiresAt.getTime(), lastSend)) };
   if (last?.status === 'declined') {
     const declineCode = (DECLINE_CODES as readonly string[]).includes(last.declineCode ?? '')
@@ -257,9 +258,10 @@ async function openBooking(
  * Then authorize outside any transaction with key paymentIdempotencyKey(bookingId, 'authorize', n).
  * success: confirm (conversion protocol, profile refresh, confirmation email), then capture unless
  * the authorize reported 'captured'. action_required: booking pending, hold kept.
- * declined: hold kept; the declined attempt after settings.maxPaymentDeclines - 1 cancels the
- * booking (attempts_exhausted) and releases the hold. timeout / retryable error: booking pending,
- * hold kept. Non-retryable error: the booking is cancelled (provider_error) and the hold released.
+ * declined: hold kept until payBefore (a decline ends it by paymentAttemptStaleSeconds before the
+ * paymentDeadline); the declined attempt after settings.maxPaymentDeclines - 1 cancels the booking
+ * (attempts_exhausted) and releases the hold. timeout / retryable error: booking pending, hold
+ * kept. Non-retryable error: the booking is cancelled (provider_error) and the hold released.
  * Attempt status changes are compare-and-set (`WHERE status = <expected>`): one settler wins.
  * A port call that rejects counts as a retryable error (adapter_rejected), here and in
  * retryPayment, so the answer comes from the booking.

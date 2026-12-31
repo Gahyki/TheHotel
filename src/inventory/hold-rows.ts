@@ -93,11 +93,27 @@ export async function extendHoldForPayment(
   const wanted = Math.min(now.getTime() + settings.paymentGraceSeconds * 1000, deadline.getTime());
   const until = new Date(Math.max(hold.expiresAt.getTime(), wanted));
   if (until.getTime() - now.getTime() < settings.paymentAttemptStaleSeconds * 1000) return null;
+  await setHoldExpiry(tx, hold.id, until);
+  return until;
+}
+
+/**
+ * After a decline, with the Hold row locked: locks the hold's days, then ends the hold and its
+ * unreleased hold rows by `lastSend` where they last longer (a payment grace kept them for a call
+ * that is no longer in flight), so the rooms are back on sale by the payBefore the guest is given.
+ */
+export async function endHoldByLastSend(tx: HotelTx, hold: HoldRow, lastSend: Date): Promise<void> {
+  await lockHoldDays(tx, hold);
+  const until = new Date(Math.min(hold.expiresAt.getTime(), lastSend.getTime()));
+  await setHoldExpiry(tx, hold.id, until);
+}
+
+/** With the hold's days locked: the hold and its unreleased hold rows expire at `until`. */
+async function setHoldExpiry(tx: HotelTx, holdId: string, until: Date): Promise<void> {
   await tx.orm.public.NightAllocation.where({
-    holdId: hold.id,
+    holdId,
     releasedAt: null,
     bookingId: null,
   }).updateAndCount({ expiresAt: until });
-  await tx.orm.public.Hold.where({ id: hold.id }).updateAndCount({ expiresAt: until });
-  return until;
+  await tx.orm.public.Hold.where({ id: holdId }).updateAndCount({ expiresAt: until });
 }

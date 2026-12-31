@@ -1530,13 +1530,10 @@ describeDb('placeBooking and retryPayment', (database) => {
         bookingId,
         payment: { method: 'card', token: 'tok_2' },
       });
-      // The hold now lasts to the paymentDeadline; a send needs paymentAttemptStaleSeconds of it.
+      // The send kept the hold to the paymentDeadline; the decline ends it where a send still has
+      // paymentAttemptStaleSeconds.
       const payBefore = new Date(deadline - 120_000);
-      expect(declined).toMatchObject({
-        outcome: 'declined',
-        holdExpiresAt: new Date(deadline),
-        payBefore,
-      });
+      expect(declined).toMatchObject({ outcome: 'declined', holdExpiresAt: payBefore, payBefore });
       s.clock.advance({ seconds: (payBefore.getTime() - s.clock.now().getTime()) / 1000 + late });
       const payment = { method: 'card' as const, token: 'tok_3' };
       expect(await retryPayment(s.deps, { bookingId, payment })).toMatchObject(
@@ -1544,6 +1541,195 @@ describeDb('placeBooking and retryPayment', (database) => {
       );
       expect(s.calls('authorize')).toHaveLength(sent ? 3 : 2);
     }
+  });
+
+  it('puts the rooms of a late declined retry back on sale at payBefore', async () => {
+    const s = await setup();
+    s.port.queue('authorize', 'declined', 'declined');
+    const { id: bookingId, holdId } = (await s.place(await s.hold())).booking;
+    const payBefore = new Date(new Date(FIXED_NOW).getTime() + 20 * 60_000 - 120_000);
+    s.clock.advance({ minutes: 16 });
+    const card = (token: string) => ({ method: 'card' as const, token });
+    expect(await retryPayment(s.deps, { bookingId, payment: card('tok_2') })).toMatchObject({
+      outcome: 'declined',
+      holdExpiresAt: payBefore,
+      payBefore,
+    });
+    const hold = await s.db.orm.public.Hold.where({ id: holdId }).select('expiresAt').first();
+    const rows = await s.db.orm.public.NightAllocation.where({ holdId }).select('expiresAt').all();
+    expect(hold?.expiresAt).toEqual(payBefore);
+    expect(rows.map((row) => row.expiresAt)).toEqual([payBefore, payBefore]);
+    s.clock.advance({ seconds: (payBefore.getTime() - s.clock.now().getTime()) / 1000 - 1 });
+    expect(await s.free()).toBe(0);
+    s.clock.advance({ seconds: 1 });
+    expect(await s.free()).toBe(1);
+    // Another guest takes the last room at once; the declined guest's next try finds it gone.
+    const other = await s.hold();
+    expect(await retryPayment(s.deps, { bookingId, payment: card('tok_3') })).toMatchObject({
+      outcome: 'failed',
+      reason: 'hold_expired',
+    });
+    expect(s.calls('authorize')).toHaveLength(2);
+    expect(await getHold(s.deps, other)).toMatchObject({ status: 'active' });
+    expect(await s.free()).toBe(0);
+  });
+
+  it('ends the hold at payBefore for a decline that arrives after it', async () => {
+    const s = await setup();
+    s.port.queue('authorize', 'declined', 'declined');
+    const placed = await s.place(await s.hold());
+    const bookingId = placed.booking.id;
+    const payBefore = new Date(new Date(FIXED_NOW).getTime() + 20 * 60_000 - 120_000);
+    // Sent 30 seconds before payBefore, the call answers 60 seconds later.
+    s.clock.advance({ seconds: 20 * 60 - 150 });
+    const authorize = s.port.authorize;
+    vi.spyOn(s.port, 'authorize').mockImplementationOnce(async (request) => {
+      s.clock.advance({ seconds: 60 });
+      return authorize(request);
+    });
+    const declined = await retryPayment(s.deps, {
+      bookingId,
+      payment: { method: 'card', token: 'tok_2' },
+    });
+    expect(declined).toMatchObject({ outcome: 'declined', holdExpiresAt: payBefore, payBefore });
+    expect(await s.free()).toBe(1);
+    expect(await sweepExpiredHolds(s.deps)).toEqual({ released: 1 });
+    expect(await getBooking(s.deps, bookingId)).toMatchObject({
+      status: 'cancelled',
+      cancellation: { by: 'system', code: 'hold_expired' },
+    });
+  });
+
+  it('ends the hold at payBefore when the resolver finds the decline', async () => {
+    const s = await setup();
+    s.port.queue('authorize', 'declined');
+    const placed = await s.place(await s.hold());
+    const bookingId = placed.booking.id;
+    s.clock.advance({ minutes: 16 });
+    const sent = deferred();
+    vi.spyOn(s.port, 'authorize').mockImplementationOnce(stopsInFlight(sent));
+    void retryPayment(s.deps, { bookingId, payment: { method: 'card', token: 'tok_2' } });
+    await sent.promise;
+    s.clock.advance({ seconds: 90 });
+    expect(await s.free()).toBe(0);
+    s.clock.advance({ seconds: 30 });
+    vi.spyOn(s.port, 'retrieve').mockResolvedValueOnce(DECLINED);
+    expect(await resolvePendingPayments(s.deps)).toMatchObject({ settled: 1, cancelled: 0 });
+    const payBefore = new Date(new Date(FIXED_NOW).getTime() + 20 * 60_000 - 120_000);
+    expect(await retryPayment(s.deps, { bookingId })).toMatchObject({
+      outcome: 'declined',
+      holdExpiresAt: payBefore,
+      payBefore,
+    });
+    expect(await s.free()).toBe(1);
+  });
+
+  it('ends a declined hold after a writer on its days lets go of them', async () => {
+    const s = await setup();
+    const { url } = database();
+    s.port.queue('authorize', 'declined', 'declined');
+    const placed = await s.place(await s.hold());
+    const bookingId = placed.booking.id;
+    s.clock.advance({ minutes: 16 });
+    const sent = deferred();
+    const authorize = s.port.authorize;
+    vi.spyOn(s.port, 'authorize').mockImplementationOnce(async (request) => {
+      sent.resolve();
+      return authorize(request);
+    });
+    const release = s.port.pause('authorize');
+    const retry = retryPayment(s.deps, { bookingId, payment: { method: 'card', token: 'tok_2' } });
+    await sent.promise;
+    // In flight past payBefore: the rooms stay out of sale until the call answers.
+    s.clock.advance({ minutes: 3 });
+    expect(await failure(s.hold())).toBe('INVENTORY_UNAVAILABLE');
+    const locked = deferred();
+    const unlock = deferred();
+    const writer = s.db.transaction(async (tx) => {
+      await tx.orm.public.InventoryDay.where({ roomTypeId: s.roomTypeId }).forNoKeyUpdate().all();
+      locked.resolve();
+      await unlock.promise;
+    });
+    await locked.promise;
+    try {
+      release();
+      // The decline's transaction holds the Hold row and waits for the days, as the lock order says.
+      await waitForLockWaiters(url, 1);
+      expect(await s.free()).toBe(0);
+    } finally {
+      unlock.resolve();
+      await writer;
+    }
+    const payBefore = new Date(new Date(FIXED_NOW).getTime() + 20 * 60_000 - 120_000);
+    expect(await retry).toMatchObject({ outcome: 'declined', holdExpiresAt: payBefore, payBefore });
+    expect(await s.free()).toBe(1);
+    expect(await getHold(s.deps, await s.hold())).toMatchObject({ status: 'active' });
+  });
+
+  it('lets a declined hold end and another guest hold its room at the same time', async () => {
+    for (let round = 0; round < 5; round++) {
+      const s = await setup();
+      s.port.queue('authorize', 'declined', 'declined');
+      const placed = await s.place(await s.hold());
+      const bookingId = placed.booking.id;
+      s.clock.advance({ minutes: 16 });
+      const sent = deferred();
+      const authorize = s.port.authorize;
+      vi.spyOn(s.port, 'authorize').mockImplementationOnce(async (request) => {
+        sent.resolve();
+        return authorize(request);
+      });
+      const release = s.port.pause('authorize');
+      const retry = retryPayment(s.deps, {
+        bookingId,
+        payment: { method: 'card', token: 'tok_2' },
+      });
+      await sent.promise;
+      s.clock.advance({ minutes: 3 });
+      release();
+      const [answer, other] = await Promise.all([retry, s.hold().then(() => 'held', codeOf)]);
+      expect(answer).toMatchObject({ outcome: 'declined' });
+      expect(['held', 'INVENTORY_UNAVAILABLE']).toContain(other);
+      if (other !== 'held') await s.hold();
+      expect(await s.free()).toBe(0);
+      expect(await findInventoryDrift(s.db)).toEqual([]);
+    }
+  });
+
+  it('undoes a late success on a declined booking whose rooms went to another guest', async () => {
+    const s = await setup({ timeoutsApplied: true });
+    s.port.queue('authorize', 'declined', 'declined', 'timeout');
+    const placed = await s.place(await s.hold());
+    const bookingId = placed.booking.id;
+    const deadline = new Date(new Date(FIXED_NOW).getTime() + 20 * 60_000);
+    s.clock.advance({ minutes: 16 });
+    const card = (token: string) => ({ method: 'card' as const, token });
+    await retryPayment(s.deps, { bookingId, payment: card('tok_2') });
+    s.clock.advance({ minutes: 2 });
+    // At payBefore the next try is still sent, and keeps the rooms to the deadline while unsettled.
+    expect(await retryPayment(s.deps, { bookingId, payment: card('tok_3') })).toMatchObject({
+      outcome: 'pending',
+      reason: 'timeout',
+      holdExpiresAt: deadline,
+    });
+    s.clock.advance({ seconds: 121 });
+    expect(await sweepExpiredHolds(s.deps)).toEqual({ released: 1 });
+    await s.hold();
+    expect(await resolvePendingPayments(s.deps)).toMatchObject({ confirmed: 0, cancelled: 1 });
+    expect(await getBooking(s.deps, bookingId)).toMatchObject({
+      status: 'cancelled',
+      cancellation: { code: 'inventory_lost' },
+    });
+    expect(await s.attempts(bookingId)).toEqual([
+      ['authorize', 1, 'declined'],
+      ['authorize', 2, 'declined'],
+      ['authorize', 3, 'succeeded'],
+      ['cancel_authorization', 1, 'succeeded'],
+    ]);
+    expect(s.calls('authorize')).toEqual([1, 2, 3].map((no) => key(bookingId, 'authorize', no)));
+    expect(s.port.applied('authorize')).toEqual([key(bookingId, 'authorize', 3)]);
+    expect(s.calls('refund')).toEqual([]);
+    expect(await s.free()).toBe(0);
   });
 
   it('ends an unsettled payment whose hold lost its rooms, answering failed each time', async () => {

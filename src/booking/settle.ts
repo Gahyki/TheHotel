@@ -3,7 +3,7 @@ import type { HotelSettings, PaymentDescriptionInput } from '../core/settings.ts
 import type { IsoDate, LocalizedText } from '../core/types.ts';
 import type { HotelTx } from '../db/client.ts';
 import { i18nFor } from '../i18n/i18n.ts';
-import { extendHoldForPayment } from '../inventory/hold-rows.ts';
+import { endHoldByLastSend, extendHoldForPayment } from '../inventory/hold-rows.ts';
 import type {
   AuthorizeRequest,
   PaymentDeclined,
@@ -74,6 +74,18 @@ async function callPort<T extends PaymentResult | null>(
       providerResponse: {},
     };
   }
+}
+
+/**
+ * The last moment an authorize is sent for the booking: paymentAttemptStaleSeconds (the longest a
+ * call may stay in flight) before its paymentDeadline. The declined and pending answers' payBefore
+ * is no later.
+ */
+export function lastSendAt(
+  paymentDeadline: Date,
+  settings: Pick<HotelSettings, 'paymentAttemptStaleSeconds'>,
+): Date {
+  return new Date(paymentDeadline.getTime() - settings.paymentAttemptStaleSeconds * 1000);
 }
 
 /** A result that ends the request: anything but a pending answer the same key may still change. */
@@ -173,7 +185,11 @@ export async function sendAuthorize(
   await settleAuthorize(ctx, booking.id, attempt, result);
 }
 
-/** Applies the provider's answer to an authorize attempt read as `attempt` (compare-and-set). */
+/**
+ * Applies the provider's answer to an authorize attempt read as `attempt` (compare-and-set). A
+ * decline that leaves the booking pending ends its hold by lastSendAt (endHoldByLastSend): nothing
+ * is in flight, so the rooms are back on sale by the answer's payBefore.
+ */
 export async function settleAuthorize(
   ctx: PayContext,
   bookingId: string,
@@ -192,7 +208,10 @@ export async function settleAuthorize(
         operation: 'authorize',
         status: 'declined',
       }).aggregate((a) => ({ declines: a.count() }));
-      if (declines < maxPaymentDeclines && hold.status === 'active') return { settled: true };
+      if (declines < maxPaymentDeclines && hold.status === 'active') {
+        await endHoldByLastSend(tx, hold, lastSendAt(booking.paymentDeadline, ctx.deps.settings));
+        return { settled: true };
+      }
       const code = declines < maxPaymentDeclines ? 'hold_expired' : 'attempts_exhausted';
       await releaseAndCancel(tx, hold, booking, {
         by: 'system',
