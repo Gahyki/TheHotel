@@ -178,8 +178,8 @@ model Property {
   longitude                 Float
   // IANA time zone: every date, check-in instant, same-day and horizon rule of the property uses it.
   timezone                  String
-  checkInTime               String             @default("15:00")
-  checkOutTime              String             @default("11:00")
+  checkInTime               String
+  checkOutTime              String
   // ISO 4217; every amount of the property is in its minor unit.
   currency                  String
   taxName                   LocalizedText
@@ -369,6 +369,8 @@ model Hold {
   adults        Int
   children      Int
   quotedTotal   Money
+  // The quote's ISO 4217 currency; holds made before it was kept have none.
+  quotedCurrency String?
   // The PolicySnapshot (version 1) the guest reviews; the booking stores exactly this. Holds made
   // before it was kept have none and fall back to the rate plan's policy.
   policySnapshot Json(storage: jsonb)?
@@ -387,6 +389,7 @@ model Hold {
   @@check(expression: sql`"checkOut" > "checkIn"`, name: "hold_stay")
   @@check(expression: sql`"rooms" >= 1 AND "adults" >= 1 AND "children" >= 0`, name: "hold_occupancy")
   @@check(expression: sql`"quotedTotal" >= 0`, name: "hold_quote")
+  @@check(expression: sql`"quotedCurrency" IS NULL OR "quotedCurrency" ~ '^[A-Z]{3}$'`, name: "hold_quoted_currency")
   @@check(expression: sql`("status" = 'released') = ("releasedAt" IS NOT NULL AND "releaseReason" IS NOT NULL)`, name: "hold_release")
   @@check(expression: sql`"clientKey" IS NULL OR ("status" = 'active' AND "clientKey" ~ '^[0-9a-f]{64}$')`, name: "hold_client_key")
 }
@@ -491,6 +494,12 @@ model Booking {
   policySnapshot      Json(storage: jsonb)
   // One of the payment method ids the site registers.
   paymentMethod       String
+  // The latest the hold is kept for the payment (placed + holdMinutes + paymentGraceSeconds):
+  // authorize calls extend the hold up to it, never past it.
+  paymentDeadline     DateTime
+  // AuthorizeRequest.description for every authorize of the booking, fixed when it was placed.
+  // Bookings placed before it was kept have none.
+  paymentDescription  String?
   paidAmount          Money              @default(0)
   refundedAmount      Money              @default(0)
   cancelledBy         CancellationActor?

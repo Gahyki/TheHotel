@@ -56,15 +56,19 @@ export interface AuthorizeRequest extends BaseRequest {
 }
 
 export interface CaptureRequest extends BaseRequest {
+  /** The method of the attempt (its booking's), so the request reaches that method's adapter. */
+  method: PaymentMethod;
   providerReference: string;
 }
 
 export interface CancelAuthorizationRequest {
   idempotencyKey: string;
+  method: PaymentMethod;
   providerReference: string;
 }
 
 export interface RefundRequest extends BaseRequest {
+  method: PaymentMethod;
   providerReference: string;
   reason: 'guest_cancellation' | 'admin_cancellation' | 'inventory_lost' | 'other';
 }
@@ -119,6 +123,11 @@ export interface PaymentSucceeded {
   status: 'authorized' | 'captured' | 'cancelled' | 'refunded';
   /** The provider's id for the payment (e.g. a payment intent or trade number). */
   providerReference: string;
+  /**
+   * What the provider took, as the request had it. For an authorize, another amount or currency
+   * (an adapter's unit bug, a partial approval) is never kept: the booking is cancelled
+   * (provider_error) and the payment undone.
+   */
   amount: Money;
   currency: CurrencyCode;
   method: PaymentMethod;

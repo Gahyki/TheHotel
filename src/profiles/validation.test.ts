@@ -336,6 +336,25 @@ describe('validateGuestInput: email', () => {
     );
   });
 
+  it('takes a domain in any script, stored in its ASCII form so both spellings are one guest', () => {
+    const forms: Array<[string, string]> = [
+      ['anna@bücher.de', 'anna@xn--bcher-kva.de'],
+      ['Anna@BÜCHER.de', 'anna@xn--bcher-kva.de'],
+      ['anna@xn--bcher-kva.de', 'anna@xn--bcher-kva.de'],
+      ['ivan@почта.рф', 'ivan@xn--80a1acny.xn--p1ai'],
+      ['taro@例え.jp', 'taro@xn--r8jz45g.jp'],
+      ['li@例子.中国', 'li@xn--fsqu00a.xn--fiqs8s'],
+    ];
+    for (const [typed, stored] of forms) {
+      expect(validate({ ...base, email: typed }).email).toBe(stored);
+      expect(normalizeEmail(typed)).toBe(stored);
+    }
+    // A local part in another script needs SMTPUTF8, which this does not take.
+    expect(guestIssues({ email: 'иван@почта.рф' })).toEqual([
+      { path: 'guest.email', code: 'EMAIL_INVALID' },
+    ]);
+  });
+
   it('accepts ordinary addresses', () => {
     for (const email of [
       "o'brien@example.ie",
@@ -367,7 +386,12 @@ describe('validateGuestInput: email', () => {
       'ta ro@example.com',
       'taro@@example.com',
       '太郎@example.com',
-      'taro@例え.jp',
+      'taro@例え..jp',
+      'taro@例え/x.jp',
+      'taro@例え.jp/x.com',
+      'taro@例え.jp?x.com',
+      'taro@例え%2ejp',
+      'taro@a%2eb.jp',
       `${'a'.repeat(65)}@example.com`,
       `a@${'b'.repeat(63)}.${'c'.repeat(63)}.${'d'.repeat(63)}.${'e'.repeat(57)}.com`,
     ]) {

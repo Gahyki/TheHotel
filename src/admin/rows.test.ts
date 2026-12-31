@@ -40,9 +40,14 @@ describe('needsPaymentAttention', () => {
     refundedAmount: money.refundedAmount ?? 0,
     cancellationFee: money.cancellationFee ?? null,
   });
-  const authorize = { operation: 'authorize' as const };
-  const capture = { operation: 'capture' as const };
-  const refund = { operation: 'refund' as const };
+  type Status = 'pending' | 'succeeded' | 'failed' | 'declined' | 'timed_out';
+  const attempt = (
+    operation: 'authorize' | 'capture' | 'refund' | 'cancel_authorization',
+    status: Status = 'pending',
+  ) => ({ operation, status, retryable: false });
+  const authorize = attempt('authorize');
+  const capture = attempt('capture');
+  const refund = attempt('refund');
 
   it('flags money out of step only when nothing is left to settle it', () => {
     expect(needsPaymentAttention(row('confirmed'), [])).toBe(false);
@@ -53,6 +58,42 @@ describe('needsPaymentAttention', () => {
     expect(needsPaymentAttention(row('cancelled', { refundedAmount: 10_000 }), [])).toBe(false);
     expect(needsPaymentAttention(row('cancelled', { cancellationFee: 10_000 }), [])).toBe(false);
     expect(needsPaymentAttention(row('cancelled', { paidAmount: 0 }), [])).toBe(false);
+  });
+
+  it('reads only open and unsettled attempts as active', () => {
+    const settled = [attempt('authorize', 'succeeded'), attempt('capture', 'succeeded')];
+    expect(needsPaymentAttention(row('confirmed'), settled)).toBe(false);
+    expect(needsPaymentAttention(row('confirmed', { paidAmount: 0 }), settled)).toBe(true);
+    const unsettled = { ...attempt('capture', 'failed'), retryable: true };
+    expect(needsPaymentAttention(row('confirmed', { paidAmount: 0 }), [unsettled])).toBe(false);
+    expect(
+      needsPaymentAttention(row('confirmed', { paidAmount: 0 }), [attempt('capture', 'timed_out')]),
+    ).toBe(false);
+  });
+
+  it('flags a cancelled booking whose authorization no cancel released', () => {
+    const authorized = attempt('authorize', 'succeeded');
+    const unpaid = row('cancelled', { paidAmount: 0 });
+    for (const status of ['failed', 'declined'] as const) {
+      expect(
+        needsPaymentAttention(unpaid, [authorized, attempt('cancel_authorization', status)]),
+      ).toBe(true);
+    }
+    expect(needsPaymentAttention(unpaid, [authorized])).toBe(true);
+    const released = [
+      authorized,
+      attempt('cancel_authorization', 'failed'),
+      attempt('cancel_authorization', 'succeeded'),
+    ];
+    expect(needsPaymentAttention(unpaid, released)).toBe(false);
+    // An abandoned action whose cancel failed, when the guest never paid.
+    const abandoned = [attempt('authorize', 'failed'), attempt('cancel_authorization', 'failed')];
+    expect(needsPaymentAttention(unpaid, abandoned)).toBe(false);
+    // Captured, then refunded in full: nothing is reserved.
+    const refunded = row('cancelled', { refundedAmount: 10_000 });
+    expect(needsPaymentAttention(refunded, [authorized, attempt('capture', 'succeeded')])).toBe(
+      false,
+    );
   });
 
   it('flags an ended booking whose authorize is still undecided, never a pending one', () => {

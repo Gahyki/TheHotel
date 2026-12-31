@@ -68,9 +68,11 @@ export interface AdminBookingRow {
   refundedAmount: Money;
   /**
    * Staff settle it at the provider: no payment is open or unsettled, yet a kept booking is paid
-   * less than its total (its capture failed) or a cancelled one got back less than it is owed (its
-   * refund failed); or a booking that is no longer pending still has an authorize open or unsettled
-   * (the provider's lookups have not told whether the guest paid; the resolver keeps asking).
+   * less than its total (its capture failed), a cancelled one got back less than it is owed (its
+   * refund failed) or still has an authorization no cancel_authorization released (the guest's
+   * money stays reserved until it lapses at the provider); or a booking that is no longer pending
+   * still has an authorize open or unsettled (the provider's lookups have not told whether the
+   * guest paid; the resolver keeps asking).
    */
   paymentAttention: boolean;
   createdAt: Date;

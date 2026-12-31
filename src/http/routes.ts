@@ -34,7 +34,7 @@ import { findActiveProperty } from '../search/views.ts';
 import { createHealthHandler } from './health.ts';
 import { cancelInput, holdInput, inventoryInput, placeBookingInput, retryInput } from './inputs.ts';
 import { type JsonObject, pathId, queryInteger, queryOccupancy, queryValue } from './parse.ts';
-import type { BookingApiEvent, GuestAccess } from './types.ts';
+import type { BookingApiEvent, BookingApiOptions, GuestAccess } from './types.ts';
 
 export type Method = 'GET' | 'POST' | 'PUT' | 'DELETE';
 
@@ -98,8 +98,8 @@ const bookingChanged = (booking: Pick<BookingView, 'id' | 'holdId'>): BookingApi
   holdId: booking.holdId,
 });
 
-export function createRoutes(deps: HotelDeps): Route[] {
-  const health = createHealthHandler(deps);
+export function createRoutes(deps: HotelDeps, onError?: BookingApiOptions['onError']): Route[] {
+  const health = createHealthHandler(deps, { onError });
   const staffAction =
     (
       action: (deps: HotelDeps, admin: VerifiedAdmin, bookingId: string) => Promise<BookingView>,

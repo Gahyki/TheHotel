@@ -37,7 +37,8 @@ export function parsePayment(
 
 /**
  * The provider's return query as string pairs: at most 20, names up to 64 characters, values up to
- * 2,048 characters, all text jsonb stores. Null when absent.
+ * 2,048 characters, all text jsonb stores. Null when absent or empty (a reload of a return page
+ * whose query is gone is no return).
  */
 export function parseProviderReturn(value: unknown): ProviderReturn | null {
   if (value === undefined || value === null) return null;
@@ -52,7 +53,7 @@ export function parseProviderReturn(value: unknown): ProviderReturn | null {
         isStorableWithin(entry, MAX_PROVIDER_RETURN_VALUE),
     );
   if (!valid) throw validationError([{ path: 'providerReturn', code: 'VALIDATION_FAILED' }]);
-  return value as ProviderReturn;
+  return entries.length === 0 ? null : (value as ProviderReturn);
 }
 
 /** Staff's cancellation note: at most 1,000 characters Postgres stores, or null. */

@@ -15,9 +15,10 @@ export interface GuestAccess {
   id: string;
   /**
    * 'read' and 'release': GET and DELETE /holds/:id. 'book': POST /bookings. 'return': POST
-   * /bookings/:id/payment with a providerReturn and no payment, which starts no attempt: it stores
-   * the return on an open action and settles the open attempt as the resolver would. 'pay': any
-   * other POST /bookings/:id/payment (a payment after a decline, or a check with neither field).
+   * /bookings/:id/payment with a non-empty providerReturn and no payment, which starts no attempt:
+   * it stores the return on an open action that has none yet (the first stays) and settles the open
+   * attempt as the resolver would. 'pay': any other POST /bookings/:id/payment (a payment after a
+   * decline, or a check with neither field).
    */
   purpose: 'read' | 'release' | 'book' | 'pay' | 'return';
 }
@@ -47,6 +48,12 @@ export interface BookingApiOptions {
    * committed), so the hook handles its own errors.
    */
   onChange?: (event: BookingApiEvent, request: Request) => void | Promise<void>;
+  /**
+   * Told every error the API answers 500 INTERNAL for (a database outage, a bug, a guestAccess or
+   * payments factory that throws), with the request, before the response: the client sees nothing
+   * of it, so log or report it here. A throw or rejection is ignored.
+   */
+  onError?: (error: unknown, request: Request) => void | Promise<void>;
 }
 
 /**

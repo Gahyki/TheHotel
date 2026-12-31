@@ -67,15 +67,17 @@ export async function markHoldConverted(tx: HotelTx, holdId: string): Promise<vo
 
 /**
  * Payment grace, with the Hold row already locked: locks the hold's days, then sets expiresAt to
- * max(expiresAt, now + graceSeconds) on the hold and its unreleased hold rows. Returns the new
- * expiry, or null (and changes nothing) when the hold is not active or a night was already
- * released, so the rooms are gone.
+ * max(expiresAt, min(now + graceSeconds, deadline)) on the hold and its unreleased hold rows, so
+ * a payment never keeps the rooms past the booking's paymentDeadline. Returns the new expiry, or
+ * null (and changes nothing) when the hold is not active, a night was already released (the rooms
+ * are gone) or it has expired and the deadline allows no more.
  */
 export async function extendHoldForPayment(
   tx: HotelTx,
   hold: HoldRow,
   now: Date,
   graceSeconds: number,
+  deadline: Date,
 ): Promise<Date | null> {
   const nights = holdNights(hold);
   await lockHoldDays(tx, hold);
@@ -86,7 +88,9 @@ export async function extendHoldForPayment(
     bookingId: null,
   }).aggregate((a) => ({ rows: a.count() }));
   if (kept.rows < nights.length) return null;
-  const until = new Date(Math.max(hold.expiresAt.getTime(), now.getTime() + graceSeconds * 1000));
+  const wanted = Math.min(now.getTime() + graceSeconds * 1000, deadline.getTime());
+  const until = new Date(Math.max(hold.expiresAt.getTime(), wanted));
+  if (until <= now) return null;
   await tx.orm.public.NightAllocation.where({
     holdId: hold.id,
     releasedAt: null,

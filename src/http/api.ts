@@ -3,7 +3,7 @@ import { HotelError, isHotelError } from '../core/errors.ts';
 import type { Locale } from '../core/types.ts';
 import { type I18n, i18nFor } from '../i18n/i18n.ts';
 import { isJsonRequest, readJsonObject } from './parse.ts';
-import { errorResponse, jsonResponse } from './respond.ts';
+import { errorResponse, jsonResponse, reportError } from './respond.ts';
 import { createRoutes, isAdminRoute, type Method, matchRoute } from './routes.ts';
 import type { BookingApi, BookingApiOptions } from './types.ts';
 
@@ -14,7 +14,7 @@ export function createBookingApi(options: BookingApiOptions): BookingApi {
   const { deps } = options;
   const basePath = options.basePath.split('/').filter(Boolean).join('/');
   const prefix = basePath === '' ? '' : `/${basePath}`;
-  const routes = createRoutes(deps);
+  const routes = createRoutes(deps, options.onError);
   const i18n = i18nFor(deps.settings);
 
   const handle = async (request: Request): Promise<Response> => {
@@ -63,6 +63,9 @@ export function createBookingApi(options: BookingApiOptions): BookingApi {
       }
       return jsonResponse(outcome.data, { status: outcome.status ?? 200 });
     } catch (error) {
+      if (!isHotelError(error) || error.code === 'INTERNAL') {
+        await reportError(options.onError, error, request);
+      }
       return errorResponse(localized(i18n, error, locale), locale, i18n);
     }
   };

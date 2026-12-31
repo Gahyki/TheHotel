@@ -86,6 +86,7 @@ export async function insertBookingFixture(
       adults: occupancy.adults,
       children: occupancy.children,
       quotedTotal: quote.total,
+      quotedCurrency: quote.currency,
       status: 'converted',
       expiresAt: confirmedAt,
     });
@@ -123,6 +124,7 @@ export async function insertBookingFixture(
       policyLocale: guest.locale,
       policySnapshot: toJsonColumn(input.policy.snapshot),
       paymentMethod: method,
+      paymentDeadline: confirmedAt,
       paidAmount: quote.total,
       confirmedAt,
     });

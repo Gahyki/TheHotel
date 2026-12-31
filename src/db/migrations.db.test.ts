@@ -978,6 +978,17 @@ describeDb('the generic properties migration on existing rows', () => {
     ]);
   });
 
+  it('gives every earlier booking the payment deadline the defaults give, from when it was made', async () => {
+    const bookings = await db.orm.public.Booking.all();
+    expect(bookings.length).toBeGreaterThan(0);
+    for (const booking of bookings) {
+      expect(booking.paymentDeadline.getTime() - booking.createdAt.getTime()).toBe(20 * 60_000);
+      expect(booking.paymentDescription).toBeNull();
+    }
+    const holds = await db.orm.public.Hold.all();
+    expect(holds.map((hold) => hold.quotedCurrency)).toEqual(holds.map(() => null));
+  });
+
   it('works out cancellation deadlines in Asia/Tokyo from the kept snapshot', async () => {
     // 30 hours before check-in at 15:00 in Tokyo (06:00Z): inside 48 hours, outside 24.
     const deps = createHotelDeps({

@@ -63,7 +63,8 @@ export function greetingName(booking: MessageSource['booking']): string {
  * The address on one line for a reader of `locale`: the property's own form for that language
  * (addressForms, e.g. a romanized one under "en"), else the site's settings.formatPropertyAddress,
  * else formatAddress in DEFAULT_ADDRESS_ORDER (lines, locality, area, postal code: a neutral order,
- * not any country's).
+ * not any country's). A site formatter that throws or gives no text gets formatAddress too: the
+ * email is queued in the transaction that confirms a payment, which a bug in it must not undo.
  */
 export function addressFor(
   address: PropertyAddress,
@@ -73,9 +74,23 @@ export function addressFor(
 ): string {
   return (
     i18n.localizeIfPresent(address.forms, locale) ??
-    format?.(address, locale) ??
+    siteAddress(format, address, locale) ??
     formatAddress(address)
   );
+}
+
+function siteAddress(
+  format: HotelSettings['formatPropertyAddress'],
+  address: PropertyAddress,
+  locale: Locale,
+): string | null {
+  if (!format) return null;
+  try {
+    const line: unknown = format(address, locale);
+    return typeof line === 'string' && line.trim() !== '' ? line : null;
+  } catch {
+    return null;
+  }
 }
 
 export function buildBookingMessagePayload(

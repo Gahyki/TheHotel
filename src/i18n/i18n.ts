@@ -10,6 +10,7 @@ import {
 } from './catalog.ts';
 import {
   type DateTimeOptions,
+  droppedFields,
   formatDate,
   formatDateParts,
   formatDateTime,
@@ -79,14 +80,16 @@ export interface I18n {
   /**
    * The language a locale's policy text is written in: the first tag of its chain with policy copy
    * (shipped, or the site's), or the locale itself when it is that language in a regional form
-   * (en-GB for en, zh-TW for zh-Hant). The text formats its dates in it too, so a locale without
-   * copy gets one language throughout, never English words with French dates.
+   * (en-GB for en, zh-TW for zh-Hant). policyCopy takes every sentence from that language and the
+   * text formats its dates in it too, so a locale without copy gets one language throughout, never
+   * English words with French dates.
    */
   policyLocale(locale: Locale): Locale;
   /**
-   * The site's label for a zone in a locale (catalog timeZones), else its Intl name ("Eastern
-   * Time") as of `at`: zones change their offsets and names over the years, so pass the instant
-   * the label is about (a policy text passes its check-in).
+   * The site's label for a zone in a locale (catalog timeZones) from the locale's own language and
+   * script only (en-GB finds en's, ko never finds ja's), else its Intl name in that language
+   * ("Eastern Time"; "GMT+12:00" for Etc/GMT-12) as of `at`: zones change their offsets and names
+   * over the years, so pass the instant the label is about (a policy text passes its check-in).
    */
   timeZoneLabel(timeZone: TimeZone, locale: Locale, at: Date): string;
   /** formatDate with the site's dateTime options for the locale. */
@@ -103,7 +106,8 @@ const TAG_IN_TEXT = /^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$/;
 
 /**
  * Checks one DateTimeOptions: objects of Intl options without a zone of their own, which Intl
- * accepts over the defaults. Returns a copy.
+ * accepts over the defaults and which keep a date's year, month and day and a time's hour and
+ * minute (a stored policy deadline without them would state another instant). Returns a copy.
  */
 function checkDateTimeOptions(value: unknown, what: string): DateTimeOptions {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
@@ -130,6 +134,10 @@ function checkDateTimeOptions(value: unknown, what: string): DateTimeOptions {
     throw new Error(`${what} is not valid Intl.DateTimeFormat options: ${String(error)}`, {
       cause: error,
     });
+  }
+  const dropped = droppedFields(out);
+  if (dropped.length > 0) {
+    throw new Error(`${what} leaves out ${dropped.join(', ')}: dates and times need each`);
   }
   return out;
 }
@@ -173,12 +181,33 @@ export function validateI18nSettings(settings: I18nSettings): I18nSettings {
           throw new Error(`i18n.messages.${locale}.${section} must map names to strings`);
         }
       }
-      return [tag(locale, 'i18n.messages key'), catalog];
+      const key = tag(locale, 'i18n.messages key');
+      checkPolicyCopy(key, catalog?.policy);
+      return [key, catalog];
     }),
   );
   const dateTime =
     settings.dateTime === undefined ? undefined : checkDateTime(settings.dateTime, tag);
   return { locales, defaultLocale, fallbacks, messages, ...(dateTime ? { dateTime } : {}) };
+}
+
+const POLICY_KEYS = Object.keys(
+  (SHIPPED_CATALOGS[BASE_CATALOG_LOCALE] as MessageCatalog).policy,
+) as Array<keyof PolicyCopy>;
+
+/**
+ * A policy override in a language TheHotel ships no copy for must give every sentence: the rest
+ * would come from another language, and the stored policy text would mix two.
+ */
+function checkPolicyCopy(locale: Locale, policy: CatalogOverride['policy']): void {
+  if (policy === undefined) return;
+  const shipped = Object.keys(SHIPPED_CATALOGS).some((tag) => sameScript(tag, locale));
+  const missing = POLICY_KEYS.filter((key) => typeof policy?.[key] !== 'string');
+  if (!shipped && missing.length > 0) {
+    throw new Error(
+      `i18n.messages.${locale}.policy needs every sentence (no shipped copy is in its language): ${missing.join(', ')}`,
+    );
+  }
 }
 
 function checkDateTime(
@@ -238,7 +267,8 @@ export function createI18n(input: I18nSettings): I18n {
     let found = chains.get(locale);
     if (!found) {
       found = [...new Set([...own(locale), ...own(defaultLocale), BASE_CATALOG_LOCALE])];
-      chains.set(locale, found);
+      // Only the site's own locales are kept: any other tag could come from a request.
+      if (locales.includes(locale)) chains.set(locale, found);
     }
     return found;
   };
@@ -253,12 +283,12 @@ export function createI18n(input: I18nSettings): I18n {
     return direct ?? locales.find((locale) => sameScript(locale, tag)) ?? null;
   };
 
-  const message = <K extends string>(
-    locale: Locale,
+  const messageIn = (
+    tags: readonly Locale[],
     section: Section,
-    key: K,
+    key: string,
   ): string | undefined => {
-    for (const tag of chain(locale)) {
+    for (const tag of tags) {
       const entries = [overrides[tag]?.[section], SHIPPED_CATALOGS[tag]?.[section]];
       for (const table of entries) {
         const value = (table as Readonly<Record<string, string>> | undefined)?.[key];
@@ -267,6 +297,11 @@ export function createI18n(input: I18nSettings): I18n {
     }
     return undefined;
   };
+  const message = (locale: Locale, section: Section, key: string): string | undefined =>
+    messageIn(chain(locale), section, key);
+  // The chain's tags in the locale's own language and script, so no label crosses to another.
+  const sameLanguage = (locale: Locale): Locale[] =>
+    chain(locale).filter((candidate) => sameScript(candidate, locale));
   const base = SHIPPED_CATALOGS[BASE_CATALOG_LOCALE] as MessageCatalog;
 
   const pick = (text: LocalizedText, locale: Locale, tags: readonly Locale[]): string | null => {
@@ -323,21 +358,25 @@ export function createI18n(input: I18nSettings): I18n {
       base.declines.other,
     policyCopy: (locale) => {
       const out = {} as PolicyCopy;
-      for (const key of Object.keys(base.policy) as Array<keyof PolicyCopy>) {
+      for (const key of POLICY_KEYS) {
         out[key] = message(locale, 'policy', key) ?? base.policy[key];
       }
       return out;
     },
     policyLocale: (input) => {
       const locale = canonicalLocale(input) ?? defaultLocale;
+      // validateI18nSettings makes sure the copy of that tag's language is whole.
       const tag =
         chain(locale).find(
           (candidate) => overrides[candidate]?.policy || SHIPPED_CATALOGS[candidate],
         ) ?? BASE_CATALOG_LOCALE;
       return sameScript(tag, locale) ? locale : tag;
     },
-    timeZoneLabel: (timeZone, locale, at) =>
-      message(locale, 'timeZones', timeZone) ?? intlZoneName(timeZone, chain(locale), at),
+    timeZoneLabel: (timeZone, input, at) => {
+      const locale = canonicalLocale(input) ?? defaultLocale;
+      const label = messageIn(sameLanguage(locale), 'timeZones', timeZone);
+      return label ?? intlZoneName(timeZone, chain(locale), at);
+    },
     formatDate: (date, locale) => formatDate(date, locale, formatsFor(locale).date),
     formatDateParts: (date, locale) => formatDateParts(date, locale, formatsFor(locale).date),
     formatTime: (time, locale) => formatTime(time, locale, formatsFor(locale).time),
@@ -347,16 +386,17 @@ export function createI18n(input: I18nSettings): I18n {
 }
 
 /**
- * Intl's generic name for the zone at an instant ("Eastern Time", "日本標準時"), else the IANA
- * name. The instant matters: Europe/Lisbon was on Central European time in 1970 and is on Western
- * European time now.
+ * Intl's generic name for the zone at an instant ("Eastern Time", "日本標準時"; "GMT+12:00" for
+ * Etc/GMT-12, a fixed offset whose IANA name has the inverted sign), else the IANA name. The
+ * instant matters: Europe/Lisbon was on Central European time in 1970 and is on Western European
+ * time now.
  */
 function intlZoneName(timeZone: TimeZone, tags: readonly Locale[], at: Date): string {
   try {
     const name = new Intl.DateTimeFormat([...tags], { timeZone, timeZoneName: 'longGeneric' })
       .formatToParts(at)
       .find((part) => part.type === 'timeZoneName')?.value;
-    return name && !/^(GMT|UTC)[+-−]/.test(name) ? name : timeZone;
+    return name || timeZone;
   } catch {
     return timeZone;
   }

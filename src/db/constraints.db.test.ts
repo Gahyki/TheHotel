@@ -166,6 +166,7 @@ describeDb('ownership and privacy constraints', (database) => {
       policyLocale: 'ja',
       policySnapshot: {},
       paymentMethod: 'card',
+      paymentDeadline: now,
       confirmedAt: now,
     });
     if (!day) throw new Error('missing inventory day');

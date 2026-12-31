@@ -33,3 +33,16 @@ export function errorResponse(error: unknown, locale: Locale = 'en', i18n: I18n 
     { status: hotelError.httpStatus, headers: { 'cache-control': 'no-store' } },
   );
 }
+
+/** Tells the site's onError about an error answered as INTERNAL; a failing hook is ignored. */
+export async function reportError(
+  onError: ((error: unknown, request: Request) => void | Promise<void>) | undefined,
+  error: unknown,
+  request: Request,
+): Promise<void> {
+  try {
+    await onError?.(error, request);
+  } catch {
+    // The response goes out either way; the hook handles its own errors.
+  }
+}

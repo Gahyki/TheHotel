@@ -79,6 +79,7 @@ export async function createHold(deps: HotelDeps, input: CreateHoldInput): Promi
       adults: occupancy.adults,
       children: occupancy.children,
       quotedTotal: quote.total,
+      quotedCurrency: quote.currency,
       policySnapshot: toJsonColumn(policy),
       clientKey,
       status: 'active',

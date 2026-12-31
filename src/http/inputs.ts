@@ -111,7 +111,7 @@ function paymentInput(parent: Fields, body: JsonObject): PaymentInput {
   return { method: method as PaymentInput['method'], token };
 }
 
-/** The provider's return query as string pairs; null is passed on as null. */
+/** The provider's return query as string pairs; null, or an empty one, is passed on as null. */
 function providerReturnInput(fields: Fields, value: unknown): ProviderReturn | null | undefined {
   if (value === undefined || value === null) return value;
   const valid =
@@ -122,5 +122,5 @@ function providerReturnInput(fields: Fields, value: unknown): ProviderReturn | n
     fields.issue('providerReturn');
     return undefined;
   }
-  return value as ProviderReturn;
+  return Object.keys(value).length === 0 ? null : (value as ProviderReturn);
 }

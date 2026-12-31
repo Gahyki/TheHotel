@@ -1,0 +1,424 @@
+[
+  {
+    "id": "dropDefault.Property.checkInTime",
+    "label": "Drop default on \"Property\".\"checkInTime\"",
+    "operationClass": "widening",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "checkInTime",
+        "table": "Property"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"checkInTime\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "Property",
+          "checkInTime"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"checkInTime\" on \"Property\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "drop default on \"checkInTime\"",
+        "sql": "ALTER TABLE \"public\".\"Property\" ALTER COLUMN \"checkInTime\" DROP DEFAULT"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"checkInTime\" has no default",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3 AND \"column_default\" IS NULL)) AS \"result\"",
+        "params": [
+          "public",
+          "Property",
+          "checkInTime"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "dropDefault.Property.checkOutTime",
+    "label": "Drop default on \"Property\".\"checkOutTime\"",
+    "operationClass": "widening",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "checkOutTime",
+        "table": "Property"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"checkOutTime\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "Property",
+          "checkOutTime"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"checkOutTime\" on \"Property\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "drop default on \"checkOutTime\"",
+        "sql": "ALTER TABLE \"public\".\"Property\" ALTER COLUMN \"checkOutTime\" DROP DEFAULT"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"checkOutTime\" has no default",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3 AND \"column_default\" IS NULL)) AS \"result\"",
+        "params": [
+          "public",
+          "Property",
+          "checkOutTime"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "column.public.Booking.paymentDescription",
+    "label": "Add column \"paymentDescription\" to \"Booking\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "paymentDescription",
+        "table": "Booking"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"paymentDescription\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "Booking",
+          "paymentDescription"
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"paymentDescription\" on \"Booking\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"paymentDescription\"",
+        "sql": "ALTER TABLE \"public\".\"Booking\" ADD COLUMN \"paymentDescription\" text"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"paymentDescription\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "Booking",
+          "paymentDescription"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"paymentDescription\" on \"Booking\""
+        }
+      },
+      {
+        "description": "verify column \"paymentDescription\" has type \"text\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
+        "params": [
+          "public",
+          "Booking",
+          "paymentDescription",
+          "text"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "column.public.Hold.quotedCurrency",
+    "label": "Add column \"quotedCurrency\" to \"Hold\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "quotedCurrency",
+        "table": "Hold"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"quotedCurrency\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "Hold",
+          "quotedCurrency"
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"quotedCurrency\" on \"Hold\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"quotedCurrency\"",
+        "sql": "ALTER TABLE \"public\".\"Hold\" ADD COLUMN \"quotedCurrency\" text"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"quotedCurrency\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "Hold",
+          "quotedCurrency"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"quotedCurrency\" on \"Hold\""
+        }
+      },
+      {
+        "description": "verify column \"quotedCurrency\" has type \"text\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
+        "params": [
+          "public",
+          "Hold",
+          "quotedCurrency",
+          "text"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "column.public.Booking.paymentDeadline",
+    "label": "Add column \"paymentDeadline\" to \"Booking\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "paymentDeadline",
+        "table": "Booking"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"paymentDeadline\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "Booking",
+          "paymentDeadline"
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"paymentDeadline\" on \"Booking\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"paymentDeadline\"",
+        "sql": "ALTER TABLE \"public\".\"Booking\" ADD COLUMN \"paymentDeadline\" timestamptz(3)"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"paymentDeadline\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "Booking",
+          "paymentDeadline"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"paymentDeadline\" on \"Booking\""
+        }
+      },
+      {
+        "description": "verify column \"paymentDeadline\" has type \"timestamp(3) with time zone\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
+        "params": [
+          "public",
+          "Booking",
+          "paymentDeadline",
+          "timestamp(3) with time zone"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "data_migration.backfill-Booking-paymentDeadline",
+    "label": "Data transform: backfill-Booking-paymentDeadline",
+    "operationClass": "data",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "paymentDeadline",
+        "table": "Booking"
+      }
+    },
+    "precheck": [
+      {
+        "description": "Check backfill-Booking-paymentDeadline has work to do",
+        "sql": "SELECT EXISTS (SELECT \"id\" AS \"id\" FROM \"public\".\"Booking\" WHERE \"Booking\".\"paymentDeadline\" IS NULL LIMIT 1) AS ok",
+        "params": []
+      }
+    ],
+    "execute": [
+      {
+        "description": "Run backfill-Booking-paymentDeadline",
+        "sql": "UPDATE \"public\".\"Booking\" SET \"paymentDeadline\" = \"Booking\".\"createdAt\" + interval '20 minutes', \"updatedAt\" = $1 WHERE \"Booking\".\"paymentDeadline\" IS NULL",
+        "params": [
+          "2026-12-31T05:07:42.091Z"
+        ]
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "Verify backfill-Booking-paymentDeadline resolved all violations",
+        "sql": "SELECT NOT EXISTS (SELECT \"id\" AS \"id\" FROM \"public\".\"Booking\" WHERE \"Booking\".\"paymentDeadline\" IS NULL LIMIT 1) AS ok",
+        "params": [],
+        "meta": {
+          "requiredColumn": {
+            "table": "Booking",
+            "column": "paymentDeadline",
+            "reason": "backfillMissedRows"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "alterNullability.setNotNull.Booking.paymentDeadline",
+    "label": "Set NOT NULL on \"Booking\".\"paymentDeadline\"",
+    "operationClass": "widening",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "paymentDeadline",
+        "table": "Booking"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"paymentDeadline\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "Booking",
+          "paymentDeadline"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"paymentDeadline\" on \"Booking\""
+        }
+      },
+      {
+        "description": "ensure no NULL values in \"paymentDeadline\"",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"public\".\"Booking\" WHERE \"paymentDeadline\" IS NULL) AS \"result\"",
+        "params": [],
+        "meta": {
+          "requiredColumn": {
+            "table": "Booking",
+            "column": "paymentDeadline",
+            "reason": "nullValues"
+          }
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "set NOT NULL on \"paymentDeadline\"",
+        "sql": "ALTER TABLE \"public\".\"Booking\" ALTER COLUMN \"paymentDeadline\" SET NOT NULL"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"paymentDeadline\" is NOT NULL",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3 AND \"is_nullable\" = $4)) AS \"result\"",
+        "params": [
+          "public",
+          "Booking",
+          "paymentDeadline",
+          "NO"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "checkConstraint.Hold.hold_quoted_currency_4f4ac143",
+    "label": "Add check constraint \"hold_quoted_currency_4f4ac143\" on \"Hold\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "checkConstraint",
+        "name": "hold_quoted_currency_4f4ac143",
+        "table": "Hold"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure constraint \"hold_quoted_currency_4f4ac143\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "hold_quoted_currency_4f4ac143",
+          "public",
+          "\"public\".\"Hold\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "constraint \"hold_quoted_currency_4f4ac143\" on \"Hold\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add check constraint \"hold_quoted_currency_4f4ac143\"",
+        "sql": "ALTER TABLE \"public\".\"Hold\" ADD CONSTRAINT \"hold_quoted_currency_4f4ac143\" CHECK (\"quotedCurrency\" IS NULL OR \"quotedCurrency\" ~ '^[A-Z]{3}$')"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify check constraint \"hold_quoted_currency_4f4ac143\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4)) AS \"result\"",
+        "params": [
+          "hold_quoted_currency_4f4ac143",
+          "public",
+          "\"public\".\"Hold\"",
+          "c"
+        ]
+      }
+    ]
+  }
+]

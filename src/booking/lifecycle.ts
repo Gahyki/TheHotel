@@ -201,6 +201,10 @@ export async function checkInBooking(
   return moveBooking(deps, bookingId, 'checked_in', 'checkedInAt');
 }
 
+/**
+ * Any time after check-in. Every night stays allocated, so an early check-out does not put the
+ * later nights back on sale (staff cancel a stay to do that).
+ */
 export async function checkOutBooking(
   deps: HotelDeps,
   _admin: VerifiedAdmin,
@@ -211,7 +215,7 @@ export async function checkOutBooking(
 
 /**
  * Allowed from the day after the check-in date (in the property's time zone). The rooms are not
- * released and nothing is refunded.
+ * released (no_show is final, so no later step frees them) and nothing is refunded.
  */
 export async function markNoShow(
   deps: HotelDeps,

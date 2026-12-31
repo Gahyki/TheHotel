@@ -142,11 +142,25 @@ describe('buildDemoSeed', () => {
       'Lagoon Villa',
     ]);
     expect(
-      seed.properties.map(({ property: p }) => [p.timezone, p.currency, p.pricesIncludeTax]),
+      seed.properties.map(({ property: p }) => [
+        p.timezone,
+        p.currency,
+        p.pricesIncludeTax,
+        p.taxRounding,
+      ]),
     ).toEqual([
-      ['America/New_York', 'USD', false],
-      ['Europe/London', 'GBP', true],
-      ['Asia/Tokyo', 'JPY', true],
+      ['America/New_York', 'USD', false, 'half_up'],
+      ['Europe/London', 'GBP', true, 'half_up'],
+      ['Asia/Tokyo', 'JPY', true, 'ceil'],
+    ]);
+    // Three policy shapes: two windows, one free window, and a charge from booking on.
+    expect(seed.properties.map((p) => p.policy.rules)).toEqual([
+      [
+        { hoursBeforeCheckIn: 48, chargeBasisPoints: 0 },
+        { hoursBeforeCheckIn: 24, chargeBasisPoints: 5000 },
+      ],
+      [{ hoursBeforeCheckIn: 168, chargeBasisPoints: 0 }],
+      [{ hoursBeforeCheckIn: 240, chargeBasisPoints: 2000 }],
     ]);
     for (const { property } of seed.properties) {
       expect(isTimeZone(property.timezone)).toBe(true);

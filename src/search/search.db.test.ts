@@ -838,6 +838,16 @@ describeDb('searchProperties', (database) => {
         timezone: FIXTURE_TIME_ZONE,
         currency: FIXTURE_CURRENCY,
         tax: { name: { en: 'Tax' }, basisPoints: 1000, included: false },
+        // The mandatory fees, so a site can show a from-price with them before a stay is chosen.
+        fees: [
+          {
+            code: 'cleaning',
+            name: sameText('Cleaning fee'),
+            kind: 'per_stay',
+            amount: 3_000,
+            taxable: true,
+          },
+        ],
         checkInTime: '15:00',
         checkOutTime: '11:00',
         offers: null,
@@ -1014,6 +1024,13 @@ describeDb('searchProperties and getPropertyDetail across zones', (database) => 
     property: { timezone: 'Pacific/Pago_Pago' },
   });
   const misnamed = buildPropertyFixture({ n: 123, slug: 'misnamed-zone', area: 'example-reef' });
+  // VED is a current ISO 4217 code that Intl (ICU 78) does not know yet.
+  const unpriced = buildPropertyFixture({
+    n: 124,
+    slug: 'unknown-currency',
+    area: 'example-bight',
+    property: { timezone: 'Pacific/Kiritimati' },
+  });
   const deps = () => depsFor(database().db, NOW, { bookingHorizonDays: 3 });
   const slugs = async (checkIn: string, checkOut: string) =>
     (await searchProperties(deps(), { stay: stayOf(checkIn, checkOut), occupancy: two })).hits
@@ -1022,7 +1039,7 @@ describeDb('searchProperties and getPropertyDetail across zones', (database) => 
 
   beforeAll(async () => {
     const { db } = database();
-    for (const fixture of [kiritimati, pagoPago, misnamed]) {
+    for (const fixture of [kiritimati, pagoPago, misnamed, unpriced]) {
       await insertPropertyFixture(db, fixture);
       await insertInventory(
         db,
@@ -1038,6 +1055,9 @@ describeDb('searchProperties and getPropertyDetail across zones', (database) => 
     await db.orm.public.Property.where({ id: misnamed.property.id }).updateFirst({
       timezone: 'America/NewYork',
     });
+    await db.orm.public.Property.where({ id: unpriced.property.id }).updateFirst({
+      currency: 'VED',
+    });
   });
 
   it("judges each property's stay against its own today and horizon", async () => {
@@ -1049,8 +1069,8 @@ describeDb('searchProperties and getPropertyDetail across zones', (database) => 
     expect(await codeOf(() => slugs('2028-02-28', '2028-03-01'))).toBe('STAY_IN_PAST');
   });
 
-  it('leaves out a property whose stored zone Intl does not know, and searches the others', async () => {
-    expect(await slugs('2028-03-01', '2028-03-02')).not.toContain('misnamed-zone');
+  it('leaves out a property whose stored zone or currency Intl does not know, and searches the others', async () => {
+    expect(await slugs('2028-03-01', '2028-03-02')).toEqual(['line-islands-stay', 'samoa-stay']);
     const listed = await listProperties(deps(), {});
     expect(listed.properties.map((property) => property.slug)).toContain('misnamed-zone');
   });
@@ -1334,6 +1354,7 @@ describeDb('getPropertyCalendar', (database) => {
     // The cheapest plan is the non-refundable twin: 26,000 x 90% = 23,400, plus 2,340 tax on top.
     expect(nights.get('2028-02-29')).toEqual({
       date: '2028-02-29',
+      checkInAllowed: true,
       roomTypeIds: [suite?.id, twin?.id],
       fromNightly: 23_400,
       fromNightlyTax: 2_340,
@@ -1342,6 +1363,7 @@ describeDb('getPropertyCalendar', (database) => {
     expect(nights.get('2028-02-28')).toMatchObject({ fromNightly: 10_000, fromNightlyTax: 1_000 });
     expect(nights.get('2028-03-04')).toEqual({
       date: '2028-03-04',
+      checkInAllowed: true,
       roomTypeIds: [twin?.id],
       fromNightly: 23_400,
       fromNightlyTax: 2_340,
@@ -1356,6 +1378,7 @@ describeDb('getPropertyCalendar', (database) => {
     // Non-refundable suite: 30,000 x 90% = 27,000, plus 2,700 tax.
     expect(suiteOnly.get('2028-02-29')).toEqual({
       date: '2028-02-29',
+      checkInAllowed: true,
       roomTypeIds: [suite?.id],
       fromNightly: 27_000,
       fromNightlyTax: 2_700,
@@ -1369,6 +1392,7 @@ describeDb('getPropertyCalendar', (database) => {
     );
     expect(nights.get('2028-03-01')).toEqual({
       date: '2028-03-01',
+      checkInAllowed: true,
       roomTypeIds: [],
       fromNightly: null,
       fromNightlyTax: null,
@@ -1376,6 +1400,7 @@ describeDb('getPropertyCalendar', (database) => {
     });
     expect(nights.get('2028-03-02')).toEqual({
       date: '2028-03-02',
+      checkInAllowed: true,
       roomTypeIds: [],
       fromNightly: null,
       fromNightlyTax: null,
@@ -1400,6 +1425,7 @@ describeDb('getPropertyCalendar', (database) => {
     );
     expect(crowd.get('2028-02-29')).toEqual({
       date: '2028-02-29',
+      checkInAllowed: true,
       roomTypeIds: [],
       fromNightly: null,
       fromNightlyTax: null,
@@ -1426,23 +1452,27 @@ describeDb('getPropertyCalendar', (database) => {
     ).toEqual([suite.id, twin.id]);
   });
 
-  it("leaves nights before the property's today (UTC+12) and past the booking horizon empty", async () => {
+  it("leaves nights before the property's today (UTC+12) and past a stay from the last check-in day empty", async () => {
     const { db } = database();
     // 2028-02-24 23:30 at UTC+12 is still the 24th there.
     const nights = await getPropertyCalendar(
-      depsFor(db, '2028-02-24T11:30:00.000Z', { bookingHorizonDays: 3 }),
+      depsFor(db, '2028-02-24T11:30:00.000Z', { bookingHorizonDays: 3, maxStayNights: 2 }),
       query('2028-02-22', '2028-03-01'),
     );
-    expect(nights.map((entry) => [entry.date, entry.roomTypeIds.length])).toEqual([
-      ['2028-02-22', 0],
-      ['2028-02-23', 0],
-      ['2028-02-24', 2],
-      ['2028-02-25', 2],
-      ['2028-02-26', 2],
-      ['2028-02-27', 2],
-      ['2028-02-28', 0],
-      ['2028-02-29', 0],
+    // Check-in up to the 27th; a two-night stay from it also takes the 28th.
+    expect(
+      nights.map((entry) => [entry.date, entry.roomTypeIds.length, entry.checkInAllowed]),
+    ).toEqual([
+      ['2028-02-22', 0, false],
+      ['2028-02-23', 0, false],
+      ['2028-02-24', 2, true],
+      ['2028-02-25', 2, true],
+      ['2028-02-26', 2, true],
+      ['2028-02-27', 2, true],
+      ['2028-02-28', 2, false],
+      ['2028-02-29', 0, false],
     ]);
+    expect(nights.find((entry) => entry.date === '2028-02-28')?.fromNightly).not.toBeNull();
     expect(
       nights
         .filter((entry) => entry.roomTypeIds.length === 0)
@@ -1450,16 +1480,18 @@ describeDb('getPropertyCalendar', (database) => {
     ).toBe(true);
     // 12:30 UTC on the 24th is already 00:30 on the 25th there: the 24th is in the past.
     const nextDay = await getPropertyCalendar(
-      depsFor(db, '2028-02-24T12:30:00.000Z', { bookingHorizonDays: 3 }),
+      depsFor(db, '2028-02-24T12:30:00.000Z', { bookingHorizonDays: 3, maxStayNights: 1 }),
       query('2028-02-24', '2028-03-01'),
     );
-    expect(nextDay.map((entry) => [entry.date, entry.roomTypeIds.length])).toEqual([
-      ['2028-02-24', 0],
-      ['2028-02-25', 2],
-      ['2028-02-26', 2],
-      ['2028-02-27', 2],
-      ['2028-02-28', 2],
-      ['2028-02-29', 0],
+    expect(
+      nextDay.map((entry) => [entry.date, entry.roomTypeIds.length, entry.checkInAllowed]),
+    ).toEqual([
+      ['2028-02-24', 0, false],
+      ['2028-02-25', 2, true],
+      ['2028-02-26', 2, true],
+      ['2028-02-27', 2, true],
+      ['2028-02-28', 2, true],
+      ['2028-02-29', 0, false],
     ]);
   });
 
@@ -1542,6 +1574,7 @@ describeDb('getPropertyCalendar where prices include the tax', (database) => {
     expect(nights).toEqual([
       {
         date: '2028-03-10',
+        checkInAllowed: true,
         roomTypeIds: [fixture.roomTypes[0]?.id],
         fromNightly: 34_200,
         fromNightlyTax: 3_109,
@@ -1615,6 +1648,7 @@ describeDb('inactive room types and rate plans', (database) => {
     expect(nights).toEqual([
       {
         date: '2028-03-10',
+        checkInAllowed: true,
         roomTypeIds: [standard.id],
         fromNightly: 22_000,
         fromNightlyTax: 2_200,

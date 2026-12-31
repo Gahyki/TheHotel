@@ -56,9 +56,9 @@ export interface HoldView {
   /** The quote the guest reviews: the booking's once booked, else worked out again now. */
   quote: PriceQuote;
   /**
-   * True when that quote is not the total the hold was made at. Placing the booking then fails with
-   * PRICE_CHANGED and releases the hold, so send the guest back to choose again before they type
-   * their details.
+   * True when that quote is not the total (or currency) the hold was made at. Placing the booking
+   * then fails with PRICE_CHANGED and releases the hold, so send the guest back to choose again
+   * before they type their details.
    */
   priceChanged: boolean;
   policy: PolicySnapshot;

@@ -22,7 +22,9 @@ const MAX_CALENDAR_NIGHTS = 92;
  * One entry per night of [from, to): the room types open for the occupancy and the lowest nightly
  * "from" price as the property enters it, with its tax beside it, in the property's currency; the
  * site decides whether to show it with or without the tax. Today and the horizon are the
- * property's own (its zone). Read-only, like getAvailability (expired holds do not count). Throws PROPERTY_NOT_FOUND,
+ * property's own (its zone): nights from today until a stay that checks in on the last check-in
+ * day (today + bookingHorizonDays) ends are open, and checkInAllowed says which may start one.
+ * Read-only, like getAvailability (expired holds do not count). Throws PROPERTY_NOT_FOUND,
  * OCCUPANCY_INVALID, and VALIDATION_FAILED (issue on `to`) when to is not after from or the range
  * exceeds 92 nights.
  */
@@ -72,11 +74,20 @@ export async function getPropertyCalendar(
     included: property.pricesIncludeTax,
     rounding: property.taxRounding,
   };
-  const lastCheckIn = addDays(today, deps.settings.bookingHorizonDays);
+  const { bookingHorizonDays, maxStayNights } = deps.settings;
+  const lastCheckIn = addDays(today, bookingHorizonDays);
+  const lastNight = addDays(lastCheckIn, maxStayNights - 1);
   const taxIncluded = tax.included;
   return eachNight(range).map((date): PropertyCalendarNight => {
-    if (compareIsoDates(date, today) < 0 || compareIsoDates(date, lastCheckIn) > 0) {
-      return { date, roomTypeIds: [], fromNightly: null, fromNightlyTax: null, taxIncluded };
+    if (compareIsoDates(date, today) < 0 || compareIsoDates(date, lastNight) > 0) {
+      return {
+        date,
+        checkInAllowed: false,
+        roomTypeIds: [],
+        fromNightly: null,
+        fromNightlyTax: null,
+        taxIncluded,
+      };
     }
     const open = roomTypes.filter(
       (room) => (freeByRoom.get(room.id)?.get(date) ?? 0) >= occupancy.rooms,
@@ -86,6 +97,7 @@ export async function getPropertyCalendar(
     const fromNightly = rates.length > 0 ? Math.min(...rates) : null;
     return {
       date,
+      checkInAllowed: compareIsoDates(date, lastCheckIn) <= 0,
       roomTypeIds: open.map((room) => room.id),
       fromNightly,
       fromNightlyTax: fromNightly === null ? null : computeTax(fromNightly, tax),

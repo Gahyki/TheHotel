@@ -198,6 +198,19 @@ describe('buildBookingMessagePayload', () => {
       'ko: 000-0000 見本県 見本市 見本1-1 A棟',
     );
     expect(addressFor(address, 'ko', i18n, null)).toBe('見本1-1, A棟, 見本市, 見本県, 000-0000');
+    // A formatter that throws or gives no text never stops the email: the neutral order instead.
+    const broken = [
+      () => {
+        throw new Error('site formatter bug');
+      },
+      () => '  ',
+      () => 42 as unknown as string,
+    ];
+    for (const format of broken) {
+      expect(addressFor(address, 'ko', i18n, format)).toBe(
+        '見本1-1, A棟, 見本市, 見本県, 000-0000',
+      );
+    }
   });
 
   it('states the fee kept and the refund on a cancellation', () => {

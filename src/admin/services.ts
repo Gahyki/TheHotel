@@ -1,4 +1,4 @@
-import { and, or } from '@prisma/orm-postgres/orm-client';
+import { or } from '@prisma/orm-postgres/orm-client';
 import { normalizeBookingReference } from '../booking/reference.ts';
 import type { HotelDeps } from '../core/deps.ts';
 import { type FieldIssue, HotelError, validationError } from '../core/errors.ts';
@@ -88,16 +88,7 @@ export async function listBookingsForAdmin(
     .with((q) => cursor !== null && q.cursor(cursor))
     .include('property', (property) => property.select('slug'))
     .include('roomType', (roomType) => roomType.select('code'))
-    .include('payments', (payments) =>
-      payments
-        .where((a) =>
-          or(
-            a.status.in(['pending', 'requires_action', 'timed_out']),
-            and(a.status.eq('failed'), a.retryable.eq(true)),
-          ),
-        )
-        .select('operation'),
-    )
+    .include('payments', (payments) => payments.select('operation', 'status', 'retryable'))
     .limit(limit + 1)
     .all();
   const items = rows.slice(0, limit).map(

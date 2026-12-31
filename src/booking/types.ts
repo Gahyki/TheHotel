@@ -57,8 +57,9 @@ export interface RetryPaymentInput {
   payment?: PaymentInput;
   /**
    * The provider's return query when the guest comes back from a redirect flow: at most 20 string
-   * pairs, names up to 64 and values up to 2,048 characters (else VALIDATION_FAILED). Stored on the
-   * open attempt (so the resolver can use it too) and passed to retrieve.
+   * pairs, names up to 64 and values up to 2,048 characters (else VALIDATION_FAILED); an empty one
+   * is no return. Stored on the open attempt (so the resolver can use it too) unless one is already
+   * (the first return stays), and passed to retrieve.
    */
   providerReturn?: ProviderReturn | null;
   clientIp?: string | null;

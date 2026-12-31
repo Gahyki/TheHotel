@@ -11,7 +11,7 @@ import type {
   TierKind,
   TimeZone,
 } from '../core/types.ts';
-import type { PriceQuote } from '../pricing/types.ts';
+import type { FeeRule, PriceQuote } from '../pricing/types.ts';
 
 export interface SearchQuery {
   /** A region code (Region.code). */
@@ -157,6 +157,11 @@ export interface PropertyDetail {
   currency: CurrencyCode;
   /** included: rates and taxable fees are entered with the tax in them. */
   tax: { name: LocalizedText; basisPoints: number; included: boolean };
+  /**
+   * Every fee a stay at the property pays, by code, as quotes add them: e.g. to show a from-price
+   * with the mandatory fees in it before a stay is chosen (calendar prices leave them out).
+   */
+  fees: FeeRule[];
   /** The property's ladder, top first: tiers[0] is its top tier. */
   tiers: TierView[];
   roomTypes: RoomTypeView[];
@@ -224,8 +229,14 @@ export interface PropertyCalendarQuery {
 export interface PropertyCalendarNight {
   date: IsoDate;
   /**
+   * A stay may check in on this night: from today to today + bookingHorizonDays (in the property's
+   * zone). Later nights are open only to stays that checked in by then, at most maxStayNights.
+   */
+  checkInAllowed: boolean;
+  /**
    * Room types that fit the occupancy and have occupancy.rooms rooms free that night (not stopped),
-   * with a rate. Empty for nights before today (in the property's zone) or past the booking horizon.
+   * with a rate. Empty for nights before today (in the property's zone) and nights no stay that
+   * checks in within the booking horizon reaches.
    */
   roomTypeIds: string[];
   /**

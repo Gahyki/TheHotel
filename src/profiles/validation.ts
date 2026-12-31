@@ -170,9 +170,28 @@ export function writesFamilyNameFirst(familyName: string, givenName: string): bo
   return FAMILY_FIRST.test(`${familyName}${givenName}`);
 }
 
-/** Full-width forms folded (NFKC), trimmed and lower-cased. Does not check the address. */
+// A domain of letters, marks, digits, dots and hyphens in any script: an internationalized name.
+const UNICODE_DOMAIN = /^[\p{L}\p{M}\p{N}.-]+$/u;
+
+/** An internationalized domain in its ASCII form (bücher.de -> xn--bcher-kva.de), else as given. */
+function asciiDomain(domain: string): string {
+  if (!/[^\p{ASCII}]/u.test(domain) || !UNICODE_DOMAIN.test(domain)) return domain;
+  try {
+    return new URL(`http://${domain}`).hostname;
+  } catch {
+    return domain;
+  }
+}
+
+/**
+ * Full-width forms folded (NFKC), trimmed and lower-cased, and an internationalized domain in its
+ * ASCII form (IDNA, as browsers write it), so both spellings of an address are one guest. Does not
+ * check the address.
+ */
 export function normalizeEmail(email: string): string {
-  return email.normalize('NFKC').trim().toLowerCase();
+  const text = email.normalize('NFKC').trim().toLowerCase();
+  const at = text.lastIndexOf('@');
+  return at < 0 ? text : `${text.slice(0, at + 1)}${asciiDomain(text.slice(at + 1))}`;
 }
 
 /**

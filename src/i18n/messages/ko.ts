@@ -71,8 +71,8 @@ export const declines: Record<DeclineCode, string> = {
 export const policy: PolicyCopy = {
   free: '{until}까지는 무료로 취소할 수 있습니다.',
   charge: '{until}까지 취소하면 총 금액의 {percent}가 부과됩니다.',
-  between: '{from} 이후부터 {until}까지 취소하면 총 금액의 {percent}가 부과됩니다.',
-  after: '{from} 이후에 취소하거나 노쇼(No-show)인 경우 총 금액의 100%가 부과됩니다.',
+  between: '{from} 경과 후부터 {until}까지 취소하면 총 금액의 {percent}가 부과됩니다.',
+  after: '{from} 경과 후에 취소하거나 노쇼(No-show)인 경우 총 금액의 100%가 부과됩니다.',
   always: '취소 시점과 관계없이 취소하거나 노쇼(No-show)인 경우 총 금액의 100%가 부과됩니다.',
   nonRefundable:
     '이 요금은 환불이 불가합니다. 취소 시점과 관계없이 취소하거나 노쇼(No-show)인 경우 총 금액의 100%가 부과됩니다.',

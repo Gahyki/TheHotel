@@ -804,6 +804,23 @@
                   "kind": "scalar"
                 }
               },
+              "paymentDeadline": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/timestamptz-date@1",
+                  "kind": "scalar",
+                  "typeParams": {
+                    "precision": 3
+                  }
+                }
+              },
+              "paymentDescription": {
+                "nullable": true,
+                "type": {
+                  "codecId": "pg/text@1",
+                  "kind": "scalar"
+                }
+              },
               "paymentMethod": {
                 "nullable": false,
                 "type": {
@@ -1161,6 +1178,12 @@
                 },
                 "paidAmount": {
                   "column": "paidAmount"
+                },
+                "paymentDeadline": {
+                  "column": "paymentDeadline"
+                },
+                "paymentDescription": {
+                  "column": "paymentDescription"
                 },
                 "paymentMethod": {
                   "column": "paymentMethod"
@@ -1636,6 +1659,13 @@
                   "kind": "scalar"
                 }
               },
+              "quotedCurrency": {
+                "nullable": true,
+                "type": {
+                  "codecId": "pg/text@1",
+                  "kind": "scalar"
+                }
+              },
               "quotedTotal": {
                 "nullable": false,
                 "type": {
@@ -1823,6 +1853,9 @@
                 },
                 "propertyId": {
                   "column": "propertyId"
+                },
+                "quotedCurrency": {
+                  "column": "quotedCurrency"
                 },
                 "quotedTotal": {
                   "column": "quotedTotal"
@@ -4861,6 +4894,19 @@
                   },
                   "nullable": false
                 },
+                "paymentDeadline": {
+                  "codecId": "pg/timestamptz-date@1",
+                  "dataType": "pg/timestamptz",
+                  "nullable": false,
+                  "typeParams": {
+                    "precision": 3
+                  }
+                },
+                "paymentDescription": {
+                  "codecId": "pg/text@1",
+                  "dataType": "pg/text",
+                  "nullable": true
+                },
                 "paymentMethod": {
                   "codecId": "pg/text@1",
                   "dataType": "pg/text",
@@ -5426,6 +5472,11 @@
                   "prefix": "hold_quote"
                 },
                 {
+                  "expression": "\"quotedCurrency\" IS NULL OR \"quotedCurrency\" ~ '^[A-Z]{3}$'",
+                  "name": "hold_quoted_currency_4f4ac143",
+                  "prefix": "hold_quoted_currency"
+                },
+                {
                   "expression": "(\"status\" = 'released') = (\"releasedAt\" IS NOT NULL AND \"releaseReason\" IS NOT NULL)",
                   "name": "hold_release_a82c1f32",
                   "prefix": "hold_release"
@@ -5496,6 +5547,11 @@
                   "codecId": "pg/uuid@1",
                   "dataType": "pg/uuid",
                   "nullable": false
+                },
+                "quotedCurrency": {
+                  "codecId": "pg/text@1",
+                  "dataType": "pg/text",
+                  "nullable": true
                 },
                 "quotedTotal": {
                   "codecId": "pg/int8number@1",
@@ -6745,19 +6801,11 @@
                 "checkInTime": {
                   "codecId": "pg/text@1",
                   "dataType": "pg/text",
-                  "default": {
-                    "kind": "literal",
-                    "value": "15:00"
-                  },
                   "nullable": false
                 },
                 "checkOutTime": {
                   "codecId": "pg/text@1",
                   "dataType": "pg/text",
-                  "default": {
-                    "kind": "literal",
-                    "value": "11:00"
-                  },
                   "nullable": false
                 },
                 "countryCode": {
@@ -8097,7 +8145,7 @@
         "kind": "postgres-schema"
       }
     },
-    "storageHash": "115dd38d497116fd0a06407e3dc305ff5d0eece6ca644dc59e221e10401e5159"
+    "storageHash": "5bef98e733e90b74c044ce760adb2823fa4db9e6e935f683abb3899808ebf8a4"
   },
   "execution": {
     "executionHash": "6932778e3d21e3d8cc87df496c59d661a2d477932038354c299a85c4e98ce916",

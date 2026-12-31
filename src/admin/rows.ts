@@ -1,3 +1,4 @@
+import { type AttemptRow, isActivePayment } from '../booking/attempts.ts';
 import type { BookingStatus } from '../core/types.ts';
 import type { PaymentOperation } from '../payments/port.ts';
 import { writesFamilyNameFirst } from '../profiles/validation.ts';
@@ -39,7 +40,7 @@ export function staffGuestName(guest: {
   return native === latin || !latin ? native : `${native} (${latin})`;
 }
 
-/** AdminBookingRow.paymentAttention, from the booking and its open or unsettled attempts. */
+/** AdminBookingRow.paymentAttention, from the booking and its payment attempts. */
 export function needsPaymentAttention(
   row: {
     status: BookingStatus;
@@ -48,12 +49,21 @@ export function needsPaymentAttention(
     refundedAmount: number;
     cancellationFee: number | null;
   },
-  active: ReadonlyArray<{ operation: PaymentOperation }>,
+  attempts: ReadonlyArray<Pick<AttemptRow, 'operation' | 'status' | 'retryable'>>,
 ): boolean {
   if (row.status === 'pending') return false;
+  const active = attempts.filter(isActivePayment);
   if (active.length > 0) return active.some((attempt) => attempt.operation === 'authorize');
   if (row.status === 'cancelled') {
-    return row.refundedAmount < row.paidAmount - (row.cancellationFee ?? 0);
+    const owed = row.refundedAmount < row.paidAmount - (row.cancellationFee ?? 0);
+    return owed || (row.paidAmount === 0 && stillAuthorized(attempts));
   }
   return row.paidAmount < row.total;
+}
+
+/** An authorization went through and no cancel_authorization released it. */
+function stillAuthorized(attempts: ReadonlyArray<Pick<AttemptRow, 'operation' | 'status'>>) {
+  const succeeded = (operation: PaymentOperation) =>
+    attempts.some((attempt) => attempt.operation === operation && attempt.status === 'succeeded');
+  return succeeded('authorize') && !succeeded('cancel_authorization');
 }

@@ -19,7 +19,7 @@ import type {
 } from '@prisma/orm-postgres/contract-types';
 
 export type StorageHash =
-  StorageHashBase<'115dd38d497116fd0a06407e3dc305ff5d0eece6ca644dc59e221e10401e5159'>;
+  StorageHashBase<'5bef98e733e90b74c044ce760adb2823fa4db9e6e935f683abb3899808ebf8a4'>;
 export type ExecutionHash =
   ExecutionHashBase<'6932778e3d21e3d8cc87df496c59d661a2d477932038354c299a85c4e98ce916'>;
 export type ProfileHash =
@@ -571,6 +571,8 @@ export namespace Models {
     nights: FieldOutputTypes['public']['Booking']['nights'];
     noShowAt: FieldOutputTypes['public']['Booking']['noShowAt'];
     paidAmount: FieldOutputTypes['public']['Booking']['paidAmount'];
+    paymentDeadline: FieldOutputTypes['public']['Booking']['paymentDeadline'];
+    paymentDescription: FieldOutputTypes['public']['Booking']['paymentDescription'];
     paymentMethod: FieldOutputTypes['public']['Booking']['paymentMethod'];
     policyLocale: FieldOutputTypes['public']['Booking']['policyLocale'];
     policySnapshot: FieldOutputTypes['public']['Booking']['policySnapshot'];
@@ -651,6 +653,7 @@ export namespace Models {
     id: FieldOutputTypes['public']['Hold']['id'];
     policySnapshot: FieldOutputTypes['public']['Hold']['policySnapshot'];
     propertyId: FieldOutputTypes['public']['Hold']['propertyId'];
+    quotedCurrency: FieldOutputTypes['public']['Hold']['quotedCurrency'];
     quotedTotal: FieldOutputTypes['public']['Hold']['quotedTotal'];
     ratePlanId: FieldOutputTypes['public']['Hold']['ratePlanId'];
     releaseReason: FieldOutputTypes['public']['Hold']['releaseReason'];
@@ -1286,6 +1289,19 @@ type ContractBase = Omit<
                   };
                   readonly many: false;
                 };
+                readonly paymentDeadline: {
+                  readonly dataType: 'pg/timestamptz';
+                  readonly codecId: 'pg/timestamptz-date@1';
+                  readonly nullable: false;
+                  readonly typeParams: { readonly precision: 3 };
+                  readonly many: false;
+                };
+                readonly paymentDescription: {
+                  readonly dataType: 'pg/text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: true;
+                  readonly many: false;
+                };
                 readonly paymentMethod: {
                   readonly dataType: 'pg/text';
                   readonly codecId: 'pg/text@1';
@@ -1762,6 +1778,12 @@ type ContractBase = Omit<
                   readonly dataType: 'pg/uuid';
                   readonly codecId: 'pg/uuid@1';
                   readonly nullable: false;
+                  readonly many: false;
+                };
+                readonly quotedCurrency: {
+                  readonly dataType: 'pg/text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: true;
                   readonly many: false;
                 };
                 readonly quotedTotal: {
@@ -2634,20 +2656,12 @@ type ContractBase = Omit<
                   readonly dataType: 'pg/text';
                   readonly codecId: 'pg/text@1';
                   readonly nullable: false;
-                  readonly default: {
-                    readonly kind: 'literal';
-                    readonly value: DefaultLiteralValue<'pg/text@1', '15:00'>;
-                  };
                   readonly many: false;
                 };
                 readonly checkOutTime: {
                   readonly dataType: 'pg/text';
                   readonly codecId: 'pg/text@1';
                   readonly nullable: false;
-                  readonly default: {
-                    readonly kind: 'literal';
-                    readonly value: DefaultLiteralValue<'pg/text@1', '11:00'>;
-                  };
                   readonly many: false;
                 };
                 readonly countryCode: {
@@ -3968,6 +3982,18 @@ type ContractBase = Omit<
                 readonly nullable: false;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/int8number@1' };
               };
+              readonly paymentDeadline: {
+                readonly nullable: false;
+                readonly type: {
+                  readonly kind: 'scalar';
+                  readonly codecId: 'pg/timestamptz-date@1';
+                  readonly typeParams: { readonly precision: 3 };
+                };
+              };
+              readonly paymentDescription: {
+                readonly nullable: true;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
               readonly paymentMethod: {
                 readonly nullable: false;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
@@ -4172,6 +4198,8 @@ type ContractBase = Omit<
                 readonly nights: { readonly column: 'nights' };
                 readonly noShowAt: { readonly column: 'noShowAt' };
                 readonly paidAmount: { readonly column: 'paidAmount' };
+                readonly paymentDeadline: { readonly column: 'paymentDeadline' };
+                readonly paymentDescription: { readonly column: 'paymentDescription' };
                 readonly paymentMethod: { readonly column: 'paymentMethod' };
                 readonly policyLocale: { readonly column: 'policyLocale' };
                 readonly policySnapshot: { readonly column: 'policySnapshot' };
@@ -4456,6 +4484,10 @@ type ContractBase = Omit<
                 readonly nullable: false;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/uuid@1' };
               };
+              readonly quotedCurrency: {
+                readonly nullable: true;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
               readonly quotedTotal: {
                 readonly nullable: false;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/int8number@1' };
@@ -4572,6 +4604,7 @@ type ContractBase = Omit<
                 readonly id: { readonly column: 'id' };
                 readonly policySnapshot: { readonly column: 'policySnapshot' };
                 readonly propertyId: { readonly column: 'propertyId' };
+                readonly quotedCurrency: { readonly column: 'quotedCurrency' };
                 readonly quotedTotal: { readonly column: 'quotedTotal' };
                 readonly ratePlanId: { readonly column: 'ratePlanId' };
                 readonly releaseReason: { readonly column: 'releaseReason' };

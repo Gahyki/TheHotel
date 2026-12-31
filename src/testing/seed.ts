@@ -362,7 +362,8 @@ const PLANS: PropertyPlan[] = [
     ],
   },
   {
-    // Tax included, a currency without minor units; sold out entirely for two nights.
+    // Tax included and rounded up, a currency without minor units, a charge from booking on; sold
+    // out entirely for two nights.
     n: 3,
     slug: 'example-isle-villas',
     language: 'ja',
@@ -386,7 +387,7 @@ const PLANS: PropertyPlan[] = [
       taxName: ja('Tax', '税'),
       taxBasisPoints: 1000,
       pricesIncludeTax: true,
-      taxRounding: 'floor',
+      taxRounding: 'ceil',
     },
     tiers: [
       { code: 'lagoon_villa', kind: 'suite', name: ja('Lagoon Villa', 'ラグーンヴィラ') },
@@ -413,9 +414,9 @@ const PLANS: PropertyPlan[] = [
       },
     },
     policy: {
-      code: 'flex14d',
-      name: ja('Free cancellation until 14 days before check-in', 'チェックイン14日前まで無料'),
-      rules: [{ hoursBeforeCheckIn: 336, chargeBasisPoints: 0 }],
+      code: 'part10d',
+      name: ja('20% until 10 days before check-in', 'チェックイン10日前まで20%'),
+      rules: [{ hoursBeforeCheckIn: 240, chargeBasisPoints: 2000 }],
     },
     fees: [],
     amenityCodes: ['wifi'],

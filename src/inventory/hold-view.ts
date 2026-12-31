@@ -74,6 +74,17 @@ export function holdPolicy(
   return kept ?? policyFor(offer, hold.checkIn as IsoDate);
 }
 
+/** The re-quote is not what the hold was made at: another total, or another currency. */
+export function quoteMoved(
+  hold: Pick<HoldRow, 'quotedTotal' | 'quotedCurrency'>,
+  quote: Pick<PriceQuote, 'total' | 'currency'>,
+): boolean {
+  return (
+    quote.total !== hold.quotedTotal ||
+    (hold.quotedCurrency !== null && quote.currency !== hold.quotedCurrency)
+  );
+}
+
 export function toHoldView(
   hold: HoldRow,
   offer: Offer,
@@ -94,7 +105,7 @@ export function toHoldView(
     releasedAt: hold.releasedAt,
     releaseReason: hold.releaseReason,
     quote,
-    priceChanged: quote.total !== hold.quotedTotal,
+    priceChanged: quoteMoved(hold, quote),
     policy,
     property: {
       slug: property.slug,

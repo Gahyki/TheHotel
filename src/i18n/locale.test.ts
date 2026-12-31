@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { IsoDate } from '../core/types.ts';
 import { createI18n, type I18nSettings, validateI18nSettings } from './i18n.ts';
-import { canonicalLocale, localeParents } from './locale.ts';
+import { canonicalLocale, localeParents, localePartsCached, PARTS_CACHE_SIZE } from './locale.ts';
 
 // A site with both Chinese scripts; Japanese is its default.
 const site = createI18n({
@@ -196,5 +196,82 @@ describe("the site's dates and times", () => {
     expect(at({ locales: { ja: { date: { dateStyle: 'long' } } } })).toThrow(
       /locales.ja is not valid Intl/,
     );
+  });
+
+  it('refuse options that leave out a part a deadline needs', () => {
+    const at = (dateTime: unknown) => () =>
+      createI18n({ locales: ['en'], defaultLocale: 'en', dateTime } as I18nSettings);
+    expect(at({ time: { minute: undefined } })).toThrow(/leaves out time.minute, dateTime.minute/);
+    expect(at({ time: { hour: undefined, minute: undefined } })).toThrow(/time.hour/);
+    expect(at({ date: { year: undefined } })).toThrow(/leaves out date.year, dateTime.year/);
+    expect(at({ date: { year: undefined, month: undefined, day: undefined } })).toThrow(
+      /date.month.*date.day/,
+    );
+    expect(at({ locales: { ja: { date: { day: undefined } } } })).toThrow(/locales.ja leaves out/);
+    // A weekday is not needed; nor a 24-hour clock or a long month.
+    const kept = { date: { weekday: undefined, month: 'long' }, time: { hourCycle: 'h23' } };
+    expect(at(kept)).not.toThrow();
+    expect(
+      createI18n({
+        locales: ['en'],
+        defaultLocale: 'en',
+        dateTime: kept,
+      } as I18nSettings).formatTime('15:30', 'en'),
+    ).toBe('15:30');
+  });
+
+  it('give a time the zone shows twice its offset', () => {
+    // 2026-11-01: New York's clocks go back at 02:00 EDT, so 01:30 comes twice.
+    const first = new Date('2026-11-01T05:30:00Z');
+    const second = new Date('2026-11-01T06:30:00Z');
+    expect(site.formatDateTime(first, 'America/New_York', 'en')).toBe(
+      'Sun, Nov 1, 2026, 1:30 AM GMT-4',
+    );
+    expect(site.formatDateTime(second, 'America/New_York', 'en')).toBe(
+      'Sun, Nov 1, 2026, 1:30 AM GMT-5',
+    );
+    expect(site.formatDateTime(new Date('2026-11-01T04:59:00Z'), 'America/New_York', 'en')).toBe(
+      'Sun, Nov 1, 2026, 12:59 AM',
+    );
+    expect(site.formatDateTime(new Date('2026-11-01T07:00:00Z'), 'America/New_York', 'en')).toBe(
+      'Sun, Nov 1, 2026, 2:00 AM',
+    );
+    // Lord Howe goes back half an hour.
+    expect(site.formatDateTime(new Date('2028-04-01T14:45:00Z'), 'Australia/Lord_Howe', 'en')).toBe(
+      'Sun, Apr 2, 2028, 1:45 AM GMT+11',
+    );
+    expect(site.formatDateTime(new Date('2028-04-01T15:15:00Z'), 'Australia/Lord_Howe', 'en')).toBe(
+      'Sun, Apr 2, 2028, 1:45 AM GMT+10:30',
+    );
+    // Clocks going forward skip times; none is shown twice.
+    expect(site.formatDateTime(new Date('2026-03-08T07:30:00Z'), 'America/New_York', 'en')).toBe(
+      'Sun, Mar 8, 2026, 3:30 AM',
+    );
+  });
+});
+
+describe('Accept-Language from any request', () => {
+  it('reads its first 16 entries only', () => {
+    const junk = Array.from({ length: 16 }, (_, n) => `qq-${String(n).padStart(4, '0')}`);
+    expect(site.negotiate(`${junk.join(',')},en`)).toBe('ja');
+    expect(site.negotiate(`${junk.slice(1).join(',')},en`)).toBe('en');
+  });
+
+  it('keeps at most PARTS_CACHE_SIZE tags however many distinct ones arrive', () => {
+    for (let n = 0; n < 50; n++) {
+      const tags = Array.from(
+        { length: 16 },
+        (_, k) => `qq-${String(n * 16 + k).padStart(4, '0')}`,
+      );
+      site.negotiate(tags.join(','));
+    }
+    expect(localePartsCached()).toBeLessThanOrEqual(PARTS_CACHE_SIZE);
+    expect(site.negotiate('ja')).toBe('ja');
+  });
+
+  it("keeps the chains of the site's own locales only", () => {
+    expect(site.chain('ja')).toBe(site.chain('ja'));
+    expect(site.chain('qq-0001')).toEqual(site.chain('qq-0001'));
+    expect(site.chain('qq-0001')).not.toBe(site.chain('qq-0001'));
   });
 });

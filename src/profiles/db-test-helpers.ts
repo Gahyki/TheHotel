@@ -114,6 +114,7 @@ export function profileProperty(n: number, prefix: string) {
       adults: 2,
       children: 0,
       quotedTotal: quote.total,
+      quotedCurrency: quote.currency,
       status: 'active',
       expiresAt: new Date(now.getTime() + 15 * 60_000),
     });
@@ -148,6 +149,7 @@ export function profileProperty(n: number, prefix: string) {
       policyLocale: who.locale,
       policySnapshot: toJsonColumn(policy.snapshot),
       paymentMethod: 'card',
+      paymentDeadline: new Date(now.getTime() + 20 * 60_000),
     });
     await orm.PaymentAttempt.create({
       bookingId: booking.id,

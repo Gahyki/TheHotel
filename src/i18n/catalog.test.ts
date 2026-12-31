@@ -66,6 +66,25 @@ describe('the shipped catalogs', () => {
   });
 });
 
+describe('the shipped wording', () => {
+  it('leaves the deadline minute in the window before it: "after" excludes it in every language', () => {
+    expect(SHIPPED_CATALOGS.ja?.policy.between).toContain('{from}を過ぎてから');
+    expect(SHIPPED_CATALOGS.ja?.policy.after).toContain('{from}を過ぎてから');
+    expect(SHIPPED_CATALOGS.ko?.policy.between).toContain('{from} 경과 후부터');
+    expect(SHIPPED_CATALOGS.ko?.policy.after).toContain('{from} 경과 후에');
+    for (const catalog of Object.values(SHIPPED_CATALOGS)) {
+      expect(JSON.stringify(catalog.policy)).not.toContain('이후');
+    }
+  });
+
+  it('uses Traditional Chinese that Taiwan and Hong Kong both read', () => {
+    const text = JSON.stringify(SHIPPED_CATALOGS['zh-Hant']);
+    for (const regional of ['金流', '網路', '重新整理', '房客', '+886']) {
+      expect(text).not.toContain(regional);
+    }
+  });
+});
+
 describe('looking messages up', () => {
   it('serves zh-CN and zh-TW from zh-Hans and zh-Hant, and other tags through their parents', () => {
     expect(i18n.errorMessage('HOLD_EXPIRED', 'zh-CN')).toBe(
@@ -121,7 +140,6 @@ describe("a site's own messages", () => {
       de: {
         errors: { HOLD_EXPIRED: 'Ihre Reservierung ist abgelaufen.' },
         declines: { other: 'Die Zahlung wurde abgelehnt.' },
-        policy: { free: 'Kostenlos stornierbar bis {until}.' },
         timeZones: { 'Europe/Berlin': 'Ortszeit Berlin' },
       },
     },
@@ -145,8 +163,6 @@ describe("a site's own messages", () => {
     expect(site.declineMessage('expired_card', 'de')).toBe(
       SHIPPED_CATALOGS.en?.declines.expired_card,
     );
-    expect(site.policyCopy('de').free).toBe('Kostenlos stornierbar bis {until}.');
-    expect(site.policyCopy('de').after).toBe(SHIPPED_CATALOGS.en?.policy.after);
   });
 
   it('label time zones, else Intl names them in the language as of the instant given', () => {
@@ -154,7 +170,10 @@ describe("a site's own messages", () => {
     expect(site.timeZoneLabel('Europe/Berlin', 'de', at)).toBe('Ortszeit Berlin');
     expect(site.timeZoneLabel('America/New_York', 'en', at)).toBe('Eastern Time');
     expect(site.timeZoneLabel('Asia/Tokyo', 'ja', at)).toBe('日本標準時');
-    expect(site.timeZoneLabel('Etc/GMT-12', 'en', at)).toBe('Etc/GMT-12');
+    // A fixed offset is named by it, the way a guest reads it (the IANA name's sign is inverted).
+    expect(site.timeZoneLabel('Etc/GMT-12', 'en', at)).toBe('GMT+12:00');
+    expect(site.timeZoneLabel('Etc/GMT+5', 'ja', at)).toBe('GMT-05:00');
+    expect(site.timeZoneLabel('Etc/GMT-12', 'he', at)).toBe('GMT\u200e+12:00\u200e');
     // A zone's name is the one it has at that instant, not the one it had in 1970.
     expect(site.timeZoneLabel('Europe/Lisbon', 'en', at)).toBe('Western European Time');
     expect(site.timeZoneLabel('Europe/Lisbon', 'en', new Date(0))).toBe(
@@ -162,5 +181,75 @@ describe("a site's own messages", () => {
     );
     expect(site.timeZoneLabel('America/Cancun', 'en', at)).toBe('Eastern Standard Time');
     expect(site.timeZoneLabel('Australia/Lord_Howe', 'en', at)).toBe('Lord Howe Time');
+  });
+});
+
+describe("a site's policy copy", () => {
+  const POLICY = SHIPPED_CATALOGS.en?.policy;
+
+  it('must be whole in a language TheHotel ships none for, so stored text keeps one language', () => {
+    const partial = { fr: { policy: { free: 'Annulation gratuite jusqu’au {until}.' } } };
+    expect(() =>
+      createI18n({ locales: ['fr', 'en'], defaultLocale: 'en', messages: partial }),
+    ).toThrow(
+      /fr\.policy needs every sentence.*charge, between, after, always, nonRefundable, footer/,
+    );
+    expect(() =>
+      createI18n({ locales: ['fr', 'en'], defaultLocale: 'en', messages: { fr: { policy: {} } } }),
+    ).toThrow(/fr\.policy needs every sentence/);
+    const french = Object.fromEntries(
+      Object.keys(POLICY ?? {}).map((key) => [key, `fr ${key} {until} {from} {zone}`]),
+    );
+    const whole = createI18n({
+      locales: ['fr', 'en'],
+      defaultLocale: 'en',
+      messages: { fr: { policy: french } },
+    });
+    expect(whole.policyLocale('fr')).toBe('fr');
+    expect(whole.policyCopy('fr')).toEqual(french);
+  });
+
+  it('may replace single sentences in a shipped language, never taking another language', () => {
+    const site = createI18n({
+      locales: ['en-GB', 'ko', 'fr'],
+      defaultLocale: 'en-GB',
+      fallbacks: { ko: ['en-GB'] },
+      messages: { 'en-GB': { policy: { free: 'Cancel free of charge until {until}.' } } },
+    });
+    expect(site.policyLocale('en-GB')).toBe('en-GB');
+    expect(site.policyCopy('en-GB')).toEqual({
+      ...POLICY,
+      free: 'Cancel free of charge until {until}.',
+    });
+    // Korean has its own copy: no English sentence from the fallback.
+    expect(site.policyCopy('ko')).toEqual(SHIPPED_CATALOGS.ko?.policy);
+    // French has none: all English, the site's sentence included, and English dates.
+    expect(site.policyLocale('fr')).toBe('en-GB');
+    expect(site.policyCopy('fr').free).toBe('Cancel free of charge until {until}.');
+    expect(site.policyCopy('fr').after).toBe(POLICY?.after);
+  });
+});
+
+describe('zone labels', () => {
+  const at = new Date('2027-03-10T06:00:00.000Z');
+  // The docs' example: labels for ja and en only, ja the default.
+  const site = createI18n({
+    locales: ['ja', 'en', 'zh-CN', 'zh-TW', 'ko', 'de'],
+    defaultLocale: 'ja',
+    fallbacks: { de: ['en'] },
+    messages: {
+      ja: { timeZones: { 'Asia/Tokyo': '日本時間' } },
+      en: { timeZones: { 'Asia/Tokyo': 'Japan time (JST)' } },
+    },
+  });
+
+  it("come from the locale's own language and script, else from Intl in it", () => {
+    expect(site.timeZoneLabel('Asia/Tokyo', 'ja', at)).toBe('日本時間');
+    expect(site.timeZoneLabel('Asia/Tokyo', 'en-GB', at)).toBe('Japan time (JST)');
+    expect(site.timeZoneLabel('Asia/Tokyo', 'ko', at)).toBe('일본 표준시');
+    expect(site.timeZoneLabel('Asia/Tokyo', 'zh-CN', at)).toBe('日本标准时间');
+    expect(site.timeZoneLabel('Asia/Tokyo', 'zh-TW', at)).toBe('日本標準時間');
+    // A fallback to another language does not bring its label into German text.
+    expect(site.timeZoneLabel('Asia/Tokyo', 'de', at)).toBe('Japanische Normalzeit');
   });
 });

@@ -149,13 +149,23 @@ describeDb('seedDemoData after the leap day', (database) => {
 describeDb("seedDemoData with the site's own policy sentences", (database) => {
   it("writes each booking's policy text with the site's catalogs", async () => {
     const { db } = database();
-    const footer = 'Uhrzeiten: Ortszeit ({zone}). Anreise: {checkIn}.';
+    // TheHotel ships no German copy, so the site gives every sentence.
+    const policy = {
+      free: 'Kostenlose Stornierung bis {until}.',
+      charge: 'Bis {until} kostet eine Stornierung {percent} des Gesamtpreises.',
+      between: 'Nach {from} und bis {until} kostet eine Stornierung {percent} des Gesamtpreises.',
+      after: 'Nach {from} kosten eine Stornierung oder Nichterscheinen 100 % des Gesamtpreises.',
+      always: 'Eine Stornierung oder Nichterscheinen kostet jederzeit 100 % des Gesamtpreises.',
+      nonRefundable:
+        'Dieser Tarif ist nicht erstattbar: eine Stornierung oder Nichterscheinen kostet 100 % des Gesamtpreises.',
+      footer: 'Uhrzeiten: Ortszeit ({zone}). Anreise: {checkIn}.',
+    };
     const seed = await seedDemoData(db, {
       clock: createTestClock(SEASON),
       i18n: {
         locales: ['de', 'en'],
         defaultLocale: 'de',
-        messages: { de: { policy: { footer } } },
+        messages: { de: { policy } },
       },
       paymentMethods: ['invoice'],
     });

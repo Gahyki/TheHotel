@@ -96,7 +96,16 @@ seed, or an admin tool of the site's):
 
 A fee row's `taxable` says whether the tax applies to it. Rates and fees are entered as the
 property shows prices: with `pricesIncludeTax`, a 130.00 EUR night (13000) costs 130.00 and two
-cost 260.00.
+cost 260.00. `getPropertyDetail` lists the fees (`PropertyDetail.fees`), so a site in a market
+that wants advertised prices to include mandatory fees can add them to a calendar from-price.
+
+TheHotel has no write service for property content yet: to change a property's zone, currency,
+tax, address, tiers, rates or policies later, a site's admin tool updates those tables with
+`db.orm` (and inventory with `setInventory`). The database checks only their shape, so run the
+checks the builders run first: `isTimeZone` (from `/dates`; a zone Intl does not know leaves the
+property out of search), `isCurrencyCode`, `assertTierLadder` and `validateCancellationRules`. An
+open hold whose total or currency moves answers `PRICE_CHANGED` when booked; bookings keep what they
+were booked at.
 
 The **site** passes its languages and payment method ids in the settings, once, to
 `createHotelDeps`; the same `i18n` object configures the browser (`createI18n` from `/client`):
@@ -120,17 +129,23 @@ export const hotel = createHotelDeps({
 ```
 
 A locale with no shipped catalog (fr above) gets its messages and policy text from its chain, here
-English; a site supplies `messages.fr` to translate them. Dates and times follow `dateTime`: Intl
-options over the formatters' defaults (`date`: weekday, year, month, day; `time`: hour, minute), for
-every locale and, under `locales`, for one locale and its regional forms (`en` covers `en-GB`).
-Without it each locale writes them its own way ("3:00 PM" in `en`, "15:00" in `ja`). Format with the
-I18n (`i18n.formatDate`, `formatDateParts`, `formatTime`, `formatDateTime`) to follow it; the policy
-text TheHotel stores does. A policy sentence may put the zone's label after a deadline, `'Free
-cancellation until {until} ({zone}).'`, as the closing sentence does. Guests can only choose a
-listed locale (`validateGuestInput` refuses another at `guest.locale`), and the HTTP API answers in
-`?locale=`, else `Accept-Language`, else the default. Methods not in `paymentMethods` are refused at
-`payment.method`; the `PaymentPort` maps each id to its provider. `paymentMethods` has no default:
-`createHotelDeps` throws when it lists none, so a missing setting fails at startup, not at checkout.
+English; a site supplies `messages.fr` to translate them. Policy copy (`messages.fr.policy`) for a
+language TheHotel ships none for needs all seven sentences (`createI18n` throws otherwise), since
+the stored text never mixes two languages; in a shipped language (`en-GB`, `zh-HK`) one sentence may
+be replaced. Dates and times follow `dateTime`: Intl options over the formatters' defaults (`date`:
+weekday, year, month, day; `time`: hour, minute), for every locale and, under `locales`, for one
+locale and its regional forms (`en` covers `en-GB`). Without it each locale writes them its own way
+("3:00 PM" in `en`, "15:00" in `ja`). The options must keep the year, month, day, hour and minute
+(`{ time: { minute: undefined } }` for "3 PM" is refused): the stored policy deadlines need each.
+Format with the I18n (`i18n.formatDate`, `formatDateParts`, `formatTime`, `formatDateTime`) to
+follow it; the policy text TheHotel stores does, and writes a time its zone shows twice (clocks
+going back) with the offset, "1:30 AM GMT-4". A policy sentence may put the zone's label after a
+deadline, `'Free cancellation until {until} ({zone}).'`, as the closing sentence does. Guests can
+only choose a listed locale (`validateGuestInput` refuses another at `guest.locale`), and the HTTP
+API answers in `?locale=`, else `Accept-Language`, else the default. Methods not in `paymentMethods`
+are refused at `payment.method`; the `PaymentPort` maps each id to its provider. `paymentMethods`
+has no default: `createHotelDeps` throws when it lists none, so a missing setting fails at startup,
+not at checkout.
 
 Guests' names follow `settings.guestNames` (pass the same rules to `validateGuestInput` in the
 browser): `latinForm` `'optional'` by default, `'required'` for a site whose guests must also give
@@ -178,8 +193,9 @@ const guestNames = { latinForm: 'required', familyName: 'required' } as const;
 (The address is invented.) A Japanese address reads largest part first; pass that order to
 `formatAddress` (`order: ['postalCode', 'administrativeArea', 'locality', 'addressLine1',
 'addressLine2']`, `separator: ' '`), in `settings.formatPropertyAddress` for emails, or use the
-`addressForms` entry. Without a `timeZones` label the policy text names the zone by Intl ("Japan
-Standard Time", "日本標準時").
+`addressForms` entry. A `timeZones` label serves its own language and script only: here the
+Korean and Chinese texts name the zone by Intl ("일본 표준시", "日本标准时间"), as every text does
+without a label ("Japan Standard Time", "日本標準時").
 
 ## Seeding
 
@@ -342,6 +358,11 @@ schedule work with `after()` or set a cookie (for example to bind a confirmation
 browser that booked). It is not called for reads or refused requests, and a throw from it is
 ignored, because the write has already committed: handle your own errors there.
 
+`onError(error, request)` is told every error the API answers 500 `INTERNAL` for (a database
+outage, a bug, a `guestAccess` or `payments` factory that throws) before the response goes out;
+the response says nothing of the cause, so log or report it there. A throw from it is ignored.
+`createHealthHandler(hotel, { onError })` takes the same hook.
+
 `POST /bookings` (same `holdId`) and `POST /bookings/:id/payment` are idempotent: once the payment is
 settled they answer `confirmed` or `failed` from the booking, so "Check again" after a lost
 response, or a return from a wallet after another tab finished, shows the real result. After a
@@ -356,7 +377,7 @@ release a pending booking's hold or use up its declines. So `createBookingApi` r
 is asked about `GET` and `DELETE /holds/:id` and `POST /bookings` (`kind: 'hold'`, the body's
 `holdId`) and `POST /bookings/:id/payment` (`kind: 'booking'`), with the id in lower case and the
 request's `purpose`: `read`, `release`, `book`, `pay`, or `return` for a payment request that
-carries a `providerReturn` and no `payment`. False answers 404 `HOLD_NOT_FOUND` or
+carries a non-empty `providerReturn` and no `payment`. False answers 404 `HOLD_NOT_FOUND` or
 `BOOKING_NOT_FOUND`, as for an id that does not exist. Bind them to the browser that booked with an
 HttpOnly cookie that `onChange` fills:
 
@@ -380,8 +401,9 @@ HttpOnly, `Secure`, `SameSite=Lax` cookie (Next's `cookies()` may set one in a R
 A wallet may bring the guest back in another browser: a QR code scanned on a phone, or a wallet app
 that opens the system browser instead of the one the guest paid in. That browser has no cookie. A
 `return` starts no attempt, so it cannot use up declines, and releases nothing the resolver would
-keep: it stores the provider's return on an open action (replacing an earlier one) and settles the
-open attempt as the resolver would. So the check above lets it in from any browser. Its answer still
+keep: it stores the provider's return on an open action that has none yet (the first return stays:
+a reload, or anyone with the booking id, never replaces it) and settles the open attempt as the
+resolver would. So the check above lets it in from any browser. Its answer still
 holds the booking (names, reference, hold id): leave those out for a browser whose cookie lacks the
 booking, in a wrapper around `api.handle`. With a cookie-only check instead, such a return answers
 404, the provider's return is never stored, a wallet that needs it to approve never does, and the
@@ -402,7 +424,9 @@ matching, policy copy, the site's date and time formatters) and the shipped cata
 `formatDate`, `formatDateParts`, `formatTime`, `formatDateTime`, `formatAddress`, the minor-unit
 helpers and `HotelError`, and reaches no database code and no `node:` module (a TheHotel test
 enforces it), so a guest form can run the same checks as the server. `"sideEffects": false` lets the
-bundler drop the rest.
+bundler drop the rest, except the shipped catalogs: `createI18n` reads all five, so a bundle that
+uses it carries every language's messages, whatever the site lists (about 23 KB unminified and
+9 KB gzipped for the four beyond English).
 
 ## Settings the site must choose
 
@@ -423,7 +447,12 @@ bundler drop the rest.
   checkout limits.
 - `paymentGraceSeconds` and `paymentAttemptStaleSeconds`: your payment adapters must give up and
   answer `timeout` well within `paymentAttemptStaleSeconds`, which must not exceed
-  `paymentGraceSeconds` (`createHotelDeps` throws otherwise).
+  `paymentGraceSeconds` (`createHotelDeps` throws otherwise). A booking's payment keeps its rooms
+  at most `holdMinutes` plus `paymentGraceSeconds` after it was placed (`paymentDeadline`), so a
+  provider outage or a refused API key cannot keep them off sale, however often the resolver runs.
+- `paymentDescription`: the text every authorize of a booking carries (often on the guest's
+  statement), from its reference, property name and dates; worked out once and stored. Without it,
+  the property's name in the default locale and the dates.
 - `i18n` and `paymentMethods`: the site's languages and method ids (above). `i18n` defaults to
   `en` only; `paymentMethods` has no default, and `createHotelDeps` throws without it.
 - `guestNames`: whether a Latin-script form of a name in another script is required and whether a
@@ -432,6 +461,10 @@ bundler drop the rest.
   entry for the guest's language (above).
 - `bookingHorizonDays` and `maxStayNights`: how far ahead, from each property's own today, and how
   long a stay may be.
+
+Each count is a safe integer of at least 1 (0 for `bookingHorizonDays` and `scarcityThreshold`), so
+a value read from an environment variable as text, or a fraction, fails at startup; a setting
+passed as `undefined` keeps its default.
 
 ## Payment adapters
 
@@ -449,6 +482,12 @@ TheHotel resends a key whenever an answer is unknown, so each answer has to say 
   reference, description, customer name, email and phone, metadata). Only `customer.ip` may differ
   (the IP of the request that resends it, null from the background resolver), so keep it out of
   whatever the provider compares for idempotency.
+- Every request carries the `method` of its attempt (capture, refund and cancel_authorization too),
+  so route it to that method's adapter.
+- A `success` reports the `amount` and `currency` the provider took, as the request had them. An
+  authorize success for another amount or currency is undone and its booking cancelled
+  (`provider_error`, the attempt's `errorCode` `amount_mismatch`), so a unit bug shows on the first
+  booking instead of marking it paid.
 - `error` with `retryable: false` means the provider certainly did not do the operation and never
   will for that key (for example it refused the request as invalid): TheHotel ends the attempt,
   and for an authorize cancels the booking. When you cannot tell (an outage, your own API key
@@ -471,8 +510,9 @@ TheHotel resends a key whenever an answer is unknown, so each answer has to say 
 the guest came back with, so it can look a payment up by the provider's own id or finish an approval
 (a wallet whose approve call needs the token its return carries). For redirect flows the adapter
 builds its return URL from `metadata.bookingId`; the site's return page sends the provider's query,
-unchanged, as `{ "providerReturn": { ... } }` to `POST /bookings/:id/payment`. TheHotel stores it on
-the attempt, so the background resolver can finish the payment if the guest's own request fails. An
+unchanged, as `{ "providerReturn": { ... } }` to `POST /bookings/:id/payment`. TheHotel stores the
+first one on the attempt, so the background resolver can finish the payment if the guest's own
+request fails; a later or empty one never replaces it. An
 action the guest never finishes ends when the hold expires: the resolver calls `cancelAuthorization`
 with its reference and cancels the booking (`hold_expired`).
 

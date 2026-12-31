@@ -38,6 +38,36 @@ describe('minor units', () => {
     expect(minorUnitDigits('HUF')).toBe(2);
   });
 
+  it('has the ISO 4217 digits for every code Intl knows', () => {
+    // Where ICU writes a currency with other digits than ISO 4217 lists; all others agree.
+    const iso: Record<string, number> = {
+      AFN: 2,
+      ALL: 2,
+      COP: 2,
+      HUF: 2,
+      IDR: 2,
+      IQD: 3,
+      IRR: 2,
+      KPW: 2,
+      LAK: 2,
+      LBP: 2,
+      MGA: 2,
+      MMK: 2,
+      PKR: 2,
+      SLL: 2,
+      SOS: 2,
+      SYP: 2,
+      YER: 2,
+    };
+    const icu = (code: string) =>
+      new Intl.NumberFormat('en', { style: 'currency', currency: code }).resolvedOptions()
+        .maximumFractionDigits;
+    const codes = Intl.supportedValuesOf('currency').filter((code) => isCurrencyCode(code));
+    expect(codes.length).toBeGreaterThan(150);
+    for (const code of codes)
+      expect([code, minorUnitDigits(code)]).toEqual([code, iso[code] ?? icu(code)]);
+  });
+
   it('knows ISO codes in upper case only, not metals or made-up ones', () => {
     for (const code of ['JPY', 'USD', 'KWD', 'GBP', 'NPR', 'AUD'])
       expect(isCurrencyCode(code)).toBe(true);
@@ -69,8 +99,20 @@ describe('formatMoney', () => {
   });
 
   it('keeps ISO digits even where Intl would round, and every digit of a large amount', () => {
-    expect(formatMoney(1_500, 'IQD', 'en')).toBe(`IQD${NBSP}1.500`);
+    expect(formatMoney(1_501, 'IQD', 'en')).toBe(`IQD${NBSP}1.501`);
+    expect(formatMoney(150_000_050, 'IDR', 'id')).toBe(`Rp${NBSP}1.500.000,50`);
     expect(formatMoney(Number.MAX_SAFE_INTEGER, 'USD', 'en')).toBe('$90,071,992,547,409.91');
+  });
+
+  it('writes a whole amount without decimals where the currency is written so', () => {
+    expect(formatMoney(1_500_000, 'IQD', 'en')).toBe(`IQD${NBSP}1,500`);
+    expect(formatMoney(1_500, 'IQD', 'en')).toBe(`IQD${NBSP}1.500`);
+    expect(formatMoney(150_000_000, 'IDR', 'id')).toBe(`Rp${NBSP}1.500.000`);
+    expect(formatMoney(4_500_000, 'HUF', 'hu')).toBe(`45${NBSP}000${NBSP}Ft`);
+    expect(formatMoney(32_000_000, 'COP', 'es-CO')).toBe(`$${NBSP}320.000`);
+    // Where ISO and Intl agree, decimals stay: "$3,200.00", "¥12,345".
+    expect(formatMoney(320_000, 'TWD', 'zh-TW')).toBe('$3,200.00');
+    expect(formatMoney(300, 'USD', 'en')).toBe('$3.00');
   });
 
   it('takes Intl currencyDisplay, and refuses fractions and unknown currencies', () => {

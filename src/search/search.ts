@@ -1,6 +1,7 @@
 import { optionalFilters } from '@prisma/orm-postgres/orm-client';
 import type { HotelDeps } from '../core/deps.ts';
 import { type HotelError, isHotelError, validationError } from '../core/errors.ts';
+import { isCurrencyCode } from '../core/money.ts';
 import type { TierPlace } from '../core/tiers.ts';
 import { assertBookableStay, assertStayLength, isTimeZone, parseStay } from '../dates/calendar.ts';
 import { textOf } from '../db/json.ts';
@@ -22,11 +23,11 @@ import {
  * Validates the stay and occupancy; uses getAvailability and quoteRatePlan. Each property judges
  * the stay in its own zone (assertBookableStay): one where check-in is already past or beyond the
  * horizon is left out, and when that leaves none of the matching properties the first refusal is
- * thrown (STAY_IN_PAST, STAY_TOO_FAR_AHEAD). A property whose stored zone Intl does not know is
- * left out too (a server fault in its data, like a plan with bad cancellation rules), so one
- * misconfigured property never fails the search for the others. An area code is unique only within its region, so
- * `area` needs `region` (else VALIDATION_FAILED), and minTier must be the id of a tier (else
- * VALIDATION_FAILED).
+ * thrown (STAY_IN_PAST, STAY_TOO_FAR_AHEAD). A property whose stored zone or currency Intl does not
+ * know is left out too (a server fault in its data, like a plan with bad cancellation rules), so
+ * one misconfigured property never fails the search for the others. An area code is unique only
+ * within its region, so `area` needs `region` (else VALIDATION_FAILED), and minTier must be the id
+ * of a tier (else VALIDATION_FAILED).
  */
 export async function searchProperties(deps: HotelDeps, query: SearchQuery): Promise<SearchResult> {
   const stay = parseStay(query.stay ?? {});
@@ -41,7 +42,7 @@ export async function searchProperties(deps: HotelDeps, query: SearchQuery): Pro
   const now = deps.clock.now();
   const refusals: HotelError[] = [];
   const properties = candidates.filter((property) => {
-    if (!isTimeZone(property.timezone)) return false;
+    if (!isTimeZone(property.timezone) || !isCurrencyCode(property.currency)) return false;
     try {
       assertBookableStay(stay, { now, timeZone: property.timezone, settings: deps.settings });
       return true;

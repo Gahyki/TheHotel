@@ -26,7 +26,11 @@ export interface FakePaymentPort extends PaymentPort {
     | { operation: PaymentOperation; idempotencyKey: string }
     | ({ operation: 'retrieve' } & { idempotencyKey: string; request: RetrieveRequest })
   >;
-  /** Outcomes for the next new keys of an operation, used in order; afterwards 'success'. */
+  /**
+   * Outcomes for the next calls of an operation whose key has no result yet, used in order;
+   * afterwards 'success'. A timeout (without timeoutsApplied) and a retryable error record none, so
+   * a resend of that key takes the next outcome too.
+   */
   queue(operation: PaymentOperation, ...outcomes: FakeOutcome[]): void;
   /** Successful operations per key: never more than one per key. */
   applied(operation: PaymentOperation): string[];
@@ -56,7 +60,7 @@ export function createFakePaymentPort(
   const calls: FakePaymentPort['calls'] = [];
   const inFlight = new Set<string>();
   const gates = new Map<PaymentOperation, Promise<void>>();
-  const chargeByReference = new Map<string, Omit<Charge, 'amount'>>();
+  const currencyByReference = new Map<string, string>();
   let sequence = 0;
 
   const successStatus = {
@@ -165,10 +169,7 @@ export function createFakePaymentPort(
       await gates.get(operation);
       const result = settle(operation, key, charge);
       if (result.outcome === 'success' || result.outcome === 'action_required') {
-        chargeByReference.set(result.providerReference, {
-          currency: charge.currency,
-          method: charge.method,
-        });
+        currencyByReference.set(result.providerReference, charge.currency);
       }
       return result;
     } finally {
@@ -176,14 +177,16 @@ export function createFakePaymentPort(
     }
   }
 
-  const paidWith = (reference: string, amount: number, currency?: string): Charge => {
-    const known = chargeByReference.get(reference);
-    return {
-      amount,
-      currency: currency ?? known?.currency ?? 'USD',
-      method: known?.method ?? 'card',
-    };
-  };
+  const paidWith = (
+    reference: string,
+    method: PaymentMethod,
+    amount: number,
+    currency?: string,
+  ): Charge => ({
+    amount,
+    currency: currency ?? currencyByReference.get(reference) ?? 'USD',
+    method,
+  });
 
   return {
     calls,
@@ -226,15 +229,19 @@ export function createFakePaymentPort(
       call(
         'capture',
         request.idempotencyKey,
-        paidWith(request.providerReference, request.amount, request.currency),
+        paidWith(request.providerReference, request.method, request.amount, request.currency),
       ),
     cancelAuthorization: (request) =>
-      call('cancel_authorization', request.idempotencyKey, paidWith(request.providerReference, 0)),
+      call(
+        'cancel_authorization',
+        request.idempotencyKey,
+        paidWith(request.providerReference, request.method, 0),
+      ),
     refund: (request) =>
       call(
         'refund',
         request.idempotencyKey,
-        paidWith(request.providerReference, request.amount, request.currency),
+        paidWith(request.providerReference, request.method, request.amount, request.currency),
       ),
     async retrieve(request) {
       calls.push({ operation: 'retrieve', idempotencyKey: request.idempotencyKey, request });

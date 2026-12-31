@@ -55,8 +55,8 @@ export async function getPropertyDetail(
     });
   }
   const orm = deps.db.orm.public;
-  const [places, tiers, roomTypes, amenityLinks, photos, nearby, stats, offers] = await Promise.all(
-    [
+  const [places, tiers, roomTypes, amenityLinks, photos, nearby, stats, fees, offers] =
+    await Promise.all([
       loadPlaces(deps.db),
       orm.RoomTier.where({ propertyId: property.id })
         .orderBy((tier) => tier.rank.asc())
@@ -76,9 +76,11 @@ export async function getPropertyDetail(
         .orderBy([(place) => place.sortOrder.asc(), (place) => place.code.asc()])
         .all(),
       loadReviewStats(deps.db, [property.id]),
+      orm.PropertyFee.where({ propertyId: property.id })
+        .orderBy((fee) => fee.code.asc())
+        .all(),
       live ? findOffers(deps, { properties: [property], ...live }) : null,
-    ],
-  );
+    ]);
   const roomTypeViews = roomTypes
     .sort((a, b) => a.tier.rank - b.tier.rank || compareText(a.code, b.code))
     .map(
@@ -120,6 +122,13 @@ export async function getPropertyDetail(
       basisPoints: property.taxBasisPoints,
       included: property.pricesIncludeTax,
     },
+    fees: fees.map((fee) => ({
+      code: fee.code,
+      name: textOf(fee.name),
+      kind: fee.kind,
+      amount: fee.amount,
+      taxable: fee.taxable,
+    })),
     tiers: tiers.map(tierView),
     roomTypes: roomTypeViews,
     amenities: amenityViews(amenityLinks.map((link) => link.amenity)),

@@ -349,6 +349,54 @@ describe('routing and envelopes', () => {
       details: {},
     });
   });
+
+  it('tells onError every error it answers 500 for, with the request, and no other', async () => {
+    const cause = new Error('connection to 10.0.0.1 failed');
+    const onError = vi.fn();
+    vi.mocked(holds.getHold).mockRejectedValueOnce(cause);
+    const request = get(`/holds/${HOLD_ID}`);
+    expect((await api({ onError }).handle(request)).status).toBe(500);
+    expect(onError).toHaveBeenCalledExactlyOnceWith(cause, request);
+    const internal = new HotelError('INTERNAL', 'invariant broken');
+    vi.mocked(holds.getHold).mockRejectedValueOnce(internal);
+    await api({ onError }).handle(get(`/holds/${HOLD_ID}`));
+    expect(onError).toHaveBeenLastCalledWith(internal, expect.any(Request));
+    onError.mockClear();
+    vi.mocked(holds.getHold).mockRejectedValueOnce(new HotelError('HOLD_NOT_FOUND', 'gone'));
+    expect((await api({ onError }).handle(get(`/holds/${HOLD_ID}`))).status).toBe(404);
+    expect((await api({ onError }).handle(get('/nope'))).status).toBe(404);
+    expect(onError).not.toHaveBeenCalled();
+    // A hook that throws or rejects changes nothing.
+    for (const failing of [
+      () => {
+        throw new Error('logger down');
+      },
+      () => Promise.reject(new Error('x')),
+    ]) {
+      vi.mocked(holds.getHold).mockRejectedValueOnce(cause);
+      const response = await api({ onError: failing }).handle(get(`/holds/${HOLD_ID}`));
+      expect([response.status, (await json(response)).error?.code]).toEqual([500, 'INTERNAL']);
+    }
+  });
+
+  it('tells onError a failing health check', async () => {
+    const onError = vi.fn();
+    const down = new Error('database down');
+    const broken = createHotelDeps({
+      db: { orm: { public: { Property: { aggregate: () => Promise.reject(down) } } } } as never,
+      settings: { ...TEST_SETTINGS },
+    });
+    const request = get('/health');
+    const response = await createBookingApi({
+      deps: broken,
+      payments: () => port,
+      basePath: '/api/hotel',
+      guestAccess: () => true,
+      onError,
+    }).handle(request);
+    expect(response.status).toBe(500);
+    expect(onError).toHaveBeenCalledExactlyOnceWith(down, request);
+  });
 });
 
 describe('locale', () => {
@@ -753,6 +801,13 @@ describe('guestAccess', () => {
     [
       'POST payment null return',
       payment({ providerReturn: null }),
+      'booking',
+      'pay',
+      'BOOKING_NOT_FOUND',
+    ],
+    [
+      'POST payment empty return',
+      payment({ providerReturn: {} }),
       'booking',
       'pay',
       'BOOKING_NOT_FOUND',

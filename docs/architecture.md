@@ -121,8 +121,9 @@ Rules the database itself enforces:
   attempt may be `retryable`. Only an authorize stores `providerReturn` (a JSON object) and
   `paymentToken`.
 - A guest profile's `nameScript` is an ISO 15924 code (`^[A-Z][a-z]{3}$`).
-- A guest profile's email is stored normalized (lower case). An erased profile has no email, phone,
-  phone country, names in any script or marketing consent; an anonymized booking has no guest
+- A guest profile's email is stored normalized (lower case, an internationalized domain in its
+  ASCII form, so `bücher.de` and `xn--bcher-kva.de` are one guest). An erased profile has no email,
+  phone, phone country, names in any script or marketing consent; an anonymized booking has no guest
   fields, special requests, marketing consent or staff's cancellation note; a redacted message has
   no recipient and an empty payload, and a pending or sending message always has a recipient.
 
@@ -176,8 +177,9 @@ it, 2032-02-29 only from September 2030 with the default 540 days).
 All of a property's amounts are integers in the minor unit of its `currency`, by ISO 4217
 (`minorUnitDigits`: JPY and KRW 0, USD and EUR 2, KWD and BHD 3); `isCurrencyCode` takes the codes
 Intl knows except the units of account XDR and XSU, which are not money a guest pays (Intl already
-leaves out metals and funds codes). `formatMoney(amount, currency, locale)` shows one
-(`toDecimalString` gives `"12.34"`). Nothing converts between currencies: a booking, its quote, its
+leaves out metals and funds codes). `formatMoney(amount, currency, locale)` shows one, a whole
+amount of a currency people write without decimals (IDR, HUF) without them; `toDecimalString`
+gives `"12.34"`. Nothing converts between currencies: a booking, its quote, its
 payments and its refund are all in the property's currency when it was booked (`Booking.currency`).
 
 Rates are per room per night (a `RateDay` overrides one date), entered as the property enters
@@ -290,14 +292,18 @@ before that. Every attempt status change is compare-and-set (`UPDATE ... WHERE "
 so when a live request and the resolver race, one settles and the other sees it settled.
 
 **Payment grace.** Each authorize call (a new attempt or a resend) runs, in the transaction that
-marks the attempt `pending` and holds the `Hold` row lock, `expiresAt = max(expiresAt, now +
-paymentGraceSeconds)` on the hold and its unreleased hold rows. If fewer rows than nights are still
-unreleased, the hold already lost rooms and the call is not made; nothing can then pay for the
-booking, so it is cancelled (`hold_expired`) and the answer is `failed` with that reason, the same
-answer every later retry gets (a resent attempt the provider never saw ends `failed` with
-`hold_expired`; one it may have taken stays unsettled until `retrieve` answers, and each look-up
-that decides nothing moves its `requestedAt`). Readers, writers and the sweep all go by
-`expiresAt`, so they agree that a payment in flight keeps its rooms. `resolveSettings` refuses a
+marks the attempt `pending` and holds the `Hold` row lock, `expiresAt = max(expiresAt, min(now +
+paymentGraceSeconds, paymentDeadline))` on the hold and its unreleased hold rows. The booking's
+`paymentDeadline` is fixed when it is placed: `holdMinutes` plus `paymentGraceSeconds` after it. So
+a payment that keeps timing out or failing with a retryable error (an outage, a refused API key)
+keeps the rooms out of sale that long at most, however often the resolver resends it. If fewer rows
+than nights are still unreleased, the hold already lost rooms, or it has expired and the deadline
+allows no more, the call is not made; nothing can then pay for the booking, so it is cancelled
+(`hold_expired`) and the answer is `failed` with that reason, the same answer every later retry
+gets (a resent attempt the provider never saw ends `failed` with `hold_expired`; one it may have
+taken stays unsettled until `retrieve` answers, a late success is undone, and each look-up that
+decides nothing moves its `requestedAt`). Readers, writers and the sweep all go by `expiresAt`, so
+they agree that a payment in flight keeps its rooms. `resolveSettings` refuses a
 `paymentAttemptStaleSeconds` above `paymentGraceSeconds`, so an authorize from a crashed request
 keeps its rooms until it may be sent again.
 
@@ -307,19 +313,25 @@ keeps its rooms until it may be sent again.
 2. One transaction, `Hold` row locked: if the hold already has a booking, continue as
    `retryPayment` without a payment, before any other check (a double submit never creates a second
    booking, a resent request gets the booking's answer, and neither starts another attempt).
-   Otherwise the hold must be active and unexpired; re-quote, and if the total moved since the hold,
+   Otherwise the hold must be active and unexpired; re-quote, and if the total (or its currency)
+   moved since the hold, up or down,
    release the hold (reason `price_changed`: it can never be booked at the price it was made at, so
    its rooms and the client's hold slot come back) and refuse with `PRICE_CHANGED`, again for a
    resend. `getHold` shows `priceChanged` on such a hold before the guest types their details, so
    the site can send them back to choose again. Then a `pending` booking
    (reference from `generateBookingReference`, drawn again on a unique violation), the guest profile
    created if missing (`ensureProfileForBooking`, never overwriting one), the hold's policy snapshot
-   and its text, attempt 1 `pending` with key `thehotel:<bookingId>:authorize:1` and the payment
-   token, and the payment grace.
+   and its text, the `paymentDeadline` and the payment description (`settings.paymentDescription`,
+   else the property's name in the default locale and the dates; every send of every attempt
+   carries the same), attempt 1 `pending` with key `thehotel:<bookingId>:authorize:1` and the
+   payment token, and the payment grace.
 3. `PaymentPort.authorize`, outside any transaction.
 4. By outcome:
    - success: the **conversion** below, then `capture` unless the authorize reported `captured`
      (then `paidAmount` is set at once and undoing it is a refund, never `cancel_authorization`).
+     A success for another `amount` or `currency` than the attempt asked for (an adapter's unit
+     bug, a partial approval) is never kept: the booking is cancelled (`provider_error`), the
+     attempt keeps `errorCode` `amount_mismatch`, and the payment is undone.
    - action_required: the attempt becomes `requires_action` with its action; the booking stays
      pending. The guest's return (`retryPayment`, which asks `retrieve`) or the resolver settles it.
    - declined: the booking stays `pending` and the hold is kept until it expires; the guest may try
@@ -346,7 +358,9 @@ decline the same way to a resent request, so a lost "declined" response never co
 provider last answered; for capture, cancel_authorization and refund, the payment they act on until
 the provider answers with its own), `method`, `amount` and `currency`, and for an authorize the
 `providerReturn` the guest came back with. `retryPayment({ providerReturn })` (the body of
-`POST /bookings/:id/payment`) stores it on the open attempt first, so the resolver passes it too. A
+`POST /bookings/:id/payment`) stores it on the open attempt first, so the resolver passes it too.
+The first return stays: a later one (a reload, or a request from anyone who has the booking id)
+never replaces it, and an empty one is no return. A
 redirect flow that needs an approval call (a wallet whose return carries an approval token) makes
 it in `retrieve`, idempotently; a flow that looks payments up by its own id uses
 `providerReference`. Only a `success`, a `declined` or an `action_required` from `retrieve` is
@@ -400,7 +414,9 @@ it to `onError` if it rejects again.
 
 A booking that is no longer pending but still has an authorize open or unsettled (its lookups keep
 failing, so nobody knows whether the guest paid) has `paymentAttention` in the admin list, and its
-guest's profile cannot be erased until `retrieve` decides it.
+guest's profile cannot be erased until `retrieve` decides it. Capture, refund and
+cancel_authorization requests carry the attempt's `method`, like authorize and retrieve, so each
+reaches the adapter of the method it was paid with.
 
 `cancelBooking` is staff-only for now (`CancelBookingInput.admin` is a `VerifiedAdmin`). It refuses
 with `PAYMENT_IN_PROGRESS` while an attempt is open or unsettled. One transaction cancels the
@@ -411,8 +427,12 @@ authorization was never captured) and, for a confirmed booking, queues the cance
 the port call settles that attempt. `refundedAmount` moves only on success; a timeout or retryable
 error is left to the resolver, and a non-retryable error stays visible on the booking's attempts for
 staff. The admin booking list flags it (`paymentAttention`): no payment is open or unsettled, yet a
-kept booking is paid less than its total (its capture failed) or a cancelled one got back less than
-it is owed. The guest self-service UI waits for authentication.
+kept booking is paid less than its total (its capture failed), a cancelled one got back less than
+it is owed, or a cancelled one still has an authorization that no `cancel_authorization` released
+(the guest's money stays reserved until it lapses at the provider). The fee is a share of what was
+paid, so cancelling an authorization that was never captured costs nothing in any window. A
+no-show and a check-out keep every night of the stay allocated (the stay is charged in full); to
+sell nights again, staff cancel instead. The guest self-service UI waits for authentication.
 
 ## Guest profiles
 
@@ -481,8 +501,12 @@ up to 92 nights (from the property's own today), the room types open for an occu
 nightly "from" price (before fees) as the property enters it, `fromNightly`, with the tax on it
 beside it, `fromNightlyTax`, and `taxIncluded`: where prices exclude the tax, a site shows
 `fromNightly` "plus tax" or `fromNightly + fromNightlyTax`; where they include it, `fromNightly` is
-already the price with the tax. A date picker can grey out sold-out nights. Search hits and property views carry the property's
-`timezone` and `currency`, and the detail its structured `address` and `tax`. Ratings are always
+already the price with the tax. A date picker can grey out sold-out nights: nights are open up to
+the end of a longest stay (`maxStayNights`) that checks in on the last check-in day, and
+`checkInAllowed` marks the nights a stay may start on. Search hits and property views carry the
+property's `timezone` and `currency`, and the detail its structured `address`, `tax` and `fees` (so
+a site that must advertise prices with mandatory fees in them can add them to a from-price). A
+property whose stored zone or currency Intl does not know is left out of search. Ratings are always
 computed from stored reviews; `includesSamples` says when sample reviews are among them.
 
 ## Email outbox
@@ -526,18 +550,25 @@ on the server) gives the lookups; the same object works in the browser.
   does by default (Intl: "3:00 PM" in `en`, "15:00" in `ja`). `dateTime` in the settings gives
   Intl options over those defaults, for every locale (`date`, `time`) and for a locale and its
   regional forms (`locales`), e.g. `{ time: { hour: '2-digit', hourCycle: 'h23' } }` for "00:00"
-  and "15:00" everywhere; a zone of their own is refused, since the formatters take the zone. The
-  I18n's `formatDate`, `formatDateParts`, `formatTime` and `formatDateTime` apply them, and so
-  does the policy text, so the stored text follows the site's rule.
+  and "15:00" everywhere; a zone of their own is refused, since the formatters take the zone, and
+  so are options that leave out the year, month, day, hour or minute, which every deadline needs.
+  The I18n's `formatDate`, `formatDateParts`, `formatTime` and `formatDateTime` apply them, and so
+  does the policy text, so the stored text follows the site's rule. A local time the zone shows
+  twice (the hour repeated when clocks go back) is written with its offset ("1:30 AM GMT-4"), so
+  it names one instant.
 - **Policy text** is written in the first language of the guest's chain that has policy copy (a
-  site locale without copy reads it in that language throughout, dates too); `Booking.policyLocale`
-  stores that language. Each deadline is a local date and time in the property's zone, written by
+  site locale without copy reads it in that language throughout, dates too), every sentence from
+  that language: a site's policy copy for a language TheHotel ships none for must give all seven
+  sentences (`validateI18nSettings` refuses it otherwise); `Booking.policyLocale` stores that
+  language. Each deadline is a local date and time in the property's zone, written by
   `i18n.formatDateTime`, a charge is a percent as that language writes one (`Intl.NumberFormat`:
   "50%", "50 %", "%50"), and the closing line (or any sentence, with `{zone}`) names the zone by
   `timeZoneLabel(zone, locale, at)` at the booking's check-in: the catalog's
-  `timeZones` entry when the site gave one, else Intl's generic name at that instant ("Eastern
-  Time", "Western European Time" for Lisbon, which was on Central European time in 1970), else the
-  IANA name. It never prints a fixed abbreviation.
+  `timeZones` entry in the text's own language and script when the site gave one (a Korean text
+  never takes the Japanese label), else Intl's generic name in it at that instant ("Eastern
+  Time", "Western European Time" for Lisbon, which was on Central European time in 1970, "GMT+12:00"
+  for Etc/GMT-12, whose IANA name has the inverted sign), else the IANA name. It never prints a
+  fixed abbreviation.
 
 ## Addresses
 
@@ -557,17 +588,19 @@ requests carry `amount` (minor units) and `currency`; TheHotel never converts ei
 
 ## HTTP
 
-`createBookingApi({ deps, payments, adminGuard, guestAccess, basePath, onChange }).handle` takes a
-standard `Request` and returns a standard `Response`, so a Next.js catch-all route handler can
-export it as `GET`/`POST`/... The routes and request rules are listed on `BookingApi` in
+`createBookingApi({ deps, payments, adminGuard, guestAccess, basePath, onChange, onError }).handle`
+takes a standard `Request` and returns a standard `Response`, so a Next.js catch-all route handler
+can export it as `GET`/`POST`/... The routes and request rules are listed on `BookingApi` in
 `src/http/types.ts`. Success bodies are `{ "data": ... }`; errors are `{ "error": { "code",
 "message", "details" } }` with the code's HTTP status. Codes are stable; the consumer shows
 `i18n.errorMessage(code, locale)` (or its own copy), and the API's own `message` is that text in the
 request's locale: `?locale=` when it matches a site locale, else the best match for
-`Accept-Language`, else the site's default. Unknown errors become `INTERNAL`, with that code's text
-in the request's locale and no details. An unknown path answers 404 `NOT_FOUND` and a wrong method
-405 `METHOD_NOT_ALLOWED` with `Allow`; they concern the route, not the domain, so they are not
-`ErrorCode`s. `POST /holds` answers 201; a JSON body is at most 64 KiB of UTF-8.
+`Accept-Language`, else the site's default (it reads the header's first 16 entries). Unknown errors
+become `INTERNAL`, with that code's text in the request's locale and no details; the site's
+`onError(error, request)` is told each one first, since the response shows nothing of it. An unknown
+path answers 404 `NOT_FOUND` and a wrong method 405 `METHOD_NOT_ALLOWED` with `Allow`; they concern
+the route, not the domain, so they are not `ErrorCode`s. `POST /holds` answers 201; a JSON body is
+at most 64 KiB of UTF-8.
 
 - `POST` and `PUT` need `Content-Type: application/json`, else 415. A cross-site page can send only
   form or text bodies without a CORS preflight, and the API grants none, so it cannot place holds
@@ -578,8 +611,9 @@ in the request's locale and no details. An unknown path answers 404 `NOT_FOUND` 
   booking or hold id could call them, so the routes that name one ask the site's required
   `guestAccess(access, request)` after the route matched; false answers 404 as for an unknown id.
   The site binds them to the booking browser with a cookie (`docs/consuming.md`). `access.purpose`
-  says what the request does; a wallet return (`return`: a `providerReturn` and no `payment`) starts
-  no attempt, so a site can let it in from the other browser a wallet may send the guest back to.
+  says what the request does; a wallet return (`return`: a non-empty `providerReturn` and no
+  `payment`) starts no attempt and never replaces a stored return, so a site can let it in from the
+  other browser a wallet may send the guest back to.
 - A path matches one spelling only: no empty segment, fixed segments never percent-encoded (only
   parameters are decoded), else 404.
 - `POST /bookings` and `POST /bookings/:id/payment` are idempotent (above); the latter takes
@@ -641,18 +675,9 @@ links, photos, reviews, nearby places, rate days), batched `insertInventory` (ma
 nights per statement) and `insertBookingFixture`. The demo seed (`seedDemoData`) is built from them:
 three invented properties in three zones and currencies (Example Bay Suites, America/New_York, USD,
 sales tax added on top, texts in English and Spanish; Example Fells Lodge, Europe/London, GBP, VAT
-included, a deluxe-class top tier, English only; Example Isle Villas, Asia/Tokyo, JPY, tax included,
-English and Japanese), each with its own ladder. It takes the site's `i18n` and `paymentMethods`:
-its invented guests (from Mexico, Russia, Egypt, Japan and the United States) book in the site
-locale nearest their own language, else the site's default, and pay with the site's methods in
-turn. A site's own seed uses the builders the same way.
-
-## Changing shared files
-
-`src/db/contract.prisma` (and its emitted artefacts and migrations), `package.json`, the lockfile,
-every `index.ts` barrel, every `types.ts`, `src/core/*`, `src/db/*`, `src/client/*`,
-`src/booking/public-view.ts`, `src/testing/*` except `seed.ts`, and the files implemented in the
-scaffold are shared. A change to
-them is requested from the maintainer with the reason and the exact diff; schema changes ship as a
-new migration planned with `npx prisma migration plan --from <last migration> --name <slug>`, then
-`npm run contract:check`.
+included, a deluxe-class top tier, English only; Example Isle Villas, Asia/Tokyo, JPY, tax included
+and rounded up, 20% charged from booking until 10 days before check-in, English and Japanese), each
+with its own ladder. It takes the site's `i18n` and `paymentMethods`: its invented guests (from
+Mexico, Russia, Egypt, Japan and the United States) book in the site locale nearest their own
+language, else the site's default, and pay with the site's methods in turn. A site's own seed uses
+the builders the same way.

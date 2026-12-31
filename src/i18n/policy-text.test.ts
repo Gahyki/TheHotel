@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { buildPolicySnapshot } from '../cancellation/policy.ts';
 import { HotelError } from '../core/errors.ts';
 import type { CancellationRule, IsoDate, PolicySnapshot } from '../core/types.ts';
+import { type PolicyCopy, SHIPPED_CATALOGS } from './catalog.ts';
 import { formatDateTime } from './format.ts';
 import { createI18n } from './i18n.ts';
 import { renderPolicyText } from './policy-text.ts';
@@ -11,6 +12,13 @@ const FLEX48: CancellationRule[] = [
   { hoursBeforeCheckIn: 24, chargeBasisPoints: 5_000 },
 ];
 const LOCALES = ['en', 'ja', 'zh-CN', 'zh-TW', 'ko', 'fr'];
+/** A whole policy copy for a language TheHotel ships none for: `own`, and a stand-in elsewhere. */
+const whole = (own: Partial<PolicyCopy>): PolicyCopy => ({
+  ...(Object.fromEntries(
+    Object.keys(SHIPPED_CATALOGS.en?.policy ?? {}).map((key) => [key, `${key} {from} {until}.`]),
+  ) as unknown as PolicyCopy),
+  ...own,
+});
 const i18n = createI18n({ locales: LOCALES, defaultLocale: 'en' });
 
 function snapshot(
@@ -90,10 +98,10 @@ describe('renderPolicyText', () => {
       messages: {
         ja: { timeZones: { 'Asia/Tokyo': '日本時間' } },
         de: {
-          policy: {
+          policy: whole({
             free: 'Kostenlos stornierbar bis {until}.',
             footer: 'Alle Zeiten in {zone}. Anreise: {checkIn}.',
-          },
+          }),
         },
       },
     });
@@ -252,11 +260,15 @@ describe('renderPolicyText', () => {
       locales: ['fr', 'tr', 'en'],
       defaultLocale: 'en',
       messages: {
-        fr: { policy: { charge: "Jusqu'au {until}, l'annulation coûte {percent} du prix total." } },
+        fr: {
+          policy: whole({
+            charge: "Jusqu'au {until}, l'annulation coûte {percent} du prix total.",
+          }),
+        },
         tr: {
-          policy: {
+          policy: whole({
             charge: '{until} tarihine kadar iptal ücreti toplam fiyatın {percent} kadarıdır.',
-          },
+          }),
         },
       },
     });

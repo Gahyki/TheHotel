@@ -2,8 +2,9 @@ import type { CurrencyCode, Money } from './types.ts';
 
 // Browser-safe (exported by /client): no database code, no node: modules.
 
-// ISO 4217 minor units that are not 2 (the List One table). ICU's own digits differ for some
-// currencies (IQD, IDR, HUF...), so amounts follow ISO, not Intl.
+// ISO 4217 minor units that are not 2 (the List One table), for the codes Intl knows (it leaves out
+// funds codes such as CLF). ICU's own digits differ for some currencies (IQD, IDR, HUF...), so
+// amounts follow ISO, not Intl.
 const MINOR_UNITS: Readonly<Record<string, number>> = {
   BIF: 0,
   CLP: 0,
@@ -16,7 +17,6 @@ const MINOR_UNITS: Readonly<Record<string, number>> = {
   PYG: 0,
   RWF: 0,
   UGX: 0,
-  UYI: 0,
   VND: 0,
   VUV: 0,
   XAF: 0,
@@ -29,11 +29,9 @@ const MINOR_UNITS: Readonly<Record<string, number>> = {
   LYD: 3,
   OMR: 3,
   TND: 3,
-  CLF: 4,
-  UYW: 4,
 };
 // Units of account, not money a guest pays.
-const NOT_MONEY = new Set(['XDR', 'XSU', 'XUA']);
+const NOT_MONEY = new Set(['XDR', 'XSU']);
 
 let known: ReadonlySet<string> | null = null;
 
