@@ -1,3 +1,4 @@
+import type { HotelSettings } from '../core/settings.ts';
 import type { HoldReleaseReason, IsoDate } from '../core/types.ts';
 import { eachNight } from '../dates/calendar.ts';
 import type { HotelTx } from '../db/client.ts';
@@ -66,17 +67,18 @@ export async function markHoldConverted(tx: HotelTx, holdId: string): Promise<vo
 }
 
 /**
- * Payment grace, with the Hold row already locked: locks the hold's days, then sets expiresAt to
- * max(expiresAt, min(now + graceSeconds, deadline)) on the hold and its unreleased hold rows, so
- * a payment never keeps the rooms past the booking's paymentDeadline. Returns the new expiry, or
- * null (and changes nothing) when the hold is not active, a night was already released (the rooms
- * are gone) or it has expired and the deadline allows no more.
+ * Payment grace before an authorize is sent, with the Hold row already locked: locks the hold's
+ * days, then sets expiresAt to max(expiresAt, min(now + paymentGraceSeconds, deadline)) on the hold
+ * and its unreleased hold rows, so a payment never keeps the rooms past the booking's
+ * paymentDeadline. Returns the new expiry, or null (and changes nothing) when the hold is not
+ * active, a night was already released (the rooms are gone) or the expiry would leave the call
+ * less than paymentAttemptStaleSeconds, the longest it may stay in flight.
  */
 export async function extendHoldForPayment(
   tx: HotelTx,
   hold: HoldRow,
   now: Date,
-  graceSeconds: number,
+  settings: Pick<HotelSettings, 'paymentGraceSeconds' | 'paymentAttemptStaleSeconds'>,
   deadline: Date,
 ): Promise<Date | null> {
   const nights = holdNights(hold);
@@ -88,9 +90,9 @@ export async function extendHoldForPayment(
     bookingId: null,
   }).aggregate((a) => ({ rows: a.count() }));
   if (kept.rows < nights.length) return null;
-  const wanted = Math.min(now.getTime() + graceSeconds * 1000, deadline.getTime());
+  const wanted = Math.min(now.getTime() + settings.paymentGraceSeconds * 1000, deadline.getTime());
   const until = new Date(Math.max(hold.expiresAt.getTime(), wanted));
-  if (until <= now) return null;
+  if (until.getTime() - now.getTime() < settings.paymentAttemptStaleSeconds * 1000) return null;
   await tx.orm.public.NightAllocation.where({
     holdId: hold.id,
     releasedAt: null,

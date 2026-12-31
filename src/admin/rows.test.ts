@@ -44,7 +44,7 @@ describe('needsPaymentAttention', () => {
   const attempt = (
     operation: 'authorize' | 'capture' | 'refund' | 'cancel_authorization',
     status: Status = 'pending',
-  ) => ({ operation, status, retryable: false });
+  ) => ({ operation, status, retryable: false, errorCode: null as string | null });
   const authorize = attempt('authorize');
   const capture = attempt('capture');
   const refund = attempt('refund');
@@ -94,6 +94,18 @@ describe('needsPaymentAttention', () => {
     expect(needsPaymentAttention(refunded, [authorized, attempt('capture', 'succeeded')])).toBe(
       false,
     );
+  });
+
+  it('flags a booking whose provider reported another amount or currency, even once undone', () => {
+    const mismatch = { ...attempt('authorize', 'succeeded'), errorCode: 'amount_mismatch' };
+    const released = [mismatch, attempt('cancel_authorization', 'succeeded')];
+    expect(needsPaymentAttention(row('cancelled', { paidAmount: 0 }), released)).toBe(true);
+    const refunded = row('cancelled', { refundedAmount: 10_000 });
+    expect(needsPaymentAttention(refunded, [mismatch, attempt('refund', 'succeeded')])).toBe(true);
+    expect(needsPaymentAttention(refunded, [mismatch, refund])).toBe(true);
+    const other = { ...attempt('authorize', 'succeeded'), errorCode: 'timeout' };
+    expect(needsPaymentAttention(refunded, [other, attempt('refund', 'succeeded')])).toBe(false);
+    expect(needsPaymentAttention(row('pending', { paidAmount: 0 }), [mismatch])).toBe(false);
   });
 
   it('flags an ended booking whose authorize is still undecided, never a pending one', () => {

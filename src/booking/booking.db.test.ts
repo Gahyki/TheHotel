@@ -647,30 +647,199 @@ describeDb('placeBooking and retryPayment', (database) => {
     expect((await getBooking(s.deps, bookingId)).status).toBe('confirmed');
   });
 
-  it('keeps the first provider return: a later or empty one never replaces it', async () => {
+  it('keeps a stored provider return whose lookup failed: a later or empty one never replaces it', async () => {
     const s = await setup();
     s.port.queue('authorize', 'action_required');
     const placed = await s.place(await s.hold(), { payment: { method: 'redirect_wallet' } });
     const bookingId = placed.booking.id;
-    const real = { return_token: 'pg-123' };
+    const real = { return_token: 'pg-123', state: 'approved' };
     // A reload of a return page whose query is gone is no return: nothing is stored.
     await retryPayment(s.deps, { bookingId, providerReturn: {} });
     expect(
       (await s.db.orm.public.PaymentAttempt.where({ bookingId }).first())?.providerReturn,
     ).toBe(null);
-    // The approve call timed out: the attempt stays open with the guest's return on it.
-    const retrieve = vi.spyOn(s.port, 'retrieve').mockResolvedValueOnce(TIMED_OUT);
+    // The provider is down: every approve call times out, the attempt stays open with the return.
+    const retrieve = vi.spyOn(s.port, 'retrieve').mockResolvedValue(TIMED_OUT);
     await retryPayment(s.deps, { bookingId, providerReturn: real });
-    for (const later of [{}, { return_token: 'junk' }] as Array<Record<string, string>>) {
-      await retryPayment(s.deps, { bookingId, providerReturn: later });
+    const later = [{}, { return_token: 'junk' }, { return_token: 'pg-123' }];
+    for (const providerReturn of later as Array<Record<string, string>>) {
+      await retryPayment(s.deps, { bookingId, providerReturn });
     }
+    // The same pairs in another order are the same return.
+    await retryPayment(s.deps, {
+      bookingId,
+      providerReturn: { state: 'approved', return_token: 'pg-123' },
+    });
     const attempt = await s.db.orm.public.PaymentAttempt.where({ bookingId }).first();
     expect(attempt?.providerReturn).toEqual(real);
-    expect(retrieve.mock.calls.map(([request]) => request.providerReturn)).toEqual([
-      real,
-      real,
+    expect(retrieve.mock.calls.map(([request]) => request.providerReturn)).toEqual(
+      Array.from({ length: 5 }, () => real),
+    );
+  });
+
+  it('tries a later provider return once the stored one leaves the action open', async () => {
+    const s = await setup();
+    s.port.queue('authorize', 'action_required');
+    const placed = await s.place(await s.hold(), { payment: { method: 'redirect_wallet' } });
+    const bookingId = placed.booking.id;
+    const junk = { return_token: 'junk' };
+    const real = { return_token: 'pg-123' };
+    // The provider approves only with the token it sent the guest back with.
+    let approved = false;
+    const retrieve = s.port.retrieve;
+    const lookups = vi.spyOn(s.port, 'retrieve').mockImplementation(async (request) => {
+      if (!approved && request.providerReturn?.return_token === real.return_token) {
+        approved = true;
+        s.port.completeAction(request.idempotencyKey, 'success');
+      }
+      return retrieve(request);
+    });
+    // Junk first: anyone with the booking id, or a provider's link back that finished nothing.
+    expect(await retryPayment(s.deps, { bookingId, providerReturn: junk })).toMatchObject({
+      outcome: 'action_required',
+    });
+    expect(await retryPayment(s.deps, { bookingId, providerReturn: real })).toMatchObject({
+      outcome: 'confirmed',
+    });
+    expect(lookups.mock.calls.map(([request]) => request.providerReturn)).toEqual([
+      junk,
+      junk,
       real,
     ]);
+    const attempt = await s.db.orm.public.PaymentAttempt.where({ bookingId }).first();
+    expect(attempt).toMatchObject({ status: 'succeeded', providerReturn: real });
+  });
+
+  it('keeps a later provider return for the resolver when its own lookup fails', async () => {
+    const s = await setup();
+    s.port.queue('authorize', 'action_required');
+    const placed = await s.place(await s.hold(), { payment: { method: 'redirect_wallet' } });
+    const bookingId = placed.booking.id;
+    const junk = { return_token: 'junk' };
+    const real = { return_token: 'pg-123' };
+    await retryPayment(s.deps, { bookingId, providerReturn: junk });
+    // The stored junk leaves the action open, at a new session; then the approve call with the
+    // guest's token times out.
+    const retrieve = s.port.retrieve;
+    const reopened = { type: 'redirect' as const, url: 'https://pay.example.test/fake_new' };
+    vi.spyOn(s.port, 'retrieve')
+      .mockImplementationOnce(async (request) => {
+        const open = await retrieve(request);
+        return open && { ...open, providerReference: 'fake_new', action: reopened };
+      })
+      .mockResolvedValueOnce(TIMED_OUT)
+      .mockImplementation(async (request) => {
+        if (request.providerReturn?.return_token === real.return_token) {
+          s.port.completeAction(request.idempotencyKey, 'success');
+        }
+        return retrieve(request);
+      });
+    expect(await retryPayment(s.deps, { bookingId, providerReturn: real })).toMatchObject({
+      outcome: 'action_required',
+    });
+    const attempt = await s.db.orm.public.PaymentAttempt.where({ bookingId }).first();
+    expect(attempt).toMatchObject({
+      status: 'requires_action',
+      providerReturn: real,
+      providerReference: 'fake_new',
+      action: reopened,
+    });
+    s.clock.advance({ seconds: 120 });
+    expect(await resolvePendingPayments(s.deps, { bookingId })).toMatchObject({ confirmed: 1 });
+  });
+
+  it('replaces no provider return once a settler ended the action', async () => {
+    const s = await setup();
+    s.port.queue('authorize', 'action_required');
+    const placed = await s.place(await s.hold(), { payment: { method: 'redirect_wallet' } });
+    const bookingId = placed.booking.id;
+    const junk = { return_token: 'junk' };
+    await retryPayment(s.deps, { bookingId, providerReturn: junk });
+    s.clock.advance({ seconds: 120 });
+    // After the guest's lookup with the stored return, the resolver confirms before the replacement.
+    const transaction = s.db.transaction.bind(s.db);
+    vi.spyOn(s.db, 'transaction')
+      .mockImplementationOnce(transaction)
+      .mockImplementationOnce((async (run) => {
+        s.port.completeAction(key(bookingId, 'authorize'), 'success');
+        await resolvePendingPayments(s.deps, { bookingId });
+        return transaction(run);
+      }) as HotelDb['transaction']);
+    const returned = await retryPayment(s.deps, {
+      bookingId,
+      providerReturn: { return_token: 'pg-123' },
+    });
+    expect(returned).toMatchObject({ outcome: 'confirmed' });
+    expect(await s.attempts(bookingId)).toEqual([
+      ['authorize', 1, 'succeeded'],
+      ['capture', 1, 'succeeded'],
+    ]);
+    const attempt = await s.db.orm.public.PaymentAttempt.where({ bookingId }).first();
+    expect(attempt?.providerReturn).toEqual(junk);
+  });
+
+  it('replaces a stored provider return the resolver moved back in its queue meanwhile', async () => {
+    const s = await setup();
+    s.port.queue('authorize', 'action_required');
+    const placed = await s.place(await s.hold(), { payment: { method: 'redirect_wallet' } });
+    const bookingId = placed.booking.id;
+    const junk = { return_token: 'junk' };
+    const real = { return_token: 'pg-123' };
+    await retryPayment(s.deps, { bookingId, providerReturn: junk });
+    s.clock.advance({ seconds: 120 });
+    // During the guest's lookup the resolver's own one rejects, so it moves the attempt back.
+    const retrieve = s.port.retrieve;
+    const lookups = vi
+      .spyOn(s.port, 'retrieve')
+      .mockImplementationOnce(async (request) => {
+        expect(await resolvePendingPayments(s.deps, { bookingId })).toMatchObject({ failed: 1 });
+        return retrieve(request);
+      })
+      .mockRejectedValueOnce(new Error('adapter bug'));
+    expect((await retryPayment(s.deps, { bookingId, providerReturn: real })).outcome).toBe(
+      'action_required',
+    );
+    const attempt = await s.db.orm.public.PaymentAttempt.where({ bookingId }).first();
+    expect(attempt).toMatchObject({ providerReturn: real, requestedAt: s.clock.now() });
+    expect(lookups.mock.calls.map(([request]) => request.providerReturn)).toEqual([
+      junk,
+      junk,
+      real,
+    ]);
+  });
+
+  it('keeps a stored provider return another request replaced while it was looked up', async () => {
+    const s = await setup();
+    s.port.queue('authorize', 'action_required');
+    const placed = await s.place(await s.hold(), { payment: { method: 'redirect_wallet' } });
+    const bookingId = placed.booking.id;
+    await retryPayment(s.deps, { bookingId, providerReturn: { return_token: 'first' } });
+    // Two returns look up the stored one at once: the first to replace it wins.
+    const retrieve = s.port.retrieve;
+    const looked = deferred();
+    const go = deferred();
+    let waiting = 0;
+    vi.spyOn(s.port, 'retrieve').mockImplementation(async (request) => {
+      if (request.providerReturn?.return_token === 'first') {
+        waiting += 1;
+        if (waiting === 2) looked.resolve();
+        await go.promise;
+      }
+      return retrieve(request);
+    });
+    const a = retryPayment(s.deps, { bookingId, providerReturn: { return_token: 'a' } });
+    const b = retryPayment(s.deps, { bookingId, providerReturn: { return_token: 'b' } });
+    await looked.promise;
+    go.resolve();
+    expect((await a).outcome).toBe('action_required');
+    expect((await b).outcome).toBe('action_required');
+    const stored = (await s.db.orm.public.PaymentAttempt.where({ bookingId }).first())
+      ?.providerReturn as Record<string, string>;
+    expect(['a', 'b']).toContain(stored.return_token);
+    const tried = s.port.calls.flatMap((call) =>
+      'request' in call ? [call.request.providerReturn?.return_token] : [],
+    );
+    expect(tried.sort()).toEqual(['first', 'first', 'first', stored.return_token].sort());
   });
 
   it('refuses from a direct call a provider return Postgres cannot store', async () => {
@@ -1254,9 +1423,10 @@ describeDb('placeBooking and retryPayment', (database) => {
         await resolvePendingPayments(s.deps);
         const view = await getBooking(s.deps, bookingId);
         if (view.status === 'pending') {
-          expect(view.holdExpiresAt?.getTime(), outcome).toBeLessThanOrEqual(
-            paymentDeadline.getTime(),
-          );
+          const expiresAt = view.holdExpiresAt?.getTime() ?? 0;
+          expect(expiresAt, outcome).toBeLessThanOrEqual(paymentDeadline.getTime());
+          // Each resend keeps the rooms as long as it may stay in flight (paymentAttemptStaleSeconds).
+          expect(expiresAt - s.clock.now().getTime(), outcome).toBeGreaterThanOrEqual(120_000);
         }
       }
       expect(await getBooking(s.deps, bookingId), outcome).toMatchObject({
@@ -1264,8 +1434,8 @@ describeDb('placeBooking and retryPayment', (database) => {
         cancellation: { by: 'system', code: 'hold_expired' },
       });
       expect(await s.free()).toBe(1);
-      // The first send and one resend a minute until the deadline: none after it.
-      expect(s.calls('authorize').length, outcome).toBe(20);
+      // The first send and one resend a minute while two minutes are left before the deadline.
+      expect(s.calls('authorize').length, outcome).toBe(19);
       expect(await s.attempts(bookingId)).toEqual([['authorize', 1, 'failed']]);
       expect(await releaseHold(s.deps, placed.booking.holdId, 'admin').catch(codeOf)).toBe(
         'HOLD_NOT_ACTIVE',
@@ -1273,18 +1443,23 @@ describeDb('placeBooking and retryPayment', (database) => {
     }
   });
 
-  it('cancels a declined booking at its paymentDeadline instead of starting another attempt', async () => {
-    const s = await setup();
-    s.port.queue('authorize', 'declined');
-    const bookingId = (await s.place(await s.hold())).booking.id;
-    s.clock.advance({ minutes: 20 });
-    const payment = { method: 'card' as const, token: 'tok_late' };
-    expect(await retryPayment(s.deps, { bookingId, payment })).toMatchObject({
-      outcome: 'failed',
-      reason: 'hold_expired',
-    });
-    expect(s.calls('authorize')).toHaveLength(1);
-    expect(await s.free()).toBe(1);
+  it('cancels a declined booking near its paymentDeadline instead of starting another attempt', async () => {
+    // The deadline is 20 minutes after placing; an attempt may stay in flight 120 seconds.
+    for (const [secondsLeft, sent] of [
+      [120, true],
+      [119, false],
+    ] as const) {
+      const s = await setup();
+      s.port.queue('authorize', 'declined');
+      const bookingId = (await s.place(await s.hold())).booking.id;
+      s.clock.advance({ seconds: 20 * 60 - secondsLeft });
+      const payment = { method: 'card' as const, token: 'tok_late' };
+      expect(await retryPayment(s.deps, { bookingId, payment })).toMatchObject(
+        sent ? { outcome: 'confirmed' } : { outcome: 'failed', reason: 'hold_expired' },
+      );
+      expect(s.calls('authorize')).toHaveLength(sent ? 2 : 1);
+      expect(await s.free()).toBe(sent ? 0 : 1);
+    }
   });
 
   it('ends an unsettled payment whose hold lost its rooms, answering failed each time', async () => {
@@ -1817,7 +1992,11 @@ describeDb('placeBooking and retryPayment', (database) => {
   });
 
   it('undoes an authorize the provider reports for another amount or currency', async () => {
-    for (const reported of [{ amount: TOTAL * 100 }, { currency: 'EUR' }]) {
+    const cases = [
+      { reported: { amount: TOTAL * 100 }, held: TOTAL * 100 },
+      { reported: { currency: 'EUR' }, held: TOTAL },
+    ];
+    for (const { reported, held } of cases) {
       const s = await setup();
       const authorize = s.port.authorize;
       vi.spyOn(s.port, 'authorize').mockImplementation(async (request) => {
@@ -1830,11 +2009,13 @@ describeDb('placeBooking and retryPayment', (database) => {
       expect(view.payment).toMatchObject({ paidAmount: 0, refundedAmount: 0 });
       expect(view.payment.attempts).toMatchObject([
         { operation: 'authorize', status: 'succeeded', errorCode: 'amount_mismatch' },
-        { operation: 'cancel_authorization', status: 'succeeded' },
+        { operation: 'cancel_authorization', status: 'succeeded', amount: held },
       ]);
       expect(s.calls('capture')).toEqual([]);
       expect(await s.free()).toBe(1);
       expect(await payloads(s.db, placed.booking.id)).toEqual([]);
+      const { items } = await listBookingsForAdmin(s.deps, await createTestAdmin(), {});
+      expect(items.find((item) => item.id === placed.booking.id)?.paymentAttention).toBe(true);
     }
     // The same currency in lower case is the same currency.
     const s = await setup();
@@ -1846,19 +2027,40 @@ describeDb('placeBooking and retryPayment', (database) => {
     expect(await s.place(await s.hold())).toMatchObject({ outcome: 'confirmed' });
   });
 
-  it('refunds a charge-on-authorize the provider reports for another amount', async () => {
-    const s = await setup({ authorizeCaptures: true });
-    const authorize = s.port.authorize;
-    vi.spyOn(s.port, 'authorize').mockImplementation(async (request) => {
-      const result = await authorize(request);
-      return result.outcome === 'success' ? { ...result, amount: result.amount - 1 } : result;
-    });
-    const placed = await s.place(await s.hold());
-    expect(placed).toMatchObject({ outcome: 'failed', reason: 'provider_error' });
-    expect(await getBooking(s.deps, placed.booking.id)).toMatchObject({
-      payment: { paidAmount: TOTAL, refundedAmount: TOTAL },
-    });
-    expect(s.port.applied('refund')).toEqual([key(placed.booking.id, 'refund')]);
+  it('refunds what a charge-on-authorize reports taking when that is another amount, and flags it', async () => {
+    const admin = await createTestAdmin();
+    const cases = [
+      // A unit bug that sends a hundred times the amount: the provider takes and reports that.
+      { sent: TOTAL * 100, reported: {}, refund: TOTAL * 100 },
+      { sent: TOTAL, reported: { amount: TOTAL - 1 }, refund: TOTAL - 1 },
+      // Not an amount in the booking's minor units: the request's is refunded.
+      { sent: TOTAL, reported: { amount: TOTAL + 0.5 }, refund: TOTAL },
+      { sent: TOTAL, reported: { amount: 600, currency: 'EUR' }, refund: TOTAL },
+    ];
+    for (const { sent, reported, refund } of cases) {
+      const s = await setup({ authorizeCaptures: true });
+      const authorize = s.port.authorize;
+      vi.spyOn(s.port, 'authorize').mockImplementation(async (request) => {
+        const result = await authorize({ ...request, amount: sent });
+        return result.outcome === 'success' ? { ...result, ...reported } : result;
+      });
+      const refunds = vi.spyOn(s.port, 'refund');
+      const placed = await s.place(await s.hold());
+      expect(placed).toMatchObject({ outcome: 'failed', reason: 'provider_error' });
+      const bookingId = placed.booking.id;
+      const view = await getBooking(s.deps, bookingId);
+      expect(view.payment).toMatchObject({ paidAmount: refund, refundedAmount: refund });
+      expect(view.payment.attempts).toMatchObject([
+        { operation: 'authorize', status: 'succeeded', errorCode: 'amount_mismatch' },
+        { operation: 'refund', status: 'succeeded', amount: refund },
+      ]);
+      expect(refunds.mock.calls.map(([request]) => [request.amount, request.currency])).toEqual([
+        [refund, 'USD'],
+      ]);
+      // Undone, yet the adapter or the provider is wrong: staff check it at the provider.
+      const { items } = await listBookingsForAdmin(s.deps, admin, {});
+      expect(items.find((item) => item.id === bookingId)?.paymentAttention).toBe(true);
+    }
   });
 
   it('settles the other attempts when one adapter call rejects, and reports it', async () => {

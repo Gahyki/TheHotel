@@ -16,9 +16,9 @@ export interface GuestAccess {
   /**
    * 'read' and 'release': GET and DELETE /holds/:id. 'book': POST /bookings. 'return': POST
    * /bookings/:id/payment with a non-empty providerReturn and no payment, which starts no attempt:
-   * it stores the return on an open action that has none yet (the first stays) and settles the open
-   * attempt as the resolver would. 'pay': any other POST /bookings/:id/payment (a payment after a
-   * decline, or a check with neither field).
+   * it stores the return on an open action (replacing a stored one only when that one still answers
+   * action_required) and settles the open attempt as the resolver would. 'pay': any other POST
+   * /bookings/:id/payment (a payment after a decline, or a check with neither field).
    */
   purpose: 'read' | 'release' | 'book' | 'pay' | 'return';
 }

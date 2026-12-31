@@ -25,7 +25,13 @@ import { quoteRatePlan } from '../pricing/load.ts';
 import { ensureProfileForBooking } from '../profiles/store.ts';
 import type { ValidGuest } from '../profiles/types.ts';
 import { validateGuestInput } from '../profiles/validation.ts';
-import { type AttemptRow, casAttempt, insertAttempt, lastAttempt } from './attempts.ts';
+import {
+  type AttemptRow,
+  casAttempt,
+  insertAttempt,
+  lastAttempt,
+  sameProviderReturn,
+} from './attempts.ts';
 import { parsePayment, parseProviderReturn } from './inputs.ts';
 import { type BookingRow, loadBookingRow, withBookingLocked } from './records.ts';
 import { generateBookingReference } from './reference.ts';
@@ -216,7 +222,7 @@ async function openBooking(
     paymentToken: payment.token,
     now,
   });
-  if (!(await extendHoldForPayment(tx, hold, now, settings.paymentGraceSeconds, paymentDeadline))) {
+  if (!(await extendHoldForPayment(tx, hold, now, settings, paymentDeadline))) {
     throw new HotelError('HOLD_EXPIRED', 'The hold lost its rooms', { holdId: hold.id });
   }
   return { booking, attempt };
@@ -293,10 +299,9 @@ function replays(payment: PaymentInput, declined: AttemptRow): boolean {
 }
 
 /**
- * Read again under the lock, so a resolver that only moved it back in its queue does not lose the
- * return. The first return stays: a later one (a reload, or a request from anyone who has the
- * booking id) never replaces what the provider sent the guest back with. Null when the action is no
- * longer open; the booking's state then answers.
+ * Stores the return when the attempt has none yet, read again under the lock, so a resolver that
+ * only moved it back in its queue does not lose it. Null when the action is no longer open; the
+ * booking's state then answers.
  */
 async function storeProviderReturn(
   deps: PaymentDeps,
@@ -317,19 +322,22 @@ async function storeProviderReturn(
  * no_show) answers { outcome: 'confirmed' } and a cancelled one { outcome: 'failed', reason: its
  * cancellation code }, with no port call. For a pending booking: a 'pending' last attempt younger
  * than paymentAttemptStaleSeconds throws PAYMENT_IN_PROGRESS. A 'requires_action' attempt first
- * stores input.providerReturn on it (compare-and-set, when given and none is stored yet: the first
- * return stays; if another settler moved the attempt first, the booking's state answers), then asks
- * retrieve() with the attempt's providerReference, method, amount and stored providerReturn: still
- * action_required returns the action again while the hold is unexpired, and ends the attempt as the
- * resolver does once it has expired. A stale 'pending', 'timed_out' or retryable 'failed' attempt
- * is looked up with retrieve(), then resent with the same key, method, amount and token;
- * input.payment is ignored. A declined last attempt starts attempt n+1 with a new key,
+ * stores input.providerReturn on it (compare-and-set, when given and none is stored yet; if another
+ * settler moved the attempt first, the booking's state answers), then asks retrieve() with the
+ * attempt's providerReference, method, amount and stored providerReturn: still action_required
+ * returns the action again while the hold is unexpired, and ends the attempt as the resolver does
+ * once it has expired. A stored return that answers action_required cannot finish the action, so
+ * another input.providerReturn then replaces it and retrieve is asked with that one; a stored
+ * return whose lookup failed (timeout or error) stays. A stale 'pending', 'timed_out' or retryable
+ * 'failed' attempt is looked up with retrieve(), then resent with the same key, method, amount and
+ * token; input.payment is ignored. A declined last attempt starts attempt n+1 with a new key,
  * input.payment's method and token, only when input.payment is given and its token is not the one
  * that attempt was sent with (that request is a replay); otherwise the decline is the answer. When
  * the hold has lost its rooms the booking is cancelled (hold_expired) and the answer is 'failed'.
  * Every authorize call extends the hold as in placeBooking, never past the booking's
- * paymentDeadline: once the hold has expired there, a resend or a new attempt cancels the booking
- * (hold_expired) instead of calling the port.
+ * paymentDeadline: once that leaves less than paymentAttemptStaleSeconds (the longest a call may
+ * stay in flight), a resend or a new attempt cancels the booking (hold_expired) instead of calling
+ * the port.
  */
 export async function retryPayment(
   deps: PaymentDeps,
@@ -359,7 +367,11 @@ export async function retryPayment(
   }
   if (last.status === 'requires_action') {
     const attempt = providerReturn ? await storeProviderReturn(deps, last, providerReturn) : last;
-    if (attempt) await settleOpenAuthorize(ctx, attempt);
+    const newer =
+      providerReturn && !sameProviderReturn(attempt?.providerReturn ?? null, providerReturn)
+        ? providerReturn
+        : null;
+    if (attempt) await settleOpenAuthorize(ctx, attempt, newer);
   } else if (last.status === 'pending' || last.status === 'timed_out' || last.retryable) {
     await settleOpenAuthorize(ctx, last);
   } else if (last.status === 'declined' && payment && !replays(payment, last)) {

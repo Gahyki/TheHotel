@@ -297,13 +297,14 @@ paymentGraceSeconds, paymentDeadline))` on the hold and its unreleased hold rows
 `paymentDeadline` is fixed when it is placed: `holdMinutes` plus `paymentGraceSeconds` after it. So
 a payment that keeps timing out or failing with a retryable error (an outage, a refused API key)
 keeps the rooms out of sale that long at most, however often the resolver resends it. If fewer rows
-than nights are still unreleased, the hold already lost rooms, or it has expired and the deadline
-allows no more, the call is not made; nothing can then pay for the booking, so it is cancelled
-(`hold_expired`) and the answer is `failed` with that reason, the same answer every later retry
-gets (a resent attempt the provider never saw ends `failed` with `hold_expired`; one it may have
-taken stays unsettled until `retrieve` answers, a late success is undone, and each look-up that
-decides nothing moves its `requestedAt`). Readers, writers and the sweep all go by `expiresAt`, so
-they agree that a payment in flight keeps its rooms. `resolveSettings` refuses a
+than nights are still unreleased, the hold already lost rooms, or the deadline would leave the
+call less than `paymentAttemptStaleSeconds` (the longest it may stay in flight), the call is not
+made; nothing can then pay for the booking, so it is cancelled (`hold_expired`) and the answer is
+`failed` with that reason, the same answer every later retry gets (a resent attempt the provider
+never saw ends `failed` with `hold_expired`; one it may have taken stays unsettled until
+`retrieve` answers, a late success is undone, and each look-up that decides nothing moves its
+`requestedAt`). Readers, writers and the sweep all go by `expiresAt`, so they agree that a payment
+in flight keeps its rooms. `resolveSettings` refuses a
 `paymentAttemptStaleSeconds` above `paymentGraceSeconds`, so an authorize from a crashed request
 keeps its rooms until it may be sent again.
 
@@ -358,9 +359,14 @@ decline the same way to a resent request, so a lost "declined" response never co
 provider last answered; for capture, cancel_authorization and refund, the payment they act on until
 the provider answers with its own), `method`, `amount` and `currency`, and for an authorize the
 `providerReturn` the guest came back with. `retryPayment({ providerReturn })` (the body of
-`POST /bookings/:id/payment`) stores it on the open attempt first, so the resolver passes it too.
-The first return stays: a later one (a reload, or a request from anyone who has the booking id)
-never replaces it, and an empty one is no return. A
+`POST /bookings/:id/payment`) stores it on the open attempt first when none is stored, so the
+resolver passes it too; an empty one is no return. Another return replaces the stored one only
+when `retrieve`, asked with the stored one in that request, still answers `action_required`: the
+stored one cannot finish the action (a junk return posted first, or a provider's link back that
+finished nothing). The new one is then looked up itself. When the lookup with the stored one fails
+(`timeout` or `error`) the stored one stays, so a reload or a request from anyone who has the
+booking id does not push out a return that may still finish the payment. The replacement is a
+compare-and-set on the stored return as well: of two returns replacing the same one, one wins. A
 redirect flow that needs an approval call (a wallet whose return carries an approval token) makes
 it in `retrieve`, idempotently; a flow that looks payments up by its own id uses
 `providerReference`. Only a `success`, a `declined` or an `action_required` from `retrieve` is
@@ -429,10 +435,12 @@ error is left to the resolver, and a non-retryable error stays visible on the bo
 staff. The admin booking list flags it (`paymentAttention`): no payment is open or unsettled, yet a
 kept booking is paid less than its total (its capture failed), a cancelled one got back less than
 it is owed, or a cancelled one still has an authorization that no `cancel_authorization` released
-(the guest's money stays reserved until it lapses at the provider). The fee is a share of what was
-paid, so cancelling an authorization that was never captured costs nothing in any window. A
-no-show and a check-out keep every night of the stay allocated (the stay is charged in full); to
-sell nights again, staff cancel instead. The guest self-service UI waits for authentication.
+(the guest's money stays reserved until it lapses at the provider); and any booking whose provider
+reported an authorize for another amount or currency (`amount_mismatch`), even once undone, since
+the adapter or the payment needs checking. The fee is a share of what was paid, so cancelling an
+authorization that was never captured costs nothing in any window. A no-show and a check-out keep
+every night of the stay allocated (the stay is charged in full); to sell nights again, staff cancel
+instead. The guest self-service UI waits for authentication.
 
 ## Guest profiles
 
@@ -551,7 +559,8 @@ on the server) gives the lookups; the same object works in the browser.
   Intl options over those defaults, for every locale (`date`, `time`) and for a locale and its
   regional forms (`locales`), e.g. `{ time: { hour: '2-digit', hourCycle: 'h23' } }` for "00:00"
   and "15:00" everywhere; a zone of their own is refused, since the formatters take the zone, and
-  so are options that leave out the year, month, day, hour or minute, which every deadline needs.
+  so are options that leave out the year, month, day, hour or minute, which every deadline needs,
+  or write the month as one letter (`month: 'narrow'`).
   The I18n's `formatDate`, `formatDateParts`, `formatTime` and `formatDateTime` apply them, and so
   does the policy text, so the stored text follows the site's rule. A local time the zone shows
   twice (the hour repeated when clocks go back) is written with its offset ("1:30 AM GMT-4"), so
@@ -612,8 +621,8 @@ at most 64 KiB of UTF-8.
   `guestAccess(access, request)` after the route matched; false answers 404 as for an unknown id.
   The site binds them to the booking browser with a cookie (`docs/consuming.md`). `access.purpose`
   says what the request does; a wallet return (`return`: a non-empty `providerReturn` and no
-  `payment`) starts no attempt and never replaces a stored return, so a site can let it in from the
-  other browser a wallet may send the guest back to.
+  `payment`) starts no attempt and replaces a stored return only when that one cannot finish the
+  action, so a site can let it in from the other browser a wallet may send the guest back to.
 - A path matches one spelling only: no empty segment, fixed segments never percent-encoded (only
   parameters are decoded), else 404.
 - `POST /bookings` and `POST /bookings/:id/payment` are idempotent (above); the latter takes

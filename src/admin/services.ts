@@ -88,7 +88,9 @@ export async function listBookingsForAdmin(
     .with((q) => cursor !== null && q.cursor(cursor))
     .include('property', (property) => property.select('slug'))
     .include('roomType', (roomType) => roomType.select('code'))
-    .include('payments', (payments) => payments.select('operation', 'status', 'retryable'))
+    .include('payments', (payments) =>
+      payments.select('operation', 'status', 'retryable', 'errorCode'),
+    )
     .limit(limit + 1)
     .all();
   const items = rows.slice(0, limit).map(

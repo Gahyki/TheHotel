@@ -203,6 +203,16 @@ export function patchFor(result: PaymentResult, now: Date): AttemptPatch {
   }
 }
 
+/** The same name/value pairs, in any order (jsonb keeps its own key order). */
+export function sameProviderReturn(stored: unknown, other: ProviderReturn | null): boolean {
+  if (stored === null || other === null) return stored === other;
+  const pairs = stored as ProviderReturn;
+  const names = Object.keys(other);
+  return (
+    Object.keys(pairs).length === names.length && names.every((name) => pairs[name] === other[name])
+  );
+}
+
 /** What the provider is asked about an attempt: its key, latest reference, method, amount, return. */
 export function retrieveRequestFor(attempt: AttemptRow): RetrieveRequest {
   return {

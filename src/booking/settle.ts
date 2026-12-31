@@ -1,3 +1,4 @@
+import { isMoney } from '../core/money.ts';
 import type { HotelSettings, PaymentDescriptionInput } from '../core/settings.ts';
 import type { IsoDate, LocalizedText } from '../core/types.ts';
 import type { HotelTx } from '../db/client.ts';
@@ -9,16 +10,19 @@ import type {
   PaymentFailed,
   PaymentResult,
   PaymentSucceeded,
+  ProviderReturn,
   RefundRequest,
 } from '../payments/port.ts';
 import type { ValidGuest } from '../profiles/types.ts';
 import {
+  type AttemptPatch,
   type AttemptRow,
   casAttempt,
   insertAttempt,
   lastAttempt,
   patchFor,
   retrieveRequestFor,
+  sameProviderReturn,
 } from './attempts.ts';
 import { convertHold, InventoryLost } from './conversion.ts';
 import { type BookingRow, releaseAndCancel, withBookingLocked } from './records.ts';
@@ -216,20 +220,19 @@ async function addPaid(tx: HotelTx, bookingId: string, amount: number): Promise<
   }));
 }
 
-/** The provider took the amount the attempt asked for, in its currency (any letter case). */
-function sameMoney(result: PaymentSucceeded, attempt: AttemptRow): boolean {
-  return (
-    result.amount === attempt.amount &&
-    String(result.currency).toUpperCase() === attempt.currency.toUpperCase()
-  );
+/** In the attempt's currency (any letter case). */
+function sameCurrency(result: PaymentSucceeded, attempt: AttemptRow): boolean {
+  return String(result.currency).toUpperCase() === attempt.currency.toUpperCase();
 }
 
 /**
  * An authorize succeeded. Confirms through the conversion (in a savepoint) and writes the capture,
  * unless the rooms are gone, the booking was already cancelled or the provider reports another
  * amount or currency than the attempt asked for (an adapter's unit bug or a partial approval: the
- * booking is cancelled, provider_error, and the attempt keeps errorCode amount_mismatch): then the
- * payment is undone (a cancel_authorization, or a refund when it was captured).
+ * booking is cancelled, provider_error, and the attempt keeps errorCode amount_mismatch, which the
+ * admin list flags): then the payment is undone (a cancel_authorization, or a refund when it was
+ * captured). paidAmount and the undo take the amount the provider reports when it is money in the
+ * booking's currency, else the attempt's, so a refund returns all the provider says it took.
  */
 async function onAuthorized(
   ctx: PayContext,
@@ -239,7 +242,9 @@ async function onAuthorized(
 ): Promise<void> {
   const now = ctx.deps.clock.now();
   const captured = result.status === 'captured';
-  const matches = sameMoney(result, attempt);
+  const currency = sameCurrency(result, attempt);
+  const matches = currency && result.amount === attempt.amount;
+  const amount = currency && isMoney(result.amount) ? result.amount : attempt.amount;
   const patch = matches
     ? patchFor(result, now)
     : {
@@ -249,11 +254,11 @@ async function onAuthorized(
       };
   const next = await withBookingLocked(ctx.deps.db, bookingId, async (tx, hold, booking) => {
     if (!(await casAttempt(tx, attempt, patch))) return null;
-    if (captured) await addPaid(tx, bookingId, attempt.amount);
+    if (captured) await addPaid(tx, bookingId, amount);
     const payment = {
       bookingId,
       method: attempt.method,
-      amount: attempt.amount,
+      amount,
       currency: attempt.currency,
       providerReference: result.providerReference,
       now,
@@ -300,11 +305,12 @@ async function onAuthorized(
 
 /**
  * Resends an unsettled or stale authorize with its own key, token and amount, after the payment
- * grace. When the rooms are gone, or the hold expired and the booking's paymentDeadline allows it
- * no more time, it is not sent again: a pending booking is cancelled (hold_expired). The attempt
- * then ends (errorCode hold_expired) only if the provider never saw the key (`unseen`); after an
- * inconclusive lookup it stays unsettled and its requestedAt moves, so a payment that went through
- * after all is undone once retrieve reports it, and it waits behind the others meanwhile.
+ * grace. When the rooms are gone, or the booking's paymentDeadline leaves it less than
+ * paymentAttemptStaleSeconds (the longest it may stay in flight), it is not sent again: a pending
+ * booking is cancelled (hold_expired). The attempt then ends (errorCode hold_expired) only if the
+ * provider never saw the key (`unseen`); after an inconclusive lookup it stays unsettled and its
+ * requestedAt moves, so a payment that went through after all is undone once retrieve reports it,
+ * and it waits behind the others meanwhile.
  */
 async function resendAuthorize(
   ctx: PayContext,
@@ -312,14 +318,13 @@ async function resendAuthorize(
   unseen: boolean,
 ): Promise<void> {
   const now = ctx.deps.clock.now();
-  const grace = ctx.deps.settings.paymentGraceSeconds;
   const step = await withBookingLocked(
     ctx.deps.db,
     attempt.bookingId,
     async (tx, hold, booking) => {
       const pending = booking.status === 'pending';
       const until = pending
-        ? await extendHoldForPayment(tx, hold, now, grace, booking.paymentDeadline)
+        ? await extendHoldForPayment(tx, hold, now, ctx.deps.settings, booking.paymentDeadline)
         : null;
       if (!until) {
         const ended = {
@@ -423,9 +428,15 @@ async function holdHasExpired(ctx: PayContext, bookingId: string, now: Date): Pr
  * action is kept while the hold lasts and abandoned after; so is a requires_action attempt whose
  * lookup failed (the cancel then decides). Otherwise the same request is sent again: a failed
  * lookup (timeout or error) is never taken as the answer. An abandoned action whose cancel failed
- * is only looked up again.
+ * is only looked up again. `newerReturn`, a return the guest brought that differs from the stored
+ * one, replaces it when the stored one leaves the action open (it cannot finish it) and the stored
+ * one is still on the attempt; then retrieve is asked with it.
  */
-export async function settleOpenAuthorize(ctx: PayContext, attempt: AttemptRow): Promise<void> {
+export async function settleOpenAuthorize(
+  ctx: PayContext,
+  attempt: AttemptRow,
+  newerReturn: ProviderReturn | null = null,
+): Promise<void> {
   if (attempt.errorCode === 'action_expired') return recheckAbandonedAuthorize(ctx, attempt);
   const found = await lookUp(ctx, attempt);
   if (isSettledRecord(found)) return settleAuthorize(ctx, attempt.bookingId, attempt, found);
@@ -442,7 +453,13 @@ export async function settleOpenAuthorize(ctx: PayContext, attempt: AttemptRow):
     (attempt.status !== 'requires_action' ||
       attempt.providerReference !== action.providerReference ||
       JSON.stringify(attempt.action) !== JSON.stringify(action.action));
-  if (changed) {
+  if (action && newerReturn) {
+    const replaced = await replaceProviderReturn(ctx, attempt, {
+      ...(changed ? patchFor(action, now) : {}),
+      providerReturn: newerReturn,
+    });
+    if (replaced) await settleOpenAuthorize(ctx, replaced);
+  } else if (changed) {
     await withBookingLocked(ctx.deps.db, attempt.bookingId, (tx) =>
       casAttempt(tx, attempt, patchFor(action, now)),
     );
@@ -450,11 +467,33 @@ export async function settleOpenAuthorize(ctx: PayContext, attempt: AttemptRow):
 }
 
 /**
+ * Applies `patch` (with the newer return) to the attempt read again under the lock, so a resolver
+ * that only moved it back in its queue does not lose the return, while it is still open with the
+ * return it was looked up with; null when another request replaced that return first or a settler
+ * ended the action.
+ */
+async function replaceProviderReturn(
+  ctx: PayContext,
+  attempt: AttemptRow,
+  patch: AttemptPatch,
+): Promise<AttemptRow | null> {
+  return withBookingLocked(ctx.deps.db, attempt.bookingId, async (tx) => {
+    const attempts = tx.orm.public.PaymentAttempt;
+    const current = await attempts.where({ id: attempt.id }).first();
+    const stored = (attempt.providerReturn as ProviderReturn | null) ?? null;
+    if (current?.status !== 'requires_action') return null;
+    if (!sameProviderReturn(current.providerReturn, stored)) return null;
+    if (!(await casAttempt(tx, current, patch))) return null;
+    return attempts.where({ id: attempt.id }).first();
+  });
+}
+
+/**
  * After `declined`, the booking's last authorize as the caller judged it: attempt n+1 with a new
  * key, the payment's method and token, after the payment grace. Nothing when, under the lock, the
  * last authorize is another attempt (a concurrent retry started one) or no longer declined. When
- * the hold has lost its rooms, or has expired at the paymentDeadline, the booking is cancelled
- * (hold_expired) instead.
+ * the hold has lost its rooms, or the paymentDeadline leaves the call less than
+ * paymentAttemptStaleSeconds, the booking is cancelled (hold_expired) instead.
  */
 export async function startNewAttempt(
   ctx: PayContext,
@@ -462,13 +501,18 @@ export async function startNewAttempt(
   payment: PaymentInput,
 ): Promise<void> {
   const now = ctx.deps.clock.now();
-  const grace = ctx.deps.settings.paymentGraceSeconds;
   const { bookingId } = declined;
   const started = await withBookingLocked(ctx.deps.db, bookingId, async (tx, hold, booking) => {
     if (booking.status !== 'pending') return null;
     const last = await lastAttempt(tx, bookingId, 'authorize');
     if (last?.id !== declined.id || last.status !== 'declined') return null;
-    const until = await extendHoldForPayment(tx, hold, now, grace, booking.paymentDeadline);
+    const until = await extendHoldForPayment(
+      tx,
+      hold,
+      now,
+      ctx.deps.settings,
+      booking.paymentDeadline,
+    );
     if (!until) {
       await releaseAndCancel(tx, hold, booking, {
         by: 'system',

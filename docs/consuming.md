@@ -136,7 +136,8 @@ be replaced. Dates and times follow `dateTime`: Intl options over the formatters
 weekday, year, month, day; `time`: hour, minute), for every locale and, under `locales`, for one
 locale and its regional forms (`en` covers `en-GB`). Without it each locale writes them its own way
 ("3:00 PM" in `en`, "15:00" in `ja`). The options must keep the year, month, day, hour and minute
-(`{ time: { minute: undefined } }` for "3 PM" is refused): the stored policy deadlines need each.
+(`{ time: { minute: undefined } }` for "3 PM" is refused), and the month in more than one letter
+(`month: 'narrow'` is refused: "M" is March or May): the stored policy deadlines need each.
 Format with the I18n (`i18n.formatDate`, `formatDateParts`, `formatTime`, `formatDateTime`) to
 follow it; the policy text TheHotel stores does, and writes a time its zone shows twice (clocks
 going back) with the offset, "1:30 AM GMT-4". A policy sentence may put the zone's label after a
@@ -401,13 +402,16 @@ HttpOnly, `Secure`, `SameSite=Lax` cookie (Next's `cookies()` may set one in a R
 A wallet may bring the guest back in another browser: a QR code scanned on a phone, or a wallet app
 that opens the system browser instead of the one the guest paid in. That browser has no cookie. A
 `return` starts no attempt, so it cannot use up declines, and releases nothing the resolver would
-keep: it stores the provider's return on an open action that has none yet (the first return stays:
-a reload, or anyone with the booking id, never replaces it) and settles the open attempt as the
-resolver would. So the check above lets it in from any browser. Its answer still
-holds the booking (names, reference, hold id): leave those out for a browser whose cookie lacks the
-booking, in a wrapper around `api.handle`. With a cookie-only check instead, such a return answers
-404, the provider's return is never stored, a wallet that needs it to approve never does, and the
-booking is cancelled (`hold_expired`) when the hold expires. Anything the site answers itself in
+keep: it stores the provider's return on an open action that has none yet and settles the open
+attempt as the resolver would. A later return replaces the stored one only when `retrieve`, asked
+with the stored one, still answers `action_required` (that return cannot finish the payment); one
+whose lookup failed stays. So a reload, or a junk return from anyone with the booking id, does not
+push out a return that may still finish the payment, and a junk return stored first gives way to
+the next one. The check above therefore lets it in from any browser. Its answer still holds the booking
+(names, reference, hold id): leave those out for a browser whose cookie lacks the booking, in a
+wrapper around `api.handle`. With a cookie-only check instead, such a return answers 404, the
+provider's return is never stored, a wallet that needs it to approve never does, and the booking
+is cancelled (`hold_expired`) when the hold expires. Anything the site answers itself in
 front of `api.handle`, for example from `findBooking`, skips `guestAccess`: check there too.
 
 Because the library asks after its own route match, every spelling of a path that reaches a
@@ -450,6 +454,9 @@ uses it carries every language's messages, whatever the site lists (about 23 KB 
   `paymentGraceSeconds` (`createHotelDeps` throws otherwise). A booking's payment keeps its rooms
   at most `holdMinutes` plus `paymentGraceSeconds` after it was placed (`paymentDeadline`), so a
   provider outage or a refused API key cannot keep them off sale, however often the resolver runs.
+  An authorize is sent only while `paymentAttemptStaleSeconds` are left before then, so a payment
+  in flight keeps its rooms until it answers; closer to it the booking is cancelled
+  (`hold_expired`).
 - `paymentDescription`: the text every authorize of a booking carries (often on the guest's
   statement), from its reference, property name and dates; worked out once and stored. Without it,
   the property's name in the default locale and the dates.
@@ -485,9 +492,10 @@ TheHotel resends a key whenever an answer is unknown, so each answer has to say 
 - Every request carries the `method` of its attempt (capture, refund and cancel_authorization too),
   so route it to that method's adapter.
 - A `success` reports the `amount` and `currency` the provider took, as the request had them. An
-  authorize success for another amount or currency is undone and its booking cancelled
-  (`provider_error`, the attempt's `errorCode` `amount_mismatch`), so a unit bug shows on the first
-  booking instead of marking it paid.
+  authorize success for another amount or currency is undone (a refund of the amount it reports,
+  when that is in the booking's currency) and its booking cancelled (`provider_error`, the
+  attempt's `errorCode` `amount_mismatch`), and the admin list flags the booking
+  (`paymentAttention`), so a unit bug shows on the first booking instead of marking it paid.
 - `error` with `retryable: false` means the provider certainly did not do the operation and never
   will for that key (for example it refused the request as invalid): TheHotel ends the attempt,
   and for an authorize cancels the booking. When you cannot tell (an outage, your own API key
@@ -510,11 +518,13 @@ TheHotel resends a key whenever an answer is unknown, so each answer has to say 
 the guest came back with, so it can look a payment up by the provider's own id or finish an approval
 (a wallet whose approve call needs the token its return carries). For redirect flows the adapter
 builds its return URL from `metadata.bookingId`; the site's return page sends the provider's query,
-unchanged, as `{ "providerReturn": { ... } }` to `POST /bookings/:id/payment`. TheHotel stores the
-first one on the attempt, so the background resolver can finish the payment if the guest's own
-request fails; a later or empty one never replaces it. An
-action the guest never finishes ends when the hold expires: the resolver calls `cancelAuthorization`
-with its reference and cancels the booking (`hold_expired`).
+unchanged, as `{ "providerReturn": { ... } }` to `POST /bookings/:id/payment`. TheHotel stores it
+on the attempt, so the background resolver can finish the payment if the guest's own request fails.
+An empty one is no return. Another return replaces a stored one only when `retrieve` with the stored
+one still answers `action_required`, so answer that only when the return you were given cannot
+finish the payment, and `timeout` or `error` when you could not ask. An action the guest never
+finishes ends when the hold expires: the resolver calls `cancelAuthorization` with its reference
+and cancels the booking (`hold_expired`).
 
 Adapters may run on many instances. Keep no outcome only in process memory: derive it from the
 request or the provider reference, or read the attempt TheHotel stored.

@@ -49,9 +49,11 @@ export function needsPaymentAttention(
     refundedAmount: number;
     cancellationFee: number | null;
   },
-  attempts: ReadonlyArray<Pick<AttemptRow, 'operation' | 'status' | 'retryable'>>,
+  attempts: ReadonlyArray<Pick<AttemptRow, 'operation' | 'status' | 'retryable' | 'errorCode'>>,
 ): boolean {
   if (row.status === 'pending') return false;
+  // The provider reported another amount or currency: the adapter or the payment needs a look.
+  if (attempts.some((attempt) => attempt.errorCode === 'amount_mismatch')) return true;
   const active = attempts.filter(isActivePayment);
   if (active.length > 0) return active.some((attempt) => attempt.operation === 'authorize');
   if (row.status === 'cancelled') {

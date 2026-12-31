@@ -28,7 +28,8 @@ const TIME: Intl.DateTimeFormatOptions = { hour: 'numeric', minute: '2-digit' };
  * '2-digit' }. E.g. { time: { hour: '2-digit', hourCycle: 'h23' } } for "00:00" and "15:00" in
  * every locale. A `timeZone` in them is ignored: a date or a wall time has none, and
  * formatDateTime takes the zone it is given. The site's options (I18nSettings.dateTime) may not
- * leave out the year, month, day, hour or minute: the policy text's deadlines need each.
+ * leave out the year, month, day, hour or minute, nor write the month as one letter ('narrow'):
+ * the policy text's deadlines need each.
  */
 export interface DateTimeOptions {
   date?: Intl.DateTimeFormatOptions;

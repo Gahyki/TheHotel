@@ -208,6 +208,10 @@ describe("the site's dates and times", () => {
       /date.month.*date.day/,
     );
     expect(at({ locales: { ja: { date: { day: undefined } } } })).toThrow(/locales.ja leaves out/);
+    // One letter names no one month: M is March or May.
+    expect(at({ date: { month: 'narrow' } })).toThrow(/i18n.dateTime.date.month 'narrow'/);
+    expect(at({ time: { month: 'narrow' } })).toThrow(/i18n.dateTime.time.month 'narrow'/);
+    expect(at({ locales: { ja: { date: { month: 'narrow' } } } })).toThrow(/locales.ja.date.month/);
     // A weekday is not needed; nor a 24-hour clock or a long month.
     const kept = { date: { weekday: undefined, month: 'long' }, time: { hourCycle: 'h23' } };
     expect(at(kept)).not.toThrow();

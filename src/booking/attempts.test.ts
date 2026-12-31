@@ -5,6 +5,7 @@ import {
   isUnsettled,
   patchFor,
   retrieveRequestFor,
+  sameProviderReturn,
   sortAttempts,
 } from './attempts.ts';
 
@@ -170,5 +171,24 @@ describe('retrieveRequestFor', () => {
     });
     expect(retrieveRequestFor({ ...attempt, operation: 'refund' }).providerReturn).toBeNull();
     expect(retrieveRequestFor({ ...attempt, providerReturn: null }).providerReturn).toBeNull();
+  });
+});
+
+describe('sameProviderReturn', () => {
+  it('compares the pairs, not their order', () => {
+    const stored = JSON.parse('{"state":"ok","token":"t"}');
+    expect(sameProviderReturn(stored, { token: 't', state: 'ok' })).toBe(true);
+    expect(sameProviderReturn(stored, { token: 't' })).toBe(false);
+    expect(sameProviderReturn(stored, { token: 't', state: 'ok', more: 'x' })).toBe(false);
+    expect(sameProviderReturn(stored, { token: 't', status: 'ok' })).toBe(false);
+    expect(sameProviderReturn(stored, { token: 't', state: 'no' })).toBe(false);
+    expect(sameProviderReturn(null, null)).toBe(true);
+    expect(sameProviderReturn(null, { token: 't' })).toBe(false);
+    expect(sameProviderReturn(stored, null)).toBe(false);
+    // A name only the prototype has is no pair.
+    expect(sameProviderReturn({}, JSON.parse('{"__proto__":"x"}'))).toBe(false);
+    expect(
+      sameProviderReturn(JSON.parse('{"__proto__":"x"}'), JSON.parse('{"__proto__":"x"}')),
+    ).toBe(true);
   });
 });

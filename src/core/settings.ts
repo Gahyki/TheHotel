@@ -63,9 +63,10 @@ export interface HotelSettings {
   /** Declined payment attempts allowed per booking before its hold is released. */
   maxPaymentDeclines: number;
   /**
-   * Each authorize call keeps the hold's rooms until at least now + this (never past the booking's
-   * paymentDeadline), so a payment in flight never loses its rooms to expiry. At least
-   * paymentAttemptStaleSeconds (resolveSettings checks).
+   * Each authorize call keeps the hold's rooms until at least now + this, never past the booking's
+   * paymentDeadline; a call that would have less than paymentAttemptStaleSeconds is not made (the
+   * booking is cancelled, hold_expired), so a payment in flight never loses its rooms to expiry. At
+   * least paymentAttemptStaleSeconds (resolveSettings checks).
    */
   paymentGraceSeconds: number;
   /**

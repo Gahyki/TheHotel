@@ -107,7 +107,8 @@ const TAG_IN_TEXT = /^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$/;
 /**
  * Checks one DateTimeOptions: objects of Intl options without a zone of their own, which Intl
  * accepts over the defaults and which keep a date's year, month and day and a time's hour and
- * minute (a stored policy deadline without them would state another instant). Returns a copy.
+ * minute (a stored policy deadline without them would state another instant) and write the month
+ * in more than one letter (M is March or May). Returns a copy.
  */
 function checkDateTimeOptions(value: unknown, what: string): DateTimeOptions {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
@@ -123,6 +124,9 @@ function checkDateTimeOptions(value: unknown, what: string): DateTimeOptions {
       if (Object.hasOwn(options, field)) {
         throw new Error(`${what}.${key}.${field}: the zone is the formatter's, not the site's`);
       }
+    }
+    if ((options as Intl.DateTimeFormatOptions).month === 'narrow') {
+      throw new Error(`${what}.${key}.month 'narrow' is one letter, which names no one month`);
     }
     out[key] = { ...options };
   }
