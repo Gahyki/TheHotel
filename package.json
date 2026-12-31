@@ -1,0 +1,141 @@
+{
+  "name": "@gahyki/thehotel",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Host-neutral booking and reservation library: inventory, holds, pricing in each property's currency and tax, cancellation in its time zone, guest profiles in the site's languages and HTTP handlers.",
+  "type": "module",
+  "sideEffects": false,
+  "engines": {
+    "node": "24.x"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./dates": {
+      "types": "./dist/dates/index.d.ts",
+      "default": "./dist/dates/index.js"
+    },
+    "./client": {
+      "types": "./dist/client/index.d.ts",
+      "default": "./dist/client/index.js"
+    },
+    "./pricing": {
+      "types": "./dist/pricing/index.d.ts",
+      "default": "./dist/pricing/index.js"
+    },
+    "./cancellation": {
+      "types": "./dist/cancellation/index.d.ts",
+      "default": "./dist/cancellation/index.js"
+    },
+    "./i18n": {
+      "types": "./dist/i18n/index.d.ts",
+      "default": "./dist/i18n/index.js"
+    },
+    "./inventory": {
+      "types": "./dist/inventory/index.d.ts",
+      "default": "./dist/inventory/index.js"
+    },
+    "./booking": {
+      "types": "./dist/booking/index.d.ts",
+      "default": "./dist/booking/index.js"
+    },
+    "./payments": {
+      "types": "./dist/payments/index.d.ts",
+      "default": "./dist/payments/index.js"
+    },
+    "./profiles": {
+      "types": "./dist/profiles/index.d.ts",
+      "default": "./dist/profiles/index.js"
+    },
+    "./search": {
+      "types": "./dist/search/index.d.ts",
+      "default": "./dist/search/index.js"
+    },
+    "./admin": {
+      "types": "./dist/admin/index.d.ts",
+      "default": "./dist/admin/index.js"
+    },
+    "./outbox": {
+      "types": "./dist/outbox/index.d.ts",
+      "default": "./dist/outbox/index.js"
+    },
+    "./http": {
+      "types": "./dist/http/index.d.ts",
+      "default": "./dist/http/index.js"
+    },
+    "./prisma-config": {
+      "types": "./dist/prisma-config.d.ts",
+      "default": "./dist/prisma-config.js"
+    },
+    "./testing": {
+      "types": "./dist/testing/index.d.ts",
+      "default": "./dist/testing/index.js"
+    },
+    "./testing/vitest": {
+      "types": "./dist/testing/vitest.d.ts",
+      "default": "./dist/testing/vitest.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "src/db/contract.prisma",
+    "src/db/contract.json",
+    "src/db/contract.d.ts",
+    "migrations"
+  ],
+  "scripts": {
+    "build": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.build.json && node scripts/copy-contract-types.mjs",
+    "prepare": "npm run build",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "biome check .",
+    "format": "biome check --write .",
+    "test": "vitest run --project unit",
+    "test:db": "scripts/test-db.sh run -- vitest run --project db",
+    "test:all": "scripts/test-db.sh run -- vitest run",
+    "contract:emit": "prisma contract emit",
+    "contract:check": "scripts/check-contract.sh",
+    "leaks": "scripts/check-no-leaks.sh",
+    "leaks:test": "scripts/check-no-leaks.test.sh"
+  },
+  "dependencies": {
+    "libphonenumber-js": "^1.13.19"
+  },
+  "peerDependencies": {
+    "@prisma/orm-family-sql": "^8.0.1",
+    "@prisma/orm-framework": "^8.0.1",
+    "@prisma/orm-postgres": "^8.0.1",
+    "@prisma/orm-target-postgres": "^8.0.1",
+    "@prisma/orm-toolchain": "^8.0.1",
+    "@types/pg": "^8.20.0",
+    "pg": "^8.22.0",
+    "prisma": "^8.0.1",
+    "vitest": "^5.1.2"
+  },
+  "peerDependenciesMeta": {
+    "prisma": {
+      "optional": true
+    },
+    "vitest": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.12",
+    "@prisma/orm-family-sql": "~8.0.1",
+    "@prisma/orm-framework": "~8.0.1",
+    "@prisma/orm-postgres": "~8.0.1",
+    "@prisma/orm-target-postgres": "~8.0.1",
+    "@prisma/orm-toolchain": "~8.0.1",
+    "@types/node": "^24.19.5",
+    "@types/pg": "^8.23.1",
+    "opencc-js": "1.4.2",
+    "pg": "^8.23.1",
+    "prisma": "~8.0.1",
+    "temporal-polyfill": "^1.0.9",
+    "typescript": "7.1.2",
+    "vitest": "5.1.2"
+  }
+}
