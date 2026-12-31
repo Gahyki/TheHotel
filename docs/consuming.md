@@ -407,12 +407,13 @@ attempt as the resolver would. A later return replaces the stored one only when 
 with the stored one, still answers `action_required` (that return cannot finish the payment); one
 whose lookup failed stays. So a reload, or a junk return from anyone with the booking id, does not
 push out a return that may still finish the payment, and a junk return stored first gives way to
-the next one. The check above therefore lets it in from any browser. Its answer still holds the booking
-(names, reference, hold id): leave those out for a browser whose cookie lacks the booking, in a
-wrapper around `api.handle`. With a cookie-only check instead, such a return answers 404, the
-provider's return is never stored, a wallet that needs it to approve never does, and the booking
-is cancelled (`hold_expired`) when the hold expires. Anything the site answers itself in
-front of `api.handle`, for example from `findBooking`, skips `guestAccess`: check there too.
+the next one, even once the hold has expired. The check above therefore lets it in from any
+browser. Its answer still holds the booking (names, reference, hold id): leave those out for a
+browser whose cookie lacks the booking, in a wrapper around `api.handle`. With a cookie-only check
+instead, such a return answers 404, the provider's return is never stored, a wallet that needs it
+to approve never does, and the booking is cancelled (`hold_expired`) when the hold expires.
+Anything the site answers itself in front of `api.handle`, for example from `findBooking`, skips
+`guestAccess`: check there too.
 
 Because the library asks after its own route match, every spelling of a path that reaches a
 handler is checked; paths also match one spelling only (no empty segment, no percent-encoded fixed
@@ -456,7 +457,9 @@ uses it carries every language's messages, whatever the site lists (about 23 KB 
   provider outage or a refused API key cannot keep them off sale, however often the resolver runs.
   An authorize is sent only while `paymentAttemptStaleSeconds` are left before then, so a payment
   in flight keeps its rooms until it answers; closer to it the booking is cancelled
-  (`hold_expired`).
+  (`hold_expired`). Every `action_required`, `declined` and `pending` answer carries `payBefore`,
+  the last moment the guest is sure to finish paying (it can come before `holdExpiresAt`): end a
+  checkout countdown there.
 - `paymentDescription`: the text every authorize of a booking carries (often on the guest's
   statement), from its reference, property name and dates; worked out once and stored. Without it,
   the property's name in the default locale and the dates.
@@ -495,7 +498,9 @@ TheHotel resends a key whenever an answer is unknown, so each answer has to say 
   authorize success for another amount or currency is undone (a refund of the amount it reports,
   when that is in the booking's currency) and its booking cancelled (`provider_error`, the
   attempt's `errorCode` `amount_mismatch`), and the admin list flags the booking
-  (`paymentAttention`), so a unit bug shows on the first booking instead of marking it paid.
+  (`paymentAttention`), so a unit bug shows on the first booking instead of marking it paid. A
+  capture or refund success for another amount is recorded as reported (a refund never past what
+  was paid) and flagged the same way, so a unit bug in a separate refund path shows too.
 - `error` with `retryable: false` means the provider certainly did not do the operation and never
   will for that key (for example it refused the request as invalid): TheHotel ends the attempt,
   and for an authorize cancels the booking. When you cannot tell (an outage, your own API key

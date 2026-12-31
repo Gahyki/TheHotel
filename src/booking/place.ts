@@ -55,12 +55,16 @@ import type {
   ResolveResult,
   RetryPaymentInput,
 } from './types.ts';
-import { loadBookingView } from './view.ts';
+import { viewOfBooking } from './view.ts';
 
-/** The answer a booking's state gives: settled, waiting for the guest, declined or unsettled. */
+/**
+ * The answer a booking's state gives: settled, waiting for the guest, declined or unsettled, with
+ * payBefore as PlaceBookingResult describes it (from the booking's paymentDeadline).
+ */
 export function answerFor(
   view: BookingView,
-  settings: Pick<HotelSettings, 'maxPaymentDeclines'>,
+  settings: Pick<HotelSettings, 'maxPaymentDeclines' | 'paymentAttemptStaleSeconds'>,
+  paymentDeadline: Date,
 ): PlaceBookingResult {
   if (view.status === 'cancelled') {
     if (!view.cancellation) throw new Error(`cancelled booking ${view.id} has no cancellation`);
@@ -71,20 +75,28 @@ export function answerFor(
   const { holdExpiresAt } = view;
   if (!holdExpiresAt) throw new Error(`pending booking ${view.id} has no hold expiry`);
   if (last?.status === 'requires_action' && last.action) {
-    return { outcome: 'action_required', booking: view, action: last.action, holdExpiresAt };
+    return {
+      outcome: 'action_required',
+      booking: view,
+      action: last.action,
+      holdExpiresAt,
+      payBefore: holdExpiresAt,
+    };
   }
+  const lastSend = paymentDeadline.getTime() - settings.paymentAttemptStaleSeconds * 1000;
+  const open = { holdExpiresAt, payBefore: new Date(Math.min(holdExpiresAt.getTime(), lastSend)) };
   if (last?.status === 'declined') {
     const declineCode = (DECLINE_CODES as readonly string[]).includes(last.declineCode ?? '')
       ? (last.declineCode as DeclineCode)
       : 'other';
     const attemptsLeft = Math.max(0, settings.maxPaymentDeclines - view.payment.declines);
-    return { outcome: 'declined', booking: view, declineCode, attemptsLeft, holdExpiresAt };
+    return { outcome: 'declined', booking: view, declineCode, attemptsLeft, ...open };
   }
   if (last?.status === 'timed_out') {
-    return { outcome: 'pending', booking: view, reason: 'timeout', holdExpiresAt };
+    return { outcome: 'pending', booking: view, reason: 'timeout', ...open };
   }
   if (last?.status === 'failed' && last.retryable) {
-    return { outcome: 'pending', booking: view, reason: 'provider_error', holdExpiresAt };
+    return { outcome: 'pending', booking: view, reason: 'provider_error', ...open };
   }
   throw new HotelError('PAYMENT_IN_PROGRESS', 'A payment for this booking is in progress', {
     bookingId: view.id,
@@ -92,9 +104,10 @@ export function answerFor(
 }
 
 async function answer(deps: PaymentDeps, bookingId: string): Promise<PlaceBookingResult> {
-  const view = await loadBookingView(deps.db, { id: bookingId });
-  if (!view) throw new HotelError('BOOKING_NOT_FOUND', 'Booking not found', { bookingId });
-  return answerFor(view, deps.settings);
+  const booking = await loadBookingRow(deps.db, bookingId);
+  if (!booking) throw new HotelError('BOOKING_NOT_FOUND', 'Booking not found', { bookingId });
+  const view = await viewOfBooking(deps.db, booking);
+  return answerFor(view, deps.settings, booking.paymentDeadline);
 }
 
 /** Runs `create` in a savepoint with a fresh reference until it does not collide (five draws). */
@@ -327,17 +340,17 @@ async function storeProviderReturn(
  * attempt's providerReference, method, amount and stored providerReturn: still action_required
  * returns the action again while the hold is unexpired, and ends the attempt as the resolver does
  * once it has expired. A stored return that answers action_required cannot finish the action, so
- * another input.providerReturn then replaces it and retrieve is asked with that one; a stored
- * return whose lookup failed (timeout or error) stays. A stale 'pending', 'timed_out' or retryable
- * 'failed' attempt is looked up with retrieve(), then resent with the same key, method, amount and
- * token; input.payment is ignored. A declined last attempt starts attempt n+1 with a new key,
+ * another input.providerReturn then replaces it and retrieve is asked with that one before the
+ * hold's expiry decides; a stored return whose lookup failed (timeout or error) stays. A stale
+ * 'pending', 'timed_out' or retryable 'failed' attempt is looked up with retrieve(), then resent
+ * with the same key, method, amount and token; input.payment is ignored. A declined last attempt starts attempt n+1 with a new key,
  * input.payment's method and token, only when input.payment is given and its token is not the one
  * that attempt was sent with (that request is a replay); otherwise the decline is the answer. When
  * the hold has lost its rooms the booking is cancelled (hold_expired) and the answer is 'failed'.
  * Every authorize call extends the hold as in placeBooking, never past the booking's
  * paymentDeadline: once that leaves less than paymentAttemptStaleSeconds (the longest a call may
  * stay in flight), a resend or a new attempt cancels the booking (hold_expired) instead of calling
- * the port.
+ * the port. The open answers' payBefore says when that is.
  */
 export async function retryPayment(
   deps: PaymentDeps,

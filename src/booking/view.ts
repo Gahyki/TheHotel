@@ -97,7 +97,11 @@ export async function loadBookingView(
   where: { id: string } | { reference: string },
 ): Promise<BookingView | null> {
   const booking = await db.orm.public.Booking.where(where).first();
-  if (!booking) return null;
+  return booking ? viewOfBooking(db, booking) : null;
+}
+
+/** The view of a booking row already read: its hold's expiry and attempts are read now. */
+export async function viewOfBooking(db: HotelQueryable, booking: BookingRow): Promise<BookingView> {
   const hold = await db.orm.public.Hold.where({ id: booking.holdId }).select('expiresAt').first();
   if (!hold) throw new Error(`booking ${booking.id} has no hold`);
   return toBookingView(booking, hold, await listAttempts(db, booking.id));

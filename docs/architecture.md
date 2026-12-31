@@ -332,14 +332,20 @@ keeps its rooms until it may be sent again.
      (then `paidAmount` is set at once and undoing it is a refund, never `cancel_authorization`).
      A success for another `amount` or `currency` than the attempt asked for (an adapter's unit
      bug, a partial approval) is never kept: the booking is cancelled (`provider_error`), the
-     attempt keeps `errorCode` `amount_mismatch`, and the payment is undone.
+     attempt keeps `errorCode` `amount_mismatch`, and the payment is undone. A capture or refund
+     success for another amount keeps that `errorCode` too, and `paidAmount` or `refundedAmount`
+     moves by the amount it reports when that is money in the booking's currency (a refund never
+     past `paidAmount`), else by the attempt's.
    - action_required: the attempt becomes `requires_action` with its action; the booking stays
      pending. The guest's return (`retryPayment`, which asks `retrieve`) or the resolver settles it.
    - declined: the booking stays `pending` and the hold is kept until it expires; the guest may try
      again, with any method, as a new attempt with a new key: `retryPayment` with a `payment` whose
      token is not the declined attempt's (that token again is a resent request and gets the decline
      back, as does a retry without `payment`). After `maxPaymentDeclines` declines the booking is
-     cancelled (`attempts_exhausted`) and the hold released.
+     cancelled (`attempts_exhausted`) and the hold released. The `declined` and `pending` answers
+     carry `payBefore`: the hold's expiry, or `paymentAttemptStaleSeconds` before the
+     `paymentDeadline` when that is sooner, the last moment a new attempt or resend is sure to be
+     sent (`action_required` carries the hold's expiry).
    - timeout or retryable error: the booking stays `pending` and the hold is kept. A retry first asks
      the provider (`retrieve`) and otherwise resends the same request (key, method, amount and the
      token stored with the attempt), so a payment that did go through is never charged twice.
@@ -363,13 +369,14 @@ the provider answers with its own), `method`, `amount` and `currency`, and for a
 resolver passes it too; an empty one is no return. Another return replaces the stored one only
 when `retrieve`, asked with the stored one in that request, still answers `action_required`: the
 stored one cannot finish the action (a junk return posted first, or a provider's link back that
-finished nothing). The new one is then looked up itself. When the lookup with the stored one fails
-(`timeout` or `error`) the stored one stays, so a reload or a request from anyone who has the
-booking id does not push out a return that may still finish the payment. The replacement is a
-compare-and-set on the stored return as well: of two returns replacing the same one, one wins. A
-redirect flow that needs an approval call (a wallet whose return carries an approval token) makes
-it in `retrieve`, idempotently; a flow that looks payments up by its own id uses
-`providerReference`. Only a `success`, a `declined` or an `action_required` from `retrieve` is
+finished nothing). The new one is then looked up itself, before the hold's expiry is looked at,
+so a guest who approves after it still confirms while the rooms are free. When the lookup with the
+stored one fails (`timeout` or `error`) the stored one stays, so a reload or a request from anyone
+who has the booking id does not push out a return that may still finish the payment. The
+replacement is a compare-and-set on the stored return as well: of two returns replacing the same
+one, one wins. A redirect flow that needs an approval call (a wallet whose return carries an
+approval token) makes it in `retrieve`, idempotently; a flow that looks payments up by its own id
+uses `providerReference`. Only a `success`, a `declined` or an `action_required` from `retrieve` is
 the provider's record (null: it never saw the key). A lookup that fails (`timeout` or `error`, even
 a non-retryable one such as a refused API key) is never taken as the answer: the attempt is sent
 again with its key, whose own answer decides, and an open action waits for its hold to end.
@@ -436,11 +443,11 @@ staff. The admin booking list flags it (`paymentAttention`): no payment is open 
 kept booking is paid less than its total (its capture failed), a cancelled one got back less than
 it is owed, or a cancelled one still has an authorization that no `cancel_authorization` released
 (the guest's money stays reserved until it lapses at the provider); and any booking whose provider
-reported an authorize for another amount or currency (`amount_mismatch`), even once undone, since
-the adapter or the payment needs checking. The fee is a share of what was paid, so cancelling an
-authorization that was never captured costs nothing in any window. A no-show and a check-out keep
-every night of the stay allocated (the stay is charged in full); to sell nights again, staff cancel
-instead. The guest self-service UI waits for authentication.
+reported an authorize, capture or refund for another amount or currency (`amount_mismatch`), even
+once undone, since the adapter or the payment needs checking. The fee is a share of what was paid,
+so cancelling an authorization that was never captured costs nothing in any window. A no-show and a
+check-out keep every night of the stay allocated (the stay is charged in full); to sell nights
+again, staff cancel instead. The guest self-service UI waits for authentication.
 
 ## Guest profiles
 

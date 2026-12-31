@@ -247,6 +247,16 @@ describe("the site's dates and times", () => {
     expect(site.formatDateTime(new Date('2028-04-01T15:15:00Z'), 'Australia/Lord_Howe', 'en')).toBe(
       'Sun, Apr 2, 2028, 1:45 AM GMT+10:30',
     );
+    // Troll goes back two hours, so 01:00 to 02:59 come twice.
+    expect(site.formatDateTime(new Date('2026-10-24T23:30:00Z'), 'Antarctica/Troll', 'en')).toBe(
+      'Sun, Oct 25, 2026, 1:30 AM GMT+2',
+    );
+    expect(site.formatDateTime(new Date('2026-10-25T01:30:00Z'), 'Antarctica/Troll', 'en')).toBe(
+      'Sun, Oct 25, 2026, 1:30 AM GMT+0',
+    );
+    expect(site.formatDateTime(new Date('2026-10-25T03:00:00Z'), 'Antarctica/Troll', 'en')).toBe(
+      'Sun, Oct 25, 2026, 3:00 AM',
+    );
     // Clocks going forward skip times; none is shown twice.
     expect(site.formatDateTime(new Date('2026-03-08T07:30:00Z'), 'America/New_York', 'en')).toBe(
       'Sun, Mar 8, 2026, 3:30 AM',

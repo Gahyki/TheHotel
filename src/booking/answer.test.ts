@@ -4,7 +4,9 @@ import { answerFor } from './place.ts';
 import type { BookingView, PaymentAttemptView } from './types.ts';
 
 const holdExpiresAt = new Date('2028-02-25T01:15:00.000Z');
-const settings = { maxPaymentDeclines: 3 };
+const settings = { maxPaymentDeclines: 3, paymentAttemptStaleSeconds: 120 };
+/** Far enough that the hold's expiry comes first. */
+const deadline = new Date('2028-02-25T01:20:00.000Z');
 
 function view(
   status: BookingView['status'],
@@ -28,10 +30,10 @@ function view(
 describe('answerFor', () => {
   it('answers settled bookings from their state', () => {
     for (const status of ['confirmed', 'checked_in', 'checked_out', 'no_show'] as const) {
-      expect(answerFor(view(status), settings).outcome).toBe('confirmed');
+      expect(answerFor(view(status), settings, deadline).outcome).toBe('confirmed');
     }
     const cancelled = view('cancelled', [], { cancellation: { code: 'inventory_lost' } });
-    expect(answerFor(cancelled, settings)).toMatchObject({
+    expect(answerFor(cancelled, settings, deadline)).toMatchObject({
       outcome: 'failed',
       reason: 'inventory_lost',
     });
@@ -43,23 +45,67 @@ describe('answerFor', () => {
       answerFor(
         view('pending', [{ status: 'declined' }, { status: 'requires_action', action }]),
         settings,
+        deadline,
       ),
-    ).toEqual(expect.objectContaining({ outcome: 'action_required', action, holdExpiresAt }));
+    ).toEqual(
+      expect.objectContaining({
+        outcome: 'action_required',
+        action,
+        holdExpiresAt,
+        payBefore: holdExpiresAt,
+      }),
+    );
     expect(
-      answerFor(view('pending', [{ status: 'declined', declineCode: 'expired_card' }]), settings),
-    ).toMatchObject({ outcome: 'declined', declineCode: 'expired_card', attemptsLeft: 2 });
-    expect(
-      answerFor(view('pending', [{ status: 'declined', declineCode: 'made_up' }]), settings),
-    ).toMatchObject({ declineCode: 'other' });
-    expect(answerFor(view('pending', [{ status: 'timed_out' }]), settings)).toMatchObject({
-      outcome: 'pending',
-      reason: 'timeout',
+      answerFor(
+        view('pending', [{ status: 'declined', declineCode: 'expired_card' }]),
+        settings,
+        deadline,
+      ),
+    ).toMatchObject({
+      outcome: 'declined',
+      declineCode: 'expired_card',
+      attemptsLeft: 2,
+      holdExpiresAt,
+      payBefore: holdExpiresAt,
     });
     expect(
-      answerFor(view('pending', [{ status: 'failed', retryable: true }]), settings),
+      answerFor(
+        view('pending', [{ status: 'declined', declineCode: 'made_up' }]),
+        settings,
+        deadline,
+      ),
+    ).toMatchObject({ declineCode: 'other' });
+    expect(answerFor(view('pending', [{ status: 'timed_out' }]), settings, deadline)).toMatchObject(
+      {
+        outcome: 'pending',
+        reason: 'timeout',
+      },
+    );
+    expect(
+      answerFor(view('pending', [{ status: 'failed', retryable: true }]), settings, deadline),
     ).toMatchObject({ outcome: 'pending', reason: 'provider_error' });
     for (const status of ['pending', 'succeeded'] as const) {
-      expect(() => answerFor(view('pending', [{ status }]), settings)).toThrow(HotelError);
+      expect(() => answerFor(view('pending', [{ status }]), settings, deadline)).toThrow(
+        HotelError,
+      );
     }
+  });
+
+  it('ends payBefore where a send would leave less than paymentAttemptStaleSeconds', () => {
+    // The hold was extended up to the paymentDeadline: the last 120 seconds take no new send.
+    const near = new Date(holdExpiresAt);
+    const lastSend = new Date(near.getTime() - 120_000);
+    const action = { type: 'redirect', url: 'https://pay.example.test/1' } as const;
+    const answers = [
+      { status: 'declined' as const },
+      { status: 'timed_out' as const },
+      { status: 'failed' as const, retryable: true },
+    ].map((attempt) => answerFor(view('pending', [attempt]), settings, near));
+    for (const answer of answers) {
+      expect(answer).toMatchObject({ holdExpiresAt, payBefore: lastSend });
+    }
+    expect(
+      answerFor(view('pending', [{ status: 'requires_action', action }]), settings, near),
+    ).toMatchObject({ outcome: 'action_required', holdExpiresAt, payBefore: holdExpiresAt });
   });
 });

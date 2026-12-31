@@ -710,6 +710,54 @@ describeDb('placeBooking and retryPayment', (database) => {
     expect(attempt).toMatchObject({ status: 'succeeded', providerReturn: real });
   });
 
+  it('tries a later provider return after the hold expired, and abandons only if it finishes nothing', async () => {
+    for (const [later, finishes] of [
+      ['pg-123', true],
+      ['junk-2', false],
+    ] as const) {
+      const s = await setup();
+      s.port.queue('authorize', 'action_required');
+      const placed = await s.place(await s.hold(), { payment: { method: 'redirect_wallet' } });
+      const bookingId = placed.booking.id;
+      let approved = false;
+      const retrieve = s.port.retrieve;
+      const lookups = vi.spyOn(s.port, 'retrieve').mockImplementation(async (request) => {
+        if (!approved && request.providerReturn?.return_token === 'pg-123') {
+          approved = true;
+          s.port.completeAction(request.idempotencyKey, 'success');
+        }
+        return retrieve(request);
+      });
+      await retryPayment(s.deps, { bookingId, providerReturn: { return_token: 'junk' } });
+      // The guest approves at the wallet after the hold expired, before the resolver ran.
+      s.clock.advance({ minutes: 16 });
+      const answered = await retryPayment(s.deps, {
+        bookingId,
+        providerReturn: { return_token: later },
+      });
+      expect(answered, later).toMatchObject(
+        finishes ? { outcome: 'confirmed' } : { outcome: 'failed', reason: 'hold_expired' },
+      );
+      expect(lookups.mock.calls.map(([request]) => request.providerReturn?.return_token)).toEqual([
+        'junk',
+        'junk',
+        later,
+      ]);
+      expect(await s.attempts(bookingId)).toEqual(
+        finishes
+          ? [
+              ['authorize', 1, 'succeeded'],
+              ['capture', 1, 'succeeded'],
+            ]
+          : [
+              ['authorize', 1, 'failed'],
+              ['cancel_authorization', 1, 'succeeded'],
+            ],
+      );
+      expect(await s.free()).toBe(finishes ? 0 : 1);
+    }
+  });
+
   it('keeps a later provider return for the resolver when its own lookup fails', async () => {
     const s = await setup();
     s.port.queue('authorize', 'action_required');
@@ -1462,6 +1510,42 @@ describeDb('placeBooking and retryPayment', (database) => {
     }
   });
 
+  it('answers a decline with payBefore, the last moment a new attempt is still sent', async () => {
+    const deadline = new Date(FIXED_NOW).getTime() + 20 * 60_000;
+    for (const [late, sent] of [
+      [0, true],
+      [1, false],
+    ] as const) {
+      const s = await setup();
+      s.port.queue('authorize', 'declined', 'declined');
+      const placed = await s.place(await s.hold());
+      const bookingId = placed.booking.id;
+      expect(placed).toMatchObject({
+        outcome: 'declined',
+        holdExpiresAt: new Date(new Date(FIXED_NOW).getTime() + 15 * 60_000),
+        payBefore: new Date(new Date(FIXED_NOW).getTime() + 15 * 60_000),
+      });
+      s.clock.advance({ minutes: 16 });
+      const declined = await retryPayment(s.deps, {
+        bookingId,
+        payment: { method: 'card', token: 'tok_2' },
+      });
+      // The hold now lasts to the paymentDeadline; a send needs paymentAttemptStaleSeconds of it.
+      const payBefore = new Date(deadline - 120_000);
+      expect(declined).toMatchObject({
+        outcome: 'declined',
+        holdExpiresAt: new Date(deadline),
+        payBefore,
+      });
+      s.clock.advance({ seconds: (payBefore.getTime() - s.clock.now().getTime()) / 1000 + late });
+      const payment = { method: 'card' as const, token: 'tok_3' };
+      expect(await retryPayment(s.deps, { bookingId, payment })).toMatchObject(
+        sent ? { outcome: 'confirmed' } : { outcome: 'failed', reason: 'hold_expired' },
+      );
+      expect(s.calls('authorize')).toHaveLength(sent ? 3 : 2);
+    }
+  });
+
   it('ends an unsettled payment whose hold lost its rooms, answering failed each time', async () => {
     const s = await setup();
     s.port.queue('authorize', 'timeout');
@@ -1676,6 +1760,14 @@ describeDb('placeBooking and retryPayment', (database) => {
     });
     expect(await s.free()).toBe(2);
     expect(s.port.calls).toEqual([]);
+  });
+
+  it('books a hold made before holds kept their quote currency', async () => {
+    const s = await setup();
+    const holdId = await s.hold();
+    await s.db.orm.public.Hold.where({ id: holdId }).updateAndCount({ quotedCurrency: null });
+    expect(await getHold(s.deps, holdId)).toMatchObject({ priceChanged: false });
+    expect(await s.place(holdId)).toMatchObject({ outcome: 'confirmed' });
   });
 
   it('shows a booked hold with the quote and policy stored on its booking', async () => {
@@ -2060,6 +2152,102 @@ describeDb('placeBooking and retryPayment', (database) => {
       // Undone, yet the adapter or the provider is wrong: staff check it at the provider.
       const { items } = await listBookingsForAdmin(s.deps, admin, {});
       expect(items.find((item) => item.id === bookingId)?.paymentAttention).toBe(true);
+    }
+  });
+
+  it('refunds what a late charge reports taking once its booking has ended, and flags it', async () => {
+    const admin = await createTestAdmin();
+    // A hundred times the total (a unit bug), or a negative amount, which is no money: then the
+    // request's amount is what was taken and refunded.
+    for (const [reported, refund] of [
+      [TOTAL * 100, TOTAL * 100],
+      [-5, TOTAL],
+    ] as const) {
+      const s = await setup({ timeoutsApplied: true, authorizeCaptures: true });
+      s.port.queue('authorize', 'timeout');
+      const placed = await s.place(await s.hold());
+      const bookingId = placed.booking.id;
+      s.clock.advance({ minutes: 16 });
+      expect(await sweepExpiredHolds(s.deps)).toEqual({ released: 1 });
+      const retrieve = s.port.retrieve;
+      vi.spyOn(s.port, 'retrieve')
+        .mockResolvedValueOnce(TIMED_OUT)
+        .mockImplementationOnce(async (request) => {
+          const found = await retrieve(request);
+          return found?.outcome === 'success' ? { ...found, amount: reported } : found;
+        });
+      expect(await retryPayment(s.deps, { bookingId })).toMatchObject({
+        outcome: 'failed',
+        reason: 'hold_expired',
+      });
+      expect(await resolvePendingPayments(s.deps), String(reported)).toMatchObject({
+        settled: 2,
+        refunded: 1,
+        failed: 0,
+      });
+      const view = await getBooking(s.deps, bookingId);
+      expect(view).toMatchObject({
+        status: 'cancelled',
+        cancellation: { code: 'hold_expired' },
+        payment: { paidAmount: refund, refundedAmount: refund },
+      });
+      expect(view.payment.attempts).toMatchObject([
+        { operation: 'authorize', status: 'succeeded', errorCode: 'amount_mismatch' },
+        { operation: 'refund', status: 'succeeded', amount: refund },
+      ]);
+      const { items } = await listBookingsForAdmin(s.deps, admin, {});
+      expect(items.find((item) => item.id === bookingId)?.paymentAttention).toBe(true);
+    }
+  });
+
+  it('records what a capture or refund reports moving when that is another amount, and flags it', async () => {
+    const admin = await createTestAdmin();
+    const attention = async (s: Scenario, bookingId: string) => {
+      const { items } = await listBookingsForAdmin(s.deps, admin, {});
+      return items.find((item) => item.id === bookingId)?.paymentAttention;
+    };
+    const s = await setup();
+    const capture = s.port.capture;
+    vi.spyOn(s.port, 'capture').mockImplementation(async (request) => {
+      const result = await capture(request);
+      return result.outcome === 'success' ? { ...result, amount: TOTAL / 100 } : result;
+    });
+    const placed = await s.place(await s.hold());
+    expect(placed).toMatchObject({
+      outcome: 'confirmed',
+      booking: { payment: { paidAmount: 693 } },
+    });
+    expect(placed.booking.payment.attempts).toMatchObject([
+      { operation: 'authorize', status: 'succeeded', errorCode: null },
+      { operation: 'capture', status: 'succeeded', amount: TOTAL, errorCode: 'amount_mismatch' },
+    ]);
+    expect(await attention(s, placed.booking.id)).toBe(true);
+
+    // Less than asked, and more than was paid: refundedAmount never passes paidAmount.
+    for (const [reported, refunded] of [
+      [TOTAL / 100, 693],
+      [TOTAL * 100, TOTAL],
+      [-5, TOTAL],
+    ] as const) {
+      const t = await setup();
+      const bookingId = (await t.place(await t.hold())).booking.id;
+      const refund = t.port.refund;
+      vi.spyOn(t.port, 'refund').mockImplementation(async (request) => {
+        const result = await refund(request);
+        return result.outcome === 'success' ? { ...result, amount: reported } : result;
+      });
+      const cancelled = await cancelBooking(t.deps, { bookingId, admin });
+      expect(cancelled.booking.payment, String(reported)).toMatchObject({
+        paidAmount: TOTAL,
+        refundedAmount: refunded,
+      });
+      expect(cancelled.booking.payment.attempts.at(-1)).toMatchObject({
+        operation: 'refund',
+        status: 'succeeded',
+        amount: TOTAL,
+        errorCode: 'amount_mismatch',
+      });
+      expect(await attention(t, bookingId)).toBe(true);
     }
   });
 
@@ -2526,6 +2714,9 @@ describeDb('cancelBooking, stay transitions and the outbox', (database) => {
     );
     expect(cancellation?.payload).toMatchObject({ cancellationFee: 0, refundAmount: 0 });
     expect(s.calls('refund')).toEqual([]);
+    // Released at the provider, whatever amount its answer names: nothing for staff to settle.
+    const { items } = await listBookingsForAdmin(s.deps, admin, {});
+    expect(items.find((item) => item.id === bookingId)?.paymentAttention).toBe(false);
   });
 
   it('flags for staff an authorization a cancel could not release', async () => {

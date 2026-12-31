@@ -1046,6 +1046,7 @@ describe('holds and bookings', () => {
       declineCode: 'card_declined',
       attemptsLeft: 2,
       holdExpiresAt: new Date('2028-02-25T01:15:00.000Z'),
+      payBefore: new Date('2028-02-25T01:13:00.000Z'),
     };
     vi.mocked(place.retryPayment).mockResolvedValue(declined);
     const response = await api().handle(send('POST', `/bookings/${BOOKING_ID}/payment`, {}));
@@ -1055,6 +1056,7 @@ describe('holds and bookings', () => {
       declineCode: 'card_declined',
       attemptsLeft: 2,
       holdExpiresAt: '2028-02-25T01:15:00.000Z',
+      payBefore: '2028-02-25T01:13:00.000Z',
     });
     expect(JSON.stringify(body)).not.toContain('example.com');
     expect(JSON.stringify(body)).not.toContain('+886');

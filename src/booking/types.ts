@@ -163,7 +163,8 @@ export type PublicBookingView = Omit<
 /**
  * Public routes return PlaceBookingResult<PublicBookingView>. Idempotent: asking again about a
  * booking whose payment is settled, or declined, answers from its state, so a lost response is
- * safe to retry.
+ * safe to retry. The open answers carry the hold's expiry and payBefore, the last moment the guest
+ * is sure to finish paying: end a countdown at payBefore.
  */
 export type PlaceBookingResult<TBooking = BookingView> =
   /** Also for bookings already past confirmation (checked_in, checked_out, no_show). */
@@ -174,10 +175,12 @@ export type PlaceBookingResult<TBooking = BookingView> =
       booking: TBooking;
       action: PaymentAction;
       holdExpiresAt: Date;
+      /** holdExpiresAt: after it the resolver abandons the session. */
+      payBefore: Date;
     }
   /**
-   * Hold kept until it expires (never extended past the payment grace); another attempt, any
-   * method, may follow: retryPayment with a payment whose token is new.
+   * Hold kept until it expires (never extended past the booking's paymentDeadline); another
+   * attempt, any method, may follow: retryPayment with a payment whose token is new.
    */
   | {
       outcome: 'declined';
@@ -185,6 +188,13 @@ export type PlaceBookingResult<TBooking = BookingView> =
       declineCode: DeclineCode;
       attemptsLeft: number;
       holdExpiresAt: Date;
+      /**
+       * The last moment a retry is sure to reach the provider: holdExpiresAt, or
+       * paymentAttemptStaleSeconds before the booking's paymentDeadline when that is sooner. After
+       * it, a retry that has to send a payment may find the rooms gone or the deadline too near
+       * for the call, and then cancels the booking (hold_expired).
+       */
+      payBefore: Date;
     }
   /** Unsettled (timeout or retryable provider error): retryPayment resends the same idempotency key. */
   | {
@@ -192,6 +202,8 @@ export type PlaceBookingResult<TBooking = BookingView> =
       booking: TBooking;
       reason: 'timeout' | 'provider_error';
       holdExpiresAt: Date;
+      /** As on 'declined'. */
+      payBefore: Date;
     }
   /** Terminal: the booking is cancelled and its rooms released; reason is its cancellation code. */
   | {

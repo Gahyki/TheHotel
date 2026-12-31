@@ -220,29 +220,14 @@ async function addPaid(tx: HotelTx, bookingId: string, amount: number): Promise<
   }));
 }
 
-/** In the attempt's currency (any letter case). */
-function sameCurrency(result: PaymentSucceeded, attempt: AttemptRow): boolean {
-  return String(result.currency).toUpperCase() === attempt.currency.toUpperCase();
-}
-
 /**
- * An authorize succeeded. Confirms through the conversion (in a savepoint) and writes the capture,
- * unless the rooms are gone, the booking was already cancelled or the provider reports another
- * amount or currency than the attempt asked for (an adapter's unit bug or a partial approval: the
- * booking is cancelled, provider_error, and the attempt keeps errorCode amount_mismatch, which the
- * admin list flags): then the payment is undone (a cancel_authorization, or a refund when it was
- * captured). paidAmount and the undo take the amount the provider reports when it is money in the
- * booking's currency, else the attempt's, so a refund returns all the provider says it took.
+ * How a success is recorded. `amount` is what it moved: the amount the provider reports when that
+ * is money in the attempt's currency (any letter case), else the attempt's. Another amount or
+ * currency than the attempt asked for (an adapter's unit bug, a partial approval) keeps errorCode
+ * amount_mismatch, which the admin list flags.
  */
-async function onAuthorized(
-  ctx: PayContext,
-  bookingId: string,
-  attempt: AttemptRow,
-  result: PaymentSucceeded,
-): Promise<void> {
-  const now = ctx.deps.clock.now();
-  const captured = result.status === 'captured';
-  const currency = sameCurrency(result, attempt);
+function recordedSuccess(result: PaymentSucceeded, attempt: AttemptRow, now: Date) {
+  const currency = String(result.currency).toUpperCase() === attempt.currency.toUpperCase();
   const matches = currency && result.amount === attempt.amount;
   const amount = currency && isMoney(result.amount) ? result.amount : attempt.amount;
   const patch = matches
@@ -252,6 +237,25 @@ async function onAuthorized(
         errorCode: 'amount_mismatch',
         errorMessage: `The provider reported ${result.amount} ${result.currency}.`,
       };
+  return { matches, amount, patch };
+}
+
+/**
+ * An authorize succeeded. Confirms through the conversion (in a savepoint) and writes the capture,
+ * unless the rooms are gone, the booking was already cancelled or the provider reports another
+ * amount or currency (recordedSuccess; the booking is then cancelled, provider_error): then the
+ * payment is undone (a cancel_authorization, or a refund when it was captured). paidAmount and the
+ * undo take the recorded amount, so a refund returns all the provider says it took.
+ */
+async function onAuthorized(
+  ctx: PayContext,
+  bookingId: string,
+  attempt: AttemptRow,
+  result: PaymentSucceeded,
+): Promise<void> {
+  const now = ctx.deps.clock.now();
+  const captured = result.status === 'captured';
+  const { matches, amount, patch } = recordedSuccess(result, attempt, now);
   const next = await withBookingLocked(ctx.deps.db, bookingId, async (tx, hold, booking) => {
     if (!(await casAttempt(tx, attempt, patch))) return null;
     if (captured) await addPaid(tx, bookingId, amount);
@@ -424,13 +428,14 @@ async function holdHasExpired(ctx: PayContext, bookingId: string, now: Date): Pr
 }
 
 /**
- * An open or unsettled authorize: asks retrieve first. A success or decline settles it. An open
- * action is kept while the hold lasts and abandoned after; so is a requires_action attempt whose
- * lookup failed (the cancel then decides). Otherwise the same request is sent again: a failed
- * lookup (timeout or error) is never taken as the answer. An abandoned action whose cancel failed
- * is only looked up again. `newerReturn`, a return the guest brought that differs from the stored
- * one, replaces it when the stored one leaves the action open (it cannot finish it) and the stored
- * one is still on the attempt; then retrieve is asked with it.
+ * An open or unsettled authorize: asks retrieve first. A success or decline settles it.
+ * `newerReturn`, a return the guest brought that differs from the stored one, replaces it when the
+ * stored one leaves the action open (it cannot finish it) and the stored one is still on the
+ * attempt; then retrieve is asked with it, before the hold's expiry is looked at. An open action is
+ * kept while the hold lasts and abandoned after; so is a requires_action attempt whose lookup
+ * failed (the cancel then decides). Otherwise the same request is sent again: a failed lookup
+ * (timeout or error) is never taken as the answer. An abandoned action whose cancel failed is only
+ * looked up again.
  */
 export async function settleOpenAuthorize(
   ctx: PayContext,
@@ -445,9 +450,6 @@ export async function settleOpenAuthorize(
     return resendAuthorize(ctx, attempt, found === null);
   }
   const now = ctx.deps.clock.now();
-  if (await holdHasExpired(ctx, attempt.bookingId, now)) {
-    return abandonAction(ctx, attempt, action?.providerReference ?? attempt.providerReference);
-  }
   const changed =
     action &&
     (attempt.status !== 'requires_action' ||
@@ -459,7 +461,12 @@ export async function settleOpenAuthorize(
       providerReturn: newerReturn,
     });
     if (replaced) await settleOpenAuthorize(ctx, replaced);
-  } else if (changed) {
+    return;
+  }
+  if (await holdHasExpired(ctx, attempt.bookingId, now)) {
+    return abandonAction(ctx, attempt, action?.providerReference ?? attempt.providerReference);
+  }
+  if (changed) {
     await withBookingLocked(ctx.deps.db, attempt.bookingId, (tx) =>
       casAttempt(tx, attempt, patchFor(action, now)),
     );
@@ -595,9 +602,10 @@ async function reopenAbandonedAuthorize(
 
 /**
  * Applies a capture, refund or cancel_authorization answer. paidAmount and refundedAmount move
- * only on a success. When the cancel_authorization of an abandoned action fails, the same
- * transaction makes the authorize unsettled again, and retrieve on its key decides whether the
- * guest paid after all.
+ * only on a success, by the amount recordedSuccess takes (a refund never past paidAmount), so a
+ * capture or refund for another amount is flagged too. When the cancel_authorization of an
+ * abandoned action fails, the same transaction makes the authorize unsettled again, and retrieve on
+ * its key decides whether the guest paid after all.
  */
 export async function settleFollowUp(
   ctx: PayContext,
@@ -609,7 +617,11 @@ export async function settleFollowUp(
     ctx.deps.db,
     attempt.bookingId,
     async (tx, _h, booking) => {
-      const patch = patchFor(result, now);
+      const moved =
+        result.outcome === 'success' && attempt.operation !== 'cancel_authorization'
+          ? recordedSuccess(result, attempt, now)
+          : null;
+      const patch = moved?.patch ?? patchFor(result, now);
       // An erased guest's booking keeps no provider text.
       if (booking.anonymizedAt)
         Object.assign(patch, { providerResponse: null, errorMessage: null });
@@ -622,14 +634,13 @@ export async function settleFollowUp(
             : null;
         return { end: 'failed' as const, abandoned };
       }
-      if (attempt.operation === 'capture') {
-        await addPaid(tx, attempt.bookingId, attempt.amount);
-      } else if (attempt.operation === 'refund') {
+      if (moved && attempt.operation === 'capture') {
+        await addPaid(tx, attempt.bookingId, moved.amount);
+      } else if (moved && attempt.operation === 'refund') {
+        const amount = Math.min(moved.amount, booking.paidAmount - booking.refundedAmount);
         await tx.orm.public.Booking.where({ id: attempt.bookingId }).updateAndCount(
           (b, { fns }) => ({
-            refundedAmount: fns.raw`${b.refundedAmount} + ${attempt.amount}`.returns(
-              'pg/int8number@1',
-            ),
+            refundedAmount: fns.raw`${b.refundedAmount} + ${amount}`.returns('pg/int8number@1'),
           }),
         );
       }

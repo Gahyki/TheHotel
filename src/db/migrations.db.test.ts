@@ -423,13 +423,15 @@ describeDb('the generic properties migration on existing rows', () => {
     'PaymentAttempt',
     'OutboundMessage',
   ];
-  const counts = (client: pg.Client) =>
-    Promise.all(
-      TABLES.map(async (table) => {
-        const { rows } = await client.query(`SELECT count(*)::int AS n FROM "${table}"`);
-        return [table, rows[0]?.n as number] as const;
-      }),
-    );
+  // In turn: pg deprecates a query on a client that is still running one.
+  const counts = async (client: pg.Client) => {
+    const found: Array<readonly [string, number]> = [];
+    for (const table of TABLES) {
+      const { rows } = await client.query(`SELECT count(*)::int AS n FROM "${table}"`);
+      found.push([table, rows[0]?.n as number]);
+    }
+    return found;
+  };
   let database: Awaited<ReturnType<typeof databaseAt>> | undefined;
   let db: HotelDb;
   let before: Awaited<ReturnType<typeof counts>> = [];

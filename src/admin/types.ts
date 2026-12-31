@@ -72,8 +72,8 @@ export interface AdminBookingRow {
    * refund failed) or still has an authorization no cancel_authorization released (the guest's
    * money stays reserved until it lapses at the provider); or a booking that is no longer pending
    * still has an authorize open or unsettled (the provider's lookups have not told whether the
-   * guest paid; the resolver keeps asking); or the provider reported an authorize for another
-   * amount or currency (amount_mismatch), even once undone.
+   * guest paid; the resolver keeps asking); or the provider reported an authorize, capture or
+   * refund for another amount or currency (amount_mismatch), even once undone.
    */
   paymentAttention: boolean;
   createdAt: Date;
