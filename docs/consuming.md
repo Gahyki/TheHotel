@@ -500,7 +500,8 @@ TheHotel resends a key whenever an answer is unknown, so each answer has to say 
   attempt's `errorCode` `amount_mismatch`), and the admin list flags the booking
   (`paymentAttention`), so a unit bug shows on the first booking instead of marking it paid. A
   capture or refund success for another amount is recorded as reported (a refund never past what
-  was paid) and flagged the same way, so a unit bug in a separate refund path shows too.
+  was paid) and flagged the same way, so a unit bug in a separate refund path shows too. A
+  `cancel_authorization` success's `amount` and `currency` are not read (its request carries none).
 - `error` with `retryable: false` means the provider certainly did not do the operation and never
   will for that key (for example it refused the request as invalid): TheHotel ends the attempt,
   and for an authorize cancels the booking. When you cannot tell (an outage, your own API key

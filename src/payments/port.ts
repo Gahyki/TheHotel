@@ -126,7 +126,11 @@ export interface PaymentSucceeded {
   /**
    * What the provider took, as the request had it. For an authorize, another amount or currency
    * (an adapter's unit bug, a partial approval) is never kept: the booking is cancelled
-   * (provider_error) and the payment undone.
+   * (provider_error) and the payment undone. A capture or refund success for another amount or
+   * currency is kept and flagged amount_mismatch: paidAmount or refundedAmount moves by the amount
+   * reported when that is money in the booking's currency (a refund never past what was paid), else
+   * by the attempt's. A cancel_authorization success's amount and currency are not read (its
+   * request carries none).
    */
   amount: Money;
   currency: CurrencyCode;

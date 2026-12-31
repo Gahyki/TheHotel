@@ -343,10 +343,11 @@ async function storeProviderReturn(
  * another input.providerReturn then replaces it and retrieve is asked with that one before the
  * hold's expiry decides; a stored return whose lookup failed (timeout or error) stays. A stale
  * 'pending', 'timed_out' or retryable 'failed' attempt is looked up with retrieve(), then resent
- * with the same key, method, amount and token; input.payment is ignored. A declined last attempt starts attempt n+1 with a new key,
- * input.payment's method and token, only when input.payment is given and its token is not the one
- * that attempt was sent with (that request is a replay); otherwise the decline is the answer. When
- * the hold has lost its rooms the booking is cancelled (hold_expired) and the answer is 'failed'.
+ * with the same key, method, amount and token; input.payment is ignored. A declined last attempt
+ * starts attempt n+1 with a new key, input.payment's method and token, only when input.payment is
+ * given and its token is not the one that attempt was sent with (that request is a replay);
+ * otherwise the decline is the answer. When the hold has lost its rooms the booking is cancelled
+ * (hold_expired) and the answer is 'failed'.
  * Every authorize call extends the hold as in placeBooking, never past the booking's
  * paymentDeadline: once that leaves less than paymentAttemptStaleSeconds (the longest a call may
  * stay in flight), a resend or a new attempt cancels the booking (hold_expired) instead of calling
