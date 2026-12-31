@@ -95,7 +95,8 @@ seed, or an admin tool of the site's):
   `addressForms`: the structured address and optional localized one-line forms.
 
 A fee row's `taxable` says whether the tax applies to it. Rates and fees are entered as the
-property shows prices: with `pricesIncludeTax`, a 38,000 JPY night costs 38,000 and two cost 76,000.
+property shows prices: with `pricesIncludeTax`, a 130.00 EUR night (13000) costs 130.00 and two
+cost 260.00.
 
 The **site** passes its languages and payment method ids in the settings, once, to
 `createHotelDeps`; the same `i18n` object configures the browser (`createI18n` from `/client`):
@@ -110,6 +111,7 @@ const i18n = {
     fr: { errors: { HOLD_EXPIRED: 'Votre réservation provisoire a expiré.' } },
     en: { timeZones: { 'Europe/Zurich': 'Swiss time' } },
   },
+  dateTime: { time: { hour: '2-digit', hourCycle: 'h23' } }, // optional: 24-hour clock everywhere
 } satisfies I18nSettings;
 export const hotel = createHotelDeps({
   db,
@@ -118,9 +120,15 @@ export const hotel = createHotelDeps({
 ```
 
 A locale with no shipped catalog (fr above) gets its messages and policy text from its chain, here
-English; a site supplies `messages.fr` to translate them. Guests can only choose a listed locale
-(`validateGuestInput` refuses another at `guest.locale`), and the HTTP API answers in `?locale=`,
-else `Accept-Language`, else the default. Methods not in `paymentMethods` are refused at
+English; a site supplies `messages.fr` to translate them. Dates and times follow `dateTime`: Intl
+options over the formatters' defaults (`date`: weekday, year, month, day; `time`: hour, minute), for
+every locale and, under `locales`, for one locale and its regional forms (`en` covers `en-GB`).
+Without it each locale writes them its own way ("3:00 PM" in `en`, "15:00" in `ja`). Format with the
+I18n (`i18n.formatDate`, `formatDateParts`, `formatTime`, `formatDateTime`) to follow it; the policy
+text TheHotel stores does. A policy sentence may put the zone's label after a deadline, `'Free
+cancellation until {until} ({zone}).'`, as the closing sentence does. Guests can only choose a
+listed locale (`validateGuestInput` refuses another at `guest.locale`), and the HTTP API answers in
+`?locale=`, else `Accept-Language`, else the default. Methods not in `paymentMethods` are refused at
 `payment.method`; the `PaymentPort` maps each id to its provider. `paymentMethods` has no default:
 `createHotelDeps` throws when it lists none, so a missing setting fails at startup, not at checkout.
 
@@ -141,7 +149,7 @@ buildPropertyFixture({
   slug: 'my-stay',
   property: {
     timezone: 'Asia/Tokyo',
-    currency: 'JPY', // 0 minor-unit digits: 38_000 is 38,000 yen
+    currency: 'JPY', // 0 minor-unit digits: 12_000 is 12,000 yen
     taxName: { en: 'Consumption tax', ja: '消費税' },
     taxBasisPoints: 1000,
     pricesIncludeTax: true,
@@ -390,10 +398,11 @@ segment, else 404), so a site's own checks on the raw pathname see the same path
 Client components import TheHotel at runtime only from `@gahyki/thehotel/client` and
 `@gahyki/thehotel/dates`; everything else is `import type`. `/client` has `validateGuestInput`,
 `detectNameScript`, `normalizeEmail`, `normalizePhone`, `createI18n` (messages, `localize`, locale
-matching, policy copy) and the shipped catalogs, `formatMoney`, `formatDate`, `formatTime`,
-`formatDateTime`, `formatAddress`, the minor-unit helpers and `HotelError`, and reaches
-no database code and no `node:` module (a TheHotel test enforces it), so a guest form can run the
-same checks as the server. `"sideEffects": false` lets the bundler drop the rest.
+matching, policy copy, the site's date and time formatters) and the shipped catalogs, `formatMoney`,
+`formatDate`, `formatDateParts`, `formatTime`, `formatDateTime`, `formatAddress`, the minor-unit
+helpers and `HotelError`, and reaches no database code and no `node:` module (a TheHotel test
+enforces it), so a guest form can run the same checks as the server. `"sideEffects": false` lets the
+bundler drop the rest.
 
 ## Settings the site must choose
 
@@ -559,16 +568,25 @@ To keep today's behaviour, pass:
 
 ```ts
 settings: {
-  i18n: { locales: ['en', 'ja', 'zh-CN', 'zh-TW', 'ko'], defaultLocale: 'en' },
+  i18n: {
+    locales: ['en', 'ja', 'zh-CN', 'zh-TW', 'ko'],
+    defaultLocale: 'en',
+    dateTime: { time: { hour: '2-digit', hourCycle: 'h23' } },
+  },
   paymentMethods: ['card', 'alipay', 'wechat_pay', 'kakao_pay'],
   guestNames: { latinForm: 'required', familyName: 'required' },
 }
 ```
 
 Without `paymentMethods`, `createHotelDeps` throws; without `i18n`, guests in any locale but `en`
-are refused at `guest.locale`; without `guestNames.latinForm: 'required'`, a name in another
-script books without a Latin form. Code that reads the JSON of the HTTP API or the service results
-gets `undefined`, not a type error, for a renamed field, so rename these:
+are refused at `guest.locale`; without `guestNames.latinForm: 'required'`, a name in another script
+books without a Latin form; without `dateTime`, times follow each locale's clock ("3:00 PM" in `en`,
+"下午3:00" in `zh-TW`) where they were 24-hour in every locale. The shipped wording no longer names
+Japan: the policy text ended "All times are Japan Standard Time (JST, Asia/Tokyo)" and named JST
+after every time, and "Japan time" was in `STAY_IN_PAST`; a site that keeps that wording passes it
+in `messages` (`{zone}` after a deadline, with a `timeZones` label). Code that reads the JSON of the
+HTTP API or the service results gets `undefined`, not a type error, for a renamed field, so rename
+these:
 
 | Before                                                                                                | Now                                                                                                                |
 | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |

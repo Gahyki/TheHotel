@@ -6,6 +6,7 @@ import {
   DEFAULT_ADDRESS_ORDER,
   formatAddress,
   formatDate,
+  formatDateParts,
   formatDateTime,
   formatMoney,
   formatTime,
@@ -101,6 +102,30 @@ describe('formatDate', () => {
   it('refuses dates that do not exist', () => {
     expect(codeOf(() => formatDate(d('2027-02-29'), 'en'))).toBe('DATE_INVALID');
     expect(codeOf(() => formatDate(d('2028-02-30'), 'ja'))).toBe('DATE_INVALID');
+    expect(codeOf(() => formatDateParts(d('2027-02-29'), 'en'))).toBe('DATE_INVALID');
+  });
+
+  it('takes Intl options over its defaults, never their zone', () => {
+    expect(formatDate(d('2028-02-29'), 'en', { weekday: 'long', month: 'long' })).toBe(
+      'Tuesday, February 29, 2028',
+    );
+    expect(formatDate(d('2028-02-29'), 'en', { weekday: undefined })).toBe('Feb 29, 2028');
+    expect(formatDate(d('2028-02-29'), 'en', { timeZone: 'Pacific/Pago_Pago' })).toBe(
+      'Tue, Feb 29, 2028',
+    );
+  });
+
+  it('gives the same text in parts, so a site can keep the weekday whole', () => {
+    for (const locale of ['en', 'ja', 'zh-CN', 'ko']) {
+      const parts = formatDateParts(d('2028-02-29'), locale);
+      expect(parts.map((part) => part.value).join('')).toBe(formatDate(d('2028-02-29'), locale));
+    }
+    const zh = formatDateParts(d('2028-02-29'), 'zh-CN');
+    expect(zh.at(-1)).toEqual({ type: 'weekday', value: '周二' });
+    expect(formatDateParts(d('2028-02-29'), 'ja', { weekday: 'long' })).toContainEqual({
+      type: 'weekday',
+      value: '火曜日',
+    });
   });
 });
 
@@ -119,6 +144,17 @@ describe('formatTime and formatDateTime', () => {
     expect(codeOf(() => formatTime('3pm', 'ja'))).toBe('TIME_INVALID');
   });
 
+  it('writes the 24-hour clock, or any other Intl option, when the caller asks', () => {
+    const h23 = { hour: '2-digit', hourCycle: 'h23' } as const;
+    for (const locale of ['en', 'ja', 'zh-TW', 'ko']) {
+      expect(formatTime('15:00', locale, h23)).toBe('15:00');
+      expect(formatTime('00:00', locale, h23)).toBe('00:00');
+    }
+    expect(formatTime('00:00', 'en')).toBe('12:00 AM');
+    expect(formatTime('09:05', 'en-GB', { hour: '2-digit' })).toBe('09:05');
+    expect(formatTime('15:00', 'en', { timeZone: 'Asia/Tokyo' })).toBe('3:00 PM');
+  });
+
   it("shows an instant on the property's calendar, not UTC or the server's zone", () => {
     // 15:30 UTC on 28 February 2028.
     const instant = new Date('2028-02-28T15:30:00Z');
@@ -132,6 +168,23 @@ describe('formatTime and formatDateTime', () => {
         'Tue, 29 Feb 2028, 2:30',
       );
     }
+  });
+
+  it('takes date and time options over its defaults, in the zone it is given', () => {
+    const instant = new Date('2028-02-28T15:00:00Z');
+    const options = {
+      time: { hour: '2-digit', hourCycle: 'h23' },
+      date: { weekday: 'long' },
+    } as const;
+    expect(formatDateTime(instant, 'Asia/Tokyo', 'en', options)).toBe(
+      'Tuesday, Feb 29, 2028, 00:00',
+    );
+    expect(formatDateTime(instant, 'Asia/Tokyo', 'zh-TW', { time: options.time })).toBe(
+      '2028年2月29日週二 00:00',
+    );
+    expect(
+      formatDateTime(instant, 'Asia/Tokyo', 'en', { time: { timeZone: 'UTC' } as never }),
+    ).toBe('Tue, Feb 29, 2028, 12:00 AM');
   });
 
   it('refuses an invalid instant or zone', () => {

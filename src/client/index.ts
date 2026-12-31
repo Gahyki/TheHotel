@@ -33,14 +33,16 @@ export {
 } from '../i18n/catalog.ts';
 export {
   type AddressPart,
+  type DateTimeOptions,
   DEFAULT_ADDRESS_ORDER,
   formatAddress,
   formatDate,
+  formatDateParts,
   formatDateTime,
   formatMoney,
   formatTime,
 } from '../i18n/format.ts';
-export { createI18n, type I18n, type I18nSettings } from '../i18n/i18n.ts';
+export { createI18n, type DateTimeSettings, type I18n, type I18nSettings } from '../i18n/i18n.ts';
 export { canonicalLocale } from '../i18n/locale.ts';
 export type { DeclineCode } from '../payments/port.ts';
 export type { GuestInput, ValidGuest } from '../profiles/types.ts';

@@ -37,4 +37,10 @@ export {
   type HotelQueryable,
   type HotelTx,
 } from './db/client.ts';
-export { createI18n, type I18n, type I18nSettings, i18nFor } from './i18n/i18n.ts';
+export {
+  createI18n,
+  type DateTimeSettings,
+  type I18n,
+  type I18nSettings,
+  i18nFor,
+} from './i18n/i18n.ts';

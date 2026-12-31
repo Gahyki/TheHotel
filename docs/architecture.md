@@ -188,8 +188,8 @@ integers (`computeTax`):
 
 - prices exclude the tax: tax = taxable x bp / 10,000, and `total` = room subtotal + fees + tax;
 - prices include the tax: tax = taxable x bp / (10,000 + bp), the part of the entered price that is
-  tax, and `total` = room subtotal + fees. Two nights at 38,000 JPY with 10% included cost exactly
-  76,000, of which 6,909 is tax.
+  tax, and `total` = room subtotal + fees. Two nights at 130.00 EUR with 20% included cost exactly
+  260.00, of which 43.33 is tax.
 
 `taxRounding` rounds that one division to the minor unit: `floor` (down), `half_up` (a half rounds
 up) or `ceil` (up); the property chooses, as its tax authority asks. Because the tax is rounded once and, when included, never added,
@@ -522,11 +522,19 @@ on the server) gives the lookups; the same object works in the browser.
 - **Matching.** `match(tag)` maps a requested tag to a site locale by its chain, then by language
   and script; `negotiate(acceptLanguage)` does it for a header (by q, then order). An unknown
   locale gets the default.
+- **Dates and times.** `formatDate`, `formatTime` and `formatDateTime` write them as each locale
+  does by default (Intl: "3:00 PM" in `en`, "15:00" in `ja`). `dateTime` in the settings gives
+  Intl options over those defaults, for every locale (`date`, `time`) and for a locale and its
+  regional forms (`locales`), e.g. `{ time: { hour: '2-digit', hourCycle: 'h23' } }` for "00:00"
+  and "15:00" everywhere; a zone of their own is refused, since the formatters take the zone. The
+  I18n's `formatDate`, `formatDateParts`, `formatTime` and `formatDateTime` apply them, and so
+  does the policy text, so the stored text follows the site's rule.
 - **Policy text** is written in the first language of the guest's chain that has policy copy (a
   site locale without copy reads it in that language throughout, dates too); `Booking.policyLocale`
-  stores that language. Each deadline is a local date and time in the property's zone, a charge is a
-  percent as that language writes one (`Intl.NumberFormat`: "50%", "50 %", "%50"), and the closing
-  line names the zone by `timeZoneLabel(zone, locale, at)` at the booking's check-in: the catalog's
+  stores that language. Each deadline is a local date and time in the property's zone, written by
+  `i18n.formatDateTime`, a charge is a percent as that language writes one (`Intl.NumberFormat`:
+  "50%", "50 %", "%50"), and the closing line (or any sentence, with `{zone}`) names the zone by
+  `timeZoneLabel(zone, locale, at)` at the booking's check-in: the catalog's
   `timeZones` entry when the site gave one, else Intl's generic name at that instant ("Eastern
   Time", "Western European Time" for Lisbon, which was on Central European time in 1970), else the
   IANA name. It never prints a fixed abbreviation.
@@ -600,6 +608,9 @@ over the demo seed, and one named test per core guarantee (`guarantees.db.test.t
 same-day booking on either side of the UTC date, check-out after check-in, the last room,
 cancellation windows in the property's zone and across a daylight-saving change, hold expiry,
 payment outcomes, the site's languages).
+
+Both projects run with `TZ=America/Los_Angeles` (`vitest.config.ts`): west of UTC, code that
+reads a date or a time in the process's zone instead of the property's shows the day before.
 
 `scripts/test-db.sh` starts a throwaway Postgres on 127.0.0.1, applies `migrations/` to an empty
 database (the template) and verifies it against the contract; the URL reaches every command

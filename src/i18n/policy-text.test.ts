@@ -107,6 +107,45 @@ describe('renderPolicyText', () => {
     );
   });
 
+  it('writes each deadline as the site writes times, and its zone wherever the copy asks', () => {
+    const site = createI18n({
+      locales: ['en', 'ko', 'zh-TW'],
+      defaultLocale: 'en',
+      dateTime: { time: { hour: '2-digit', hourCycle: 'h23' } },
+      messages: {
+        en: {
+          timeZones: { 'Asia/Tokyo': 'JST' },
+          policy: {
+            free: 'Free cancellation until {until} {zone}.',
+            after: 'From {from} {zone}, cancelling costs 100%.',
+            always: 'Always 100% ({zone}).',
+            nonRefundable: 'Non-refundable ({zone}).',
+          },
+        },
+      },
+    });
+    // 351 hours before 15:00 on 1 March is midnight at the start of 16 February.
+    const policy = snapshot([{ hoursBeforeCheckIn: 351, chargeBasisPoints: 0 }]);
+    expect(renderPolicyText(policy, 'en', site)).toBe(
+      [
+        'Free cancellation until Wed, Feb 16, 2028, 00:00 JST.',
+        'From Wed, Feb 16, 2028, 00:00 JST, cancelling costs 100%.',
+        'All times are local time at the property (JST). Check-in is Wed, Mar 1, 2028, 15:00.',
+      ].join('\n'),
+    );
+    expect(renderPolicyText(policy, 'ko', site).split('\n')[0]).toBe(
+      '2028년 2월 16일 (수) 00:00까지는 무료로 취소할 수 있습니다.',
+    );
+    expect(renderPolicyText(policy, 'zh-TW', site)).toContain('2028年3月1日週三 15:00');
+    expect(renderPolicyText(snapshot([]), 'en', site).split('\n')[0]).toBe('Always 100% (JST).');
+    expect(renderPolicyText(snapshot([], { refundable: false }), 'en', site).split('\n')[0]).toBe(
+      'Non-refundable (JST).',
+    );
+    expect(render(policy, 'en').split('\n')[0]).toBe(
+      'Free cancellation until Wed, Feb 16, 2028, 12:00 AM.',
+    );
+  });
+
   it('gives deadlines across a clock change as elapsed hours, on the local clock', () => {
     // Check-in 15:00 on 13 March 2028 in New York; the clocks went forward on the 12th.
     const policy = snapshot(FLEX48, { timezone: 'America/New_York', checkIn: '2028-03-13' });

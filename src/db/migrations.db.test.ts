@@ -279,6 +279,21 @@ describeDb('the generic properties migration on existing rows', () => {
     erased: fixtureId('booking', n + 2),
     nearby: fixtureId('nearby', n),
   };
+  // The other legacy name scripts (the booking's guest is 'han'), each on a profile of its own,
+  // with the ISO 15924 code the migration gives it.
+  const otherScripts = [
+    ['latin', 'Latn', 'Hana', 'Lee'],
+    ['kana', 'Hrkt', 'はな', 'やまだ'],
+    ['hangul', 'Hang', '하나', '김'],
+    ['mixed', 'Zyyy', 'はな', '山田'],
+    ['other', 'Zyyy', 'Анна', 'Иванова'],
+  ].map(([legacy, code, givenName, familyName], index) => ({
+    id: fixtureId('profile', n + 10 + index),
+    legacy,
+    code,
+    givenName,
+    familyName,
+  }));
   const stay = { checkIn: '2028-03-01' as IsoDate, checkOut: '2028-03-03' as IsoDate };
   const later = { checkIn: '2028-04-01' as IsoDate, checkOut: '2028-04-03' as IsoDate };
   const rules = [
@@ -495,6 +510,17 @@ describeDb('the generic properties migration on existing rows', () => {
         preferredLocale: 'zh-TW',
         updatedAt: now,
       });
+      for (const profile of otherScripts) {
+        await insert(client, 'GuestProfile', {
+          id: profile.id,
+          email: `${profile.legacy}@example.com`,
+          givenName: profile.givenName,
+          familyName: profile.familyName,
+          nameScript: profile.legacy,
+          preferredLocale: 'en',
+          updatedAt: now,
+        });
+      }
       for (const [booking, hold, dates, status] of [
         [ids.booking, ids.hold, stay, 'converted'],
         [ids.cancelled, ids.cancelledHold, later, 'converted'],
@@ -925,6 +951,10 @@ describeDb('the generic properties migration on existing rows', () => {
   it('turns the stored name script into its ISO 15924 code and keeps the travel mode', async () => {
     const profile = await db.orm.public.GuestProfile.where({ id: ids.profile }).first();
     expect(profile?.nameScript).toBe('Hani');
+    for (const other of otherScripts) {
+      const row = await db.orm.public.GuestProfile.where({ id: other.id }).first();
+      expect([other.legacy, row?.nameScript]).toEqual([other.legacy, other.code]);
+    }
     const place = await db.orm.public.NearbyPlace.where({ id: ids.nearby }).first();
     expect(place).toMatchObject({ kind: 'beach', mode: 'drive', minutes: 12 });
     const deps = createHotelDeps({ db, clock: createTestClock(), settings: TEST_SETTINGS });

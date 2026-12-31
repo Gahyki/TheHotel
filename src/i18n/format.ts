@@ -23,6 +23,18 @@ const DATE: Intl.DateTimeFormatOptions = {
 const TIME: Intl.DateTimeFormatOptions = { hour: 'numeric', minute: '2-digit' };
 
 /**
+ * How dates and times are written: Intl options over the defaults, `date` over { weekday: 'short',
+ * year: 'numeric', month: 'short', day: 'numeric' } and `time` over { hour: 'numeric', minute:
+ * '2-digit' }. E.g. { time: { hour: '2-digit', hourCycle: 'h23' } } for "00:00" and "15:00" in
+ * every locale. A `timeZone` in them is ignored: a date or a wall time has none, and
+ * formatDateTime takes the zone it is given.
+ */
+export interface DateTimeOptions {
+  date?: Intl.DateTimeFormatOptions;
+  time?: Intl.DateTimeFormatOptions;
+}
+
+/**
  * An amount in minor units, in its currency, for the locale: 12345 JPY "¥12,345" (en), 1999 USD
  * "$19.99" (en-US), 1234567 KWD "KWD 1,234.567". Always the currency's own ISO digits, no
  * conversion. `currencyDisplay` as for Intl.NumberFormat ("name" gives "19.99 US dollars").
@@ -45,29 +57,66 @@ export function formatMoney(
   return format.format(toDecimalString(amount, currency) as `${number}`);
 }
 
-/**
- * A calendar date, no zone involved: "Tue, Feb 29, 2028" (en), "2028年2月29日(火)" (ja). Throws
- * DATE_INVALID.
- */
-export function formatDate(date: IsoDate, locale: Locale): string {
+function calendarDay(date: IsoDate): number {
   const [year, month, day] = parseIsoDate(date).split('-').map(Number) as [number, number, number];
-  return new Intl.DateTimeFormat(locale, { ...DATE, timeZone: 'UTC' }).format(
-    Date.UTC(year, month - 1, day),
-  );
+  return Date.UTC(year, month - 1, day);
 }
 
-/** A wall time as the locale writes it: "3:00 PM" (en), "15:00" (ja). Throws TIME_INVALID. */
-export function formatTime(time: LocalTime, locale: Locale): string {
+function dateFormat(locale: Locale, options?: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  return new Intl.DateTimeFormat(locale, { ...DATE, ...options, timeZone: 'UTC' });
+}
+
+/**
+ * A calendar date, no zone involved: "Tue, Feb 29, 2028" (en), "2028年2月29日(火)" (ja); `options`
+ * over the defaults. Throws DATE_INVALID.
+ */
+export function formatDate(
+  date: IsoDate,
+  locale: Locale,
+  options?: Intl.DateTimeFormatOptions,
+): string {
+  return dateFormat(locale, options).format(calendarDay(date));
+}
+
+/** formatDate's text in Intl parts (weekday, day, literal, ...), e.g. to keep a weekday whole. */
+export function formatDateParts(
+  date: IsoDate,
+  locale: Locale,
+  options?: Intl.DateTimeFormatOptions,
+): Intl.DateTimeFormatPart[] {
+  return dateFormat(locale, options).formatToParts(calendarDay(date));
+}
+
+/**
+ * A wall time as the locale writes it: "3:00 PM" (en), "15:00" (ja); `options` over the defaults.
+ * Throws TIME_INVALID.
+ */
+export function formatTime(
+  time: LocalTime,
+  locale: Locale,
+  options?: Intl.DateTimeFormatOptions,
+): string {
   const [hour, minute] = parseLocalTime(time).split(':').map(Number) as [number, number];
-  return new Intl.DateTimeFormat(locale, { ...TIME, timeZone: 'UTC' }).format(
+  return new Intl.DateTimeFormat(locale, { ...TIME, ...options, timeZone: 'UTC' }).format(
     Date.UTC(2000, 0, 1, hour, minute),
   );
 }
 
 /** An instant as the local date and time in a zone, e.g. "Tue, Feb 29, 2028, 3:00 PM". */
-export function formatDateTime(instant: Date, timeZone: TimeZone, locale: Locale): string {
+export function formatDateTime(
+  instant: Date,
+  timeZone: TimeZone,
+  locale: Locale,
+  options: DateTimeOptions = {},
+): string {
   if (Number.isNaN(instant.getTime())) throw new RangeError('not a valid instant');
-  return new Intl.DateTimeFormat(locale, { ...DATE, ...TIME, timeZone }).format(instant);
+  return new Intl.DateTimeFormat(locale, {
+    ...DATE,
+    ...options.date,
+    ...TIME,
+    ...options.time,
+    timeZone,
+  }).format(instant);
 }
 
 export type AddressPart = Exclude<keyof PostalAddress, 'countryCode'> | 'country';

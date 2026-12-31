@@ -9,15 +9,18 @@ export {
 } from './catalog.ts';
 export {
   type AddressPart,
+  type DateTimeOptions,
   DEFAULT_ADDRESS_ORDER,
   formatAddress,
   formatDate,
+  formatDateParts,
   formatDateTime,
   formatMoney,
   formatTime,
 } from './format.ts';
 export {
   createI18n,
+  type DateTimeSettings,
   type I18n,
   type I18nSettings,
   i18nFor,

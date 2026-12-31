@@ -1,5 +1,5 @@
 import type { ErrorCode } from '../core/errors.ts';
-import type { Locale, LocalizedText, TimeZone } from '../core/types.ts';
+import type { IsoDate, Locale, LocalizedText, LocalTime, TimeZone } from '../core/types.ts';
 import type { DeclineCode } from '../payments/port.ts';
 import {
   BASE_CATALOG_LOCALE,
@@ -8,6 +8,13 @@ import {
   type PolicyCopy,
   SHIPPED_CATALOGS,
 } from './catalog.ts';
+import {
+  type DateTimeOptions,
+  formatDate,
+  formatDateParts,
+  formatDateTime,
+  formatTime,
+} from './format.ts';
 import { canonicalLocale, localeParents, rankAcceptLanguage, sameScript } from './locale.ts';
 
 // Browser-safe (exported by /client): no database code, no node: modules, here or in helpers.
@@ -25,6 +32,17 @@ export interface I18nSettings {
   fallbacks?: Readonly<Record<Locale, readonly Locale[]>>;
   /** Messages that replace or add to the shipped catalogs, by locale (a new locale needs none). */
   messages?: Readonly<Record<Locale, CatalogOverride>>;
+  /**
+   * How the site writes dates and times (DateTimeOptions: Intl options over the formatters'
+   * defaults), for every locale, and `locales[tag]` over that for a locale and its parents (en-GB
+   * takes en's). Without it each locale writes them its own way: "3:00 PM" in en, "15:00" in ja.
+   * The I18n's formatters and the policy text use it.
+   */
+  dateTime?: DateTimeSettings;
+}
+
+export interface DateTimeSettings extends DateTimeOptions {
+  locales?: Readonly<Record<Locale, DateTimeOptions>>;
 }
 
 /** Locale lookups and messages for one site configuration. Build it once with createI18n. */
@@ -71,13 +89,55 @@ export interface I18n {
    * the label is about (a policy text passes its check-in).
    */
   timeZoneLabel(timeZone: TimeZone, locale: Locale, at: Date): string;
+  /** formatDate with the site's dateTime options for the locale. */
+  formatDate(date: IsoDate, locale: Locale): string;
+  /** formatDateParts with the site's dateTime options for the locale. */
+  formatDateParts(date: IsoDate, locale: Locale): Intl.DateTimeFormatPart[];
+  /** formatTime with the site's dateTime options for the locale. */
+  formatTime(time: LocalTime, locale: Locale): string;
+  /** formatDateTime with the site's dateTime options for the locale (the policy text's deadlines). */
+  formatDateTime(instant: Date, timeZone: TimeZone, locale: Locale): string;
 }
 
 const TAG_IN_TEXT = /^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$/;
 
 /**
- * Checks I18nSettings: canonical, distinct locales, a default among them, valid fallback tags and
- * catalogs whose messages are strings. Returns them with every tag canonical; throws otherwise.
+ * Checks one DateTimeOptions: objects of Intl options without a zone of their own, which Intl
+ * accepts over the defaults. Returns a copy.
+ */
+function checkDateTimeOptions(value: unknown, what: string): DateTimeOptions {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new Error(`${what} must be an object`);
+  }
+  const out: DateTimeOptions = {};
+  for (const [key, options] of Object.entries(value)) {
+    if (key !== 'date' && key !== 'time') throw new Error(`${what}.${key} is not date or time`);
+    if (typeof options !== 'object' || options === null || Array.isArray(options)) {
+      throw new Error(`${what}.${key} must be Intl.DateTimeFormat options`);
+    }
+    for (const field of ['timeZone', 'timeZoneName']) {
+      if (Object.hasOwn(options, field)) {
+        throw new Error(`${what}.${key}.${field}: the zone is the formatter's, not the site's`);
+      }
+    }
+    out[key] = { ...options };
+  }
+  try {
+    // The date and time together, and the date alone (there a time field is not overwritten).
+    formatDateTime(new Date(0), 'UTC', 'en', out);
+    formatDate('2000-01-01' as IsoDate, 'en', out.date);
+  } catch (error) {
+    throw new Error(`${what} is not valid Intl.DateTimeFormat options: ${String(error)}`, {
+      cause: error,
+    });
+  }
+  return out;
+}
+
+/**
+ * Checks I18nSettings: canonical, distinct locales, a default among them, valid fallback tags,
+ * catalogs whose messages are strings and date and time options Intl takes. Returns them with every
+ * tag canonical; throws otherwise.
  */
 export function validateI18nSettings(settings: I18nSettings): I18nSettings {
   const tag = (value: unknown, what: string): Locale => {
@@ -116,7 +176,31 @@ export function validateI18nSettings(settings: I18nSettings): I18nSettings {
       return [tag(locale, 'i18n.messages key'), catalog];
     }),
   );
-  return { locales, defaultLocale, fallbacks, messages };
+  const dateTime =
+    settings.dateTime === undefined ? undefined : checkDateTime(settings.dateTime, tag);
+  return { locales, defaultLocale, fallbacks, messages, ...(dateTime ? { dateTime } : {}) };
+}
+
+function checkDateTime(
+  value: DateTimeSettings,
+  tag: (value: unknown, what: string) => Locale,
+): DateTimeSettings {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new Error('i18n.dateTime must be an object');
+  }
+  const { locales: byLocale, ...all } = value;
+  const out: DateTimeSettings = checkDateTimeOptions(all, 'i18n.dateTime');
+  if (byLocale === undefined) return out;
+  if (typeof byLocale !== 'object' || byLocale === null || Array.isArray(byLocale)) {
+    throw new Error('i18n.dateTime.locales must map locales to date and time options');
+  }
+  out.locales = Object.fromEntries(
+    Object.entries(byLocale).map(([locale, options]) => {
+      const key = tag(locale, 'i18n.dateTime.locales key');
+      return [key, checkDateTimeOptions(options, `i18n.dateTime.locales.${key}`)];
+    }),
+  );
+  return out;
 }
 
 type Section = 'errors' | 'declines' | 'policy' | 'timeZones';
@@ -128,6 +212,18 @@ export function createI18n(input: I18nSettings): I18n {
   const fallbacks = settings.fallbacks ?? {};
   const overrides = settings.messages ?? {};
   const chains = new Map<Locale, Locale[]>();
+  const dateTime = settings.dateTime ?? {};
+  // The site's options for a locale: those for every locale, then the first of its own and its
+  // parents' (en-GB, then en).
+  const formatsFor = (input: Locale): DateTimeOptions => {
+    const locale = canonicalLocale(input);
+    const own = locale
+      ? localeParents(locale)
+          .map((tag) => dateTime.locales?.[tag])
+          .find((options) => options !== undefined)
+      : undefined;
+    return { date: { ...dateTime.date, ...own?.date }, time: { ...dateTime.time, ...own?.time } };
+  };
 
   const own = (locale: Locale): Locale[] => {
     const tags = [
@@ -242,6 +338,11 @@ export function createI18n(input: I18nSettings): I18n {
     },
     timeZoneLabel: (timeZone, locale, at) =>
       message(locale, 'timeZones', timeZone) ?? intlZoneName(timeZone, chain(locale), at),
+    formatDate: (date, locale) => formatDate(date, locale, formatsFor(locale).date),
+    formatDateParts: (date, locale) => formatDateParts(date, locale, formatsFor(locale).date),
+    formatTime: (time, locale) => formatTime(time, locale, formatsFor(locale).time),
+    formatDateTime: (instant, timeZone, locale) =>
+      formatDateTime(instant, timeZone, locale, formatsFor(locale)),
   };
 }
 

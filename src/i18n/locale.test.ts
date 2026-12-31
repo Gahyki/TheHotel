@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { createI18n } from './i18n.ts';
+import type { IsoDate } from '../core/types.ts';
+import { createI18n, type I18nSettings, validateI18nSettings } from './i18n.ts';
 import { canonicalLocale, localeParents } from './locale.ts';
 
 // A site with both Chinese scripts; Japanese is its default.
@@ -134,5 +135,66 @@ describe('createI18n', () => {
     const i18n = createI18n({ locales: ['zh-tw', 'EN'], defaultLocale: 'en' });
     expect(i18n.locales).toEqual(['zh-TW', 'en']);
     expect(i18n.defaultLocale).toBe('en');
+  });
+});
+
+describe("the site's dates and times", () => {
+  const instant = new Date('2028-02-28T15:00:00Z');
+
+  it("are each locale's own without settings", () => {
+    expect(site.formatTime('00:00', 'en')).toBe('12:00 AM');
+    expect(site.formatTime('15:00', 'zh-TW')).toBe('下午3:00');
+    expect(site.formatDate('2028-02-29' as IsoDate, 'zh-CN')).toBe('2028年2月29日周二');
+    expect(site.formatDateTime(instant, 'Asia/Tokyo', 'ja')).toBe('2028年2月29日(火) 0:00');
+  });
+
+  it('follow dateTime for every locale, and a locale or its parent over that', () => {
+    const settings = {
+      locales: ['en', 'en-US', 'en-GB', 'ja', 'zh-TW'],
+      defaultLocale: 'en',
+      dateTime: {
+        time: { hour: '2-digit', hourCycle: 'h23' },
+        locales: {
+          'en-us': { time: { hour: 'numeric', hourCycle: 'h12' } },
+          en: { date: { weekday: 'long' } },
+        },
+      },
+    } satisfies I18nSettings;
+    const i18n = createI18n(settings);
+    expect(validateI18nSettings(settings).dateTime?.locales).toHaveProperty('en-US');
+    for (const locale of ['ja', 'zh-TW', 'ko', 'en-GB']) {
+      expect(i18n.formatTime('00:00', locale)).toBe('00:00');
+      expect(i18n.formatTime('15:00', locale)).toBe('15:00');
+    }
+    expect(i18n.formatTime('15:00', 'en-US')).toBe('3:00 PM');
+    expect(i18n.formatDate('2028-02-29' as IsoDate, 'en-GB')).toBe('Tuesday, 29 Feb 2028');
+    expect(i18n.formatDate('2028-02-29' as IsoDate, 'en-US')).toBe('Tue, Feb 29, 2028');
+    expect(i18n.formatDateParts('2028-02-29' as IsoDate, 'en').at(0)).toEqual({
+      type: 'weekday',
+      value: 'Tuesday',
+    });
+    expect(i18n.formatDateTime(instant, 'Asia/Tokyo', 'zh-TW')).toBe('2028年2月29日週二 00:00');
+    expect(i18n.formatDateTime(instant, 'America/New_York', 'en')).toBe(
+      'Monday, Feb 28, 2028, 10:00',
+    );
+  });
+
+  it('refuse options Intl does not take, or a zone of their own', () => {
+    const at = (dateTime: unknown) => () =>
+      createI18n({ locales: ['en'], defaultLocale: 'en', dateTime } as I18nSettings);
+    expect(at('h23')).toThrow(/i18n.dateTime must be an object/);
+    expect(at({ clock: {} })).toThrow(/not date or time/);
+    expect(at({ time: 'h23' })).toThrow(/Intl.DateTimeFormat options/);
+    expect(at({ time: { hourCycle: 'h25' } })).toThrow(/not valid Intl/);
+    expect(at({ date: { dateStyle: 'full' } })).toThrow(/not valid Intl/);
+    expect(at({ time: { timeZone: 'Asia/Tokyo' } })).toThrow(/time.timeZone/);
+    expect(at({ date: { timeZoneName: 'short' } })).toThrow(/date.timeZoneName/);
+    expect(at({ locales: [] })).toThrow(/dateTime.locales must map/);
+    expect(at({ locales: { 'not a tag': {} } })).toThrow(/BCP 47/);
+    expect(at({ locales: { ja: { time: { minute: 'long' } } } })).toThrow(/locales.ja/);
+    expect(at({ date: { hour: 'often' } })).toThrow(/not valid Intl/);
+    expect(at({ locales: { ja: { date: { dateStyle: 'long' } } } })).toThrow(
+      /locales.ja is not valid Intl/,
+    );
   });
 });
