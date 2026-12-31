@@ -45,7 +45,7 @@
     "execute": [
       {
         "description": "create table \"Amenity\"",
-        "sql": "CREATE TABLE \"public\".\"Amenity\" (\n  \"code\" text NOT NULL,\n  \"icon\" text NOT NULL,\n  \"id\" uuid NOT NULL,\n  \"name\" jsonb NOT NULL,\n  \"sortOrder\" int4 DEFAULT 0 NOT NULL,\n  PRIMARY KEY (\"id\"),\n  CONSTRAINT \"Amenity_name_shape_56208f23\" CHECK (jsonb_path_match(\"name\", 'strict $.type() == \"object\" && exists($.keyvalue() ? (@.key == \"en\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"ja\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"ko\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"zhCN\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"zhTW\" && (@.value.type() == \"string\"))) && !exists($.keyvalue() ? (@.key != \"en\" && @.key != \"ja\" && @.key != \"ko\" && @.key != \"zhCN\" && @.key != \"zhTW\"))') IS TRUE)\n)",
+        "sql": "CREATE TABLE \"public\".\"Amenity\" (\n  \"code\" text NOT NULL,\n  \"icon\" text NOT NULL,\n  \"id\" uuid NOT NULL,\n  \"name\" jsonb NOT NULL,\n  \"sortOrder\" int4 DEFAULT 0 NOT NULL,\n  PRIMARY KEY (\"id\"),\n  CONSTRAINT \"amenity_name_text_e436b8a9\" CHECK (jsonb_typeof(\"name\") = 'object' AND \"name\" <> '{}'::jsonb AND NOT jsonb_path_exists(\"name\", 'strict $.keyvalue() ? (@.value.type() != \"string\" || !(@.key like_regex \"^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$\"))'))\n)",
         "params": []
       }
     ],
@@ -94,7 +94,7 @@
     "execute": [
       {
         "description": "create table \"Area\"",
-        "sql": "CREATE TABLE \"public\".\"Area\" (\n  \"code\" text NOT NULL,\n  \"name\" jsonb NOT NULL,\n  \"regionCode\" text NOT NULL,\n  \"sortOrder\" int4 DEFAULT 0 NOT NULL,\n  PRIMARY KEY (\"regionCode\", \"code\"),\n  CONSTRAINT \"Area_name_shape_56208f23\" CHECK (jsonb_path_match(\"name\", 'strict $.type() == \"object\" && exists($.keyvalue() ? (@.key == \"en\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"ja\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"ko\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"zhCN\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"zhTW\" && (@.value.type() == \"string\"))) && !exists($.keyvalue() ? (@.key != \"en\" && @.key != \"ja\" && @.key != \"ko\" && @.key != \"zhCN\" && @.key != \"zhTW\"))') IS TRUE),\n  CONSTRAINT \"area_code_ebb22e1a\" CHECK (\"code\" ~ '^[a-z][a-z0-9-]{0,39}$')\n)",
+        "sql": "CREATE TABLE \"public\".\"Area\" (\n  \"code\" text NOT NULL,\n  \"name\" jsonb NOT NULL,\n  \"regionCode\" text NOT NULL,\n  \"sortOrder\" int4 DEFAULT 0 NOT NULL,\n  PRIMARY KEY (\"regionCode\", \"code\"),\n  CONSTRAINT \"area_code_ebb22e1a\" CHECK (\"code\" ~ '^[a-z][a-z0-9-]{0,39}$'),\n  CONSTRAINT \"area_name_text_e436b8a9\" CHECK (jsonb_typeof(\"name\") = 'object' AND \"name\" <> '{}'::jsonb AND NOT jsonb_path_exists(\"name\", 'strict $.keyvalue() ? (@.value.type() != \"string\" || !(@.key like_regex \"^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$\"))'))\n)",
         "params": []
       }
     ],
@@ -143,7 +143,7 @@
     "execute": [
       {
         "description": "create table \"Booking\"",
-        "sql": "CREATE TABLE \"public\".\"Booking\" (\n  \"adults\" int4 NOT NULL,\n  \"anonymizedAt\" timestamptz(3),\n  \"cancellationCode\" text,\n  \"cancellationFeeYen\" int4,\n  \"cancellationReason\" text,\n  \"cancelledAt\" timestamptz(3),\n  \"cancelledBy\" text,\n  \"checkIn\" date NOT NULL,\n  \"checkInAt\" timestamptz(3) NOT NULL,\n  \"checkOut\" date NOT NULL,\n  \"checkedInAt\" timestamptz(3),\n  \"checkedOutAt\" timestamptz(3),\n  \"children\" int4 NOT NULL,\n  \"confirmedAt\" timestamptz(3),\n  \"createdAt\" timestamptz(3) DEFAULT (now()) NOT NULL,\n  \"feesYen\" int4 NOT NULL,\n  \"guestEmail\" text,\n  \"guestFamilyName\" text,\n  \"guestFamilyNameLatin\" text,\n  \"guestGivenName\" text,\n  \"guestGivenNameLatin\" text,\n  \"guestPhoneE164\" text,\n  \"guestProfileId\" uuid NOT NULL,\n  \"holdId\" uuid NOT NULL,\n  \"id\" uuid NOT NULL,\n  \"locale\" text NOT NULL,\n  \"nights\" int4 NOT NULL,\n  \"noShowAt\" timestamptz(3),\n  \"paidYen\" int4 DEFAULT 0 NOT NULL,\n  \"paymentMethod\" text NOT NULL,\n  \"policyLocale\" text NOT NULL,\n  \"policySnapshot\" jsonb NOT NULL,\n  \"policyText\" text NOT NULL,\n  \"priceBreakdown\" jsonb NOT NULL,\n  \"propertyId\" uuid NOT NULL,\n  \"ratePlanId\" uuid NOT NULL,\n  \"reference\" text NOT NULL,\n  \"refundedYen\" int4 DEFAULT 0 NOT NULL,\n  \"roomSubtotalYen\" int4 NOT NULL,\n  \"roomTypeId\" uuid NOT NULL,\n  \"rooms\" int4 NOT NULL,\n  \"specialRequests\" text,\n  \"status\" text NOT NULL,\n  \"taxYen\" int4 NOT NULL,\n  \"totalYen\" int4 NOT NULL,\n  \"updatedAt\" timestamptz(3) NOT NULL,\n  PRIMARY KEY (\"id\"),\n  CONSTRAINT \"Booking_cancellationCode_check_d214d932\" CHECK (\"cancellationCode\" IN ('attempts_exhausted', 'hold_expired', 'hold_released', 'inventory_lost', 'provider_error', 'staff_cancelled')),\n  CONSTRAINT \"Booking_cancelledBy_check_c8ccc774\" CHECK (\"cancelledBy\" IN ('guest', 'admin', 'system')),\n  CONSTRAINT \"Booking_locale_check_e3092892\" CHECK (\"locale\" IN ('en', 'ja', 'zh-CN', 'zh-TW', 'ko')),\n  CONSTRAINT \"Booking_paymentMethod_check_a45dfed3\" CHECK (\"paymentMethod\" IN ('card', 'alipay', 'wechat_pay', 'kakao_pay')),\n  CONSTRAINT \"Booking_policyLocale_check_0dbbe2b2\" CHECK (\"policyLocale\" IN ('en', 'ja', 'zh-CN', 'zh-TW', 'ko')),\n  CONSTRAINT \"Booking_status_check_46265bd0\" CHECK (\"status\" IN ('pending', 'confirmed', 'cancelled', 'no_show', 'checked_in', 'checked_out')),\n  CONSTRAINT \"booking_anonymized_445829ef\" CHECK (\"anonymizedAt\" IS NULL OR (\"guestGivenName\" IS NULL AND \"guestFamilyName\" IS NULL AND \"guestGivenNameLatin\" IS NULL AND \"guestFamilyNameLatin\" IS NULL AND \"guestEmail\" IS NULL AND \"guestPhoneE164\" IS NULL AND \"specialRequests\" IS NULL)),\n  CONSTRAINT \"booking_cancelled_5d64be3a\" CHECK ((\"status\" = 'cancelled') = (\"cancelledAt\" IS NOT NULL) AND (\"cancelledAt\" IS NULL) = (\"cancelledBy\" IS NULL) AND (\"cancelledAt\" IS NULL) = (\"cancellationCode\" IS NULL)),\n  CONSTRAINT \"booking_checked_in_d6bee978\" CHECK (\"status\" <> 'checked_in' OR \"checkedInAt\" IS NOT NULL),\n  CONSTRAINT \"booking_checked_out_8d2f6095\" CHECK (\"status\" <> 'checked_out' OR (\"checkedInAt\" IS NOT NULL AND \"checkedOutAt\" IS NOT NULL)),\n  CONSTRAINT \"booking_confirmed_at_765b3a92\" CHECK (\"status\" = 'pending' OR \"confirmedAt\" IS NOT NULL OR \"status\" = 'cancelled'),\n  CONSTRAINT \"booking_money_d2fc9fed\" CHECK (\"paidYen\" >= 0 AND \"refundedYen\" >= 0 AND \"refundedYen\" <= \"paidYen\"),\n  CONSTRAINT \"booking_no_show_00beeedc\" CHECK (\"status\" <> 'no_show' OR \"noShowAt\" IS NOT NULL),\n  CONSTRAINT \"booking_occupancy_f7b027f2\" CHECK (\"rooms\" >= 1 AND \"adults\" >= 1 AND \"children\" >= 0),\n  CONSTRAINT \"booking_stay_05817290\" CHECK (\"checkOut\" > \"checkIn\" AND \"nights\" = (\"checkOut\" - \"checkIn\")),\n  CONSTRAINT \"booking_total_a64e9ba8\" CHECK (\"roomSubtotalYen\" >= 0 AND \"feesYen\" >= 0 AND \"taxYen\" >= 0 AND \"totalYen\" = \"roomSubtotalYen\" + \"feesYen\" + \"taxYen\")\n)",
+        "sql": "CREATE TABLE \"public\".\"Booking\" (\n  \"adults\" int4 NOT NULL,\n  \"anonymizedAt\" timestamptz(3),\n  \"cancellationCode\" text,\n  \"cancellationFee\" int8,\n  \"cancellationReason\" text,\n  \"cancelledAt\" timestamptz(3),\n  \"cancelledBy\" text,\n  \"checkIn\" date NOT NULL,\n  \"checkInAt\" timestamptz(3) NOT NULL,\n  \"checkOut\" date NOT NULL,\n  \"checkedInAt\" timestamptz(3),\n  \"checkedOutAt\" timestamptz(3),\n  \"children\" int4 NOT NULL,\n  \"confirmedAt\" timestamptz(3),\n  \"createdAt\" timestamptz(3) DEFAULT (now()) NOT NULL,\n  \"currency\" text NOT NULL,\n  \"feeTotal\" int8 NOT NULL,\n  \"guestEmail\" text,\n  \"guestFamilyName\" text,\n  \"guestFamilyNameLatin\" text,\n  \"guestGivenName\" text,\n  \"guestGivenNameLatin\" text,\n  \"guestPhoneE164\" text,\n  \"guestProfileId\" uuid NOT NULL,\n  \"holdId\" uuid NOT NULL,\n  \"id\" uuid NOT NULL,\n  \"locale\" text NOT NULL,\n  \"marketingEmailConsent\" bool DEFAULT false NOT NULL,\n  \"nights\" int4 NOT NULL,\n  \"noShowAt\" timestamptz(3),\n  \"paidAmount\" int8 DEFAULT '0'::int8 NOT NULL,\n  \"paymentDeadline\" timestamptz(3) NOT NULL,\n  \"paymentDescription\" text,\n  \"paymentMethod\" text NOT NULL,\n  \"policyLocale\" text NOT NULL,\n  \"policySnapshot\" jsonb NOT NULL,\n  \"policyText\" text NOT NULL,\n  \"priceBreakdown\" jsonb NOT NULL,\n  \"propertyId\" uuid NOT NULL,\n  \"ratePlanId\" uuid NOT NULL,\n  \"reference\" text NOT NULL,\n  \"refundedAmount\" int8 DEFAULT '0'::int8 NOT NULL,\n  \"roomSubtotal\" int8 NOT NULL,\n  \"roomTypeId\" uuid NOT NULL,\n  \"rooms\" int4 NOT NULL,\n  \"specialRequests\" text,\n  \"status\" text NOT NULL,\n  \"taxAmount\" int8 NOT NULL,\n  \"taxIncluded\" bool NOT NULL,\n  \"total\" int8 NOT NULL,\n  \"updatedAt\" timestamptz(3) NOT NULL,\n  PRIMARY KEY (\"id\"),\n  CONSTRAINT \"Booking_cancellationCode_check_d214d932\" CHECK (\"cancellationCode\" IN ('attempts_exhausted', 'hold_expired', 'hold_released', 'inventory_lost', 'provider_error', 'staff_cancelled')),\n  CONSTRAINT \"Booking_cancelledBy_check_c8ccc774\" CHECK (\"cancelledBy\" IN ('guest', 'admin', 'system')),\n  CONSTRAINT \"Booking_status_check_46265bd0\" CHECK (\"status\" IN ('pending', 'confirmed', 'cancelled', 'no_show', 'checked_in', 'checked_out')),\n  CONSTRAINT \"booking_anonymized_f2c32bcf\" CHECK (\"anonymizedAt\" IS NULL OR (\"guestGivenName\" IS NULL AND \"guestFamilyName\" IS NULL AND \"guestGivenNameLatin\" IS NULL AND \"guestFamilyNameLatin\" IS NULL AND \"guestEmail\" IS NULL AND \"guestPhoneE164\" IS NULL AND \"specialRequests\" IS NULL AND \"cancellationReason\" IS NULL AND NOT \"marketingEmailConsent\")),\n  CONSTRAINT \"booking_cancelled_5d64be3a\" CHECK ((\"status\" = 'cancelled') = (\"cancelledAt\" IS NOT NULL) AND (\"cancelledAt\" IS NULL) = (\"cancelledBy\" IS NULL) AND (\"cancelledAt\" IS NULL) = (\"cancellationCode\" IS NULL)),\n  CONSTRAINT \"booking_checked_in_d6bee978\" CHECK (\"status\" <> 'checked_in' OR \"checkedInAt\" IS NOT NULL),\n  CONSTRAINT \"booking_checked_out_8d2f6095\" CHECK (\"status\" <> 'checked_out' OR (\"checkedInAt\" IS NOT NULL AND \"checkedOutAt\" IS NOT NULL)),\n  CONSTRAINT \"booking_confirmed_at_765b3a92\" CHECK (\"status\" = 'pending' OR \"confirmedAt\" IS NOT NULL OR \"status\" = 'cancelled'),\n  CONSTRAINT \"booking_currency_bbe8c718\" CHECK (\"currency\" ~ '^[A-Z]{3}$'),\n  CONSTRAINT \"booking_locale_a0c8b5a1\" CHECK (\"locale\" ~ '^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$'),\n  CONSTRAINT \"booking_money_e3184b2a\" CHECK (\"paidAmount\" >= 0 AND \"refundedAmount\" >= 0 AND \"refundedAmount\" <= \"paidAmount\"),\n  CONSTRAINT \"booking_no_show_00beeedc\" CHECK (\"status\" <> 'no_show' OR \"noShowAt\" IS NOT NULL),\n  CONSTRAINT \"booking_occupancy_f7b027f2\" CHECK (\"rooms\" >= 1 AND \"adults\" >= 1 AND \"children\" >= 0),\n  CONSTRAINT \"booking_payment_method_8772f8fe\" CHECK (\"paymentMethod\" ~ '^[a-z][a-z0-9_-]{0,31}$'),\n  CONSTRAINT \"booking_policy_locale_bef14867\" CHECK (\"policyLocale\" ~ '^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$'),\n  CONSTRAINT \"booking_stay_05817290\" CHECK (\"checkOut\" > \"checkIn\" AND \"nights\" = (\"checkOut\" - \"checkIn\")),\n  CONSTRAINT \"booking_total_114ced4e\" CHECK (\"roomSubtotal\" >= 0 AND \"feeTotal\" >= 0 AND \"taxAmount\" >= 0 AND \"total\" = \"roomSubtotal\" + \"feeTotal\" + (CASE WHEN \"taxIncluded\" THEN 0 ELSE \"taxAmount\" END) AND (NOT \"taxIncluded\" OR \"taxAmount\" <= \"total\"))\n)",
         "params": []
       }
     ],
@@ -192,7 +192,7 @@
     "execute": [
       {
         "description": "create table \"CancellationPolicy\"",
-        "sql": "CREATE TABLE \"public\".\"CancellationPolicy\" (\n  \"code\" text NOT NULL,\n  \"createdAt\" timestamptz(3) DEFAULT (now()) NOT NULL,\n  \"id\" uuid NOT NULL,\n  \"name\" jsonb NOT NULL,\n  \"propertyId\" uuid NOT NULL,\n  \"rules\" jsonb NOT NULL,\n  \"updatedAt\" timestamptz(3) NOT NULL,\n  PRIMARY KEY (\"id\"),\n  CONSTRAINT \"CancellationPolicy_name_shape_56208f23\" CHECK (jsonb_path_match(\"name\", 'strict $.type() == \"object\" && exists($.keyvalue() ? (@.key == \"en\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"ja\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"ko\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"zhCN\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"zhTW\" && (@.value.type() == \"string\"))) && !exists($.keyvalue() ? (@.key != \"en\" && @.key != \"ja\" && @.key != \"ko\" && @.key != \"zhCN\" && @.key != \"zhTW\"))') IS TRUE),\n  CONSTRAINT \"CancellationPolicy_rules_shape_a1bc2c75\" CHECK (jsonb_path_match(\"rules\", 'strict $.type() == \"array\" && !exists($[*] ? (!((@.type() == \"object\" && exists(@.keyvalue() ? (@.key == \"chargeBasisPoints\" && (@.value.type() == \"number\"))) && exists(@.keyvalue() ? (@.key == \"hoursBeforeCheckIn\" && (@.value.type() == \"number\"))) && !exists(@.keyvalue() ? (@.key != \"chargeBasisPoints\" && @.key != \"hoursBeforeCheckIn\"))))))') IS TRUE)\n)",
+        "sql": "CREATE TABLE \"public\".\"CancellationPolicy\" (\n  \"code\" text NOT NULL,\n  \"createdAt\" timestamptz(3) DEFAULT (now()) NOT NULL,\n  \"id\" uuid NOT NULL,\n  \"name\" jsonb NOT NULL,\n  \"propertyId\" uuid NOT NULL,\n  \"rules\" jsonb NOT NULL,\n  \"updatedAt\" timestamptz(3) NOT NULL,\n  PRIMARY KEY (\"id\"),\n  CONSTRAINT \"CancellationPolicy_rules_shape_a1bc2c75\" CHECK (jsonb_path_match(\"rules\", 'strict $.type() == \"array\" && !exists($[*] ? (!((@.type() == \"object\" && exists(@.keyvalue() ? (@.key == \"chargeBasisPoints\" && (@.value.type() == \"number\"))) && exists(@.keyvalue() ? (@.key == \"hoursBeforeCheckIn\" && (@.value.type() == \"number\"))) && !exists(@.keyvalue() ? (@.key != \"chargeBasisPoints\" && @.key != \"hoursBeforeCheckIn\"))))))') IS TRUE),\n  CONSTRAINT \"cancellation_policy_name_text_e436b8a9\" CHECK (jsonb_typeof(\"name\") = 'object' AND \"name\" <> '{}'::jsonb AND NOT jsonb_path_exists(\"name\", 'strict $.keyvalue() ? (@.value.type() != \"string\" || !(@.key like_regex \"^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$\"))'))\n)",
         "params": []
       }
     ],
@@ -241,7 +241,7 @@
     "execute": [
       {
         "description": "create table \"GuestProfile\"",
-        "sql": "CREATE TABLE \"public\".\"GuestProfile\" (\n  \"anonymizedAt\" timestamptz(3),\n  \"createdAt\" timestamptz(3) DEFAULT (now()) NOT NULL,\n  \"detailsBookingId\" uuid,\n  \"email\" text,\n  \"familyName\" text,\n  \"familyNameLatin\" text,\n  \"givenName\" text,\n  \"givenNameLatin\" text,\n  \"id\" uuid NOT NULL,\n  \"marketingEmailConsent\" bool DEFAULT false NOT NULL,\n  \"marketingEmailConsentAt\" timestamptz(3),\n  \"nameScript\" text,\n  \"phoneCountry\" text,\n  \"phoneE164\" text,\n  \"preferredLocale\" text NOT NULL,\n  \"termsAcceptedAt\" timestamptz(3),\n  \"updatedAt\" timestamptz(3) NOT NULL,\n  PRIMARY KEY (\"id\"),\n  CONSTRAINT \"GuestProfile_nameScript_check_ac9a956b\" CHECK (\"nameScript\" IN ('latin', 'han', 'kana', 'hangul', 'mixed', 'other')),\n  CONSTRAINT \"GuestProfile_preferredLocale_check_4a1a6729\" CHECK (\"preferredLocale\" IN ('en', 'ja', 'zh-CN', 'zh-TW', 'ko')),\n  CONSTRAINT \"guest_profile_anonymized_e862eeae\" CHECK (\"anonymizedAt\" IS NULL OR (\"email\" IS NULL AND \"phoneE164\" IS NULL AND \"phoneCountry\" IS NULL AND \"givenName\" IS NULL AND \"familyName\" IS NULL AND \"givenNameLatin\" IS NULL AND \"familyNameLatin\" IS NULL AND \"marketingEmailConsent\" = false)),\n  CONSTRAINT \"guest_profile_email_normalized_63ba0435\" CHECK (\"email\" IS NULL OR \"email\" = lower(\"email\")),\n  CONSTRAINT \"guest_profile_email_required_f0a795bb\" CHECK (\"anonymizedAt\" IS NOT NULL OR \"email\" IS NOT NULL),\n  CONSTRAINT \"guest_profile_phone_e164_908815bd\" CHECK (\"phoneE164\" IS NULL OR \"phoneE164\" ~ '^\\+[1-9][0-9]{6,14}$')\n)",
+        "sql": "CREATE TABLE \"public\".\"GuestProfile\" (\n  \"anonymizedAt\" timestamptz(3),\n  \"createdAt\" timestamptz(3) DEFAULT (now()) NOT NULL,\n  \"detailsBookingId\" uuid,\n  \"email\" text,\n  \"familyName\" text,\n  \"familyNameLatin\" text,\n  \"givenName\" text,\n  \"givenNameLatin\" text,\n  \"id\" uuid NOT NULL,\n  \"marketingEmailConsent\" bool DEFAULT false NOT NULL,\n  \"marketingEmailConsentAt\" timestamptz(3),\n  \"nameScript\" text,\n  \"phoneCountry\" text,\n  \"phoneE164\" text,\n  \"preferredLocale\" text NOT NULL,\n  \"termsAcceptedAt\" timestamptz(3),\n  \"updatedAt\" timestamptz(3) NOT NULL,\n  PRIMARY KEY (\"id\"),\n  CONSTRAINT \"guest_profile_anonymized_e862eeae\" CHECK (\"anonymizedAt\" IS NULL OR (\"email\" IS NULL AND \"phoneE164\" IS NULL AND \"phoneCountry\" IS NULL AND \"givenName\" IS NULL AND \"familyName\" IS NULL AND \"givenNameLatin\" IS NULL AND \"familyNameLatin\" IS NULL AND \"marketingEmailConsent\" = false)),\n  CONSTRAINT \"guest_profile_email_normalized_63ba0435\" CHECK (\"email\" IS NULL OR \"email\" = lower(\"email\")),\n  CONSTRAINT \"guest_profile_email_required_f0a795bb\" CHECK (\"anonymizedAt\" IS NOT NULL OR \"email\" IS NOT NULL),\n  CONSTRAINT \"guest_profile_locale_2d95549a\" CHECK (\"preferredLocale\" ~ '^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$'),\n  CONSTRAINT \"guest_profile_name_script_b6d1905f\" CHECK (\"nameScript\" IS NULL OR \"nameScript\" ~ '^[A-Z][a-z]{3}$'),\n  CONSTRAINT \"guest_profile_phone_e164_908815bd\" CHECK (\"phoneE164\" IS NULL OR \"phoneE164\" ~ '^\\+[1-9][0-9]{6,14}$')\n)",
         "params": []
       }
     ],
@@ -290,7 +290,7 @@
     "execute": [
       {
         "description": "create table \"Hold\"",
-        "sql": "CREATE TABLE \"public\".\"Hold\" (\n  \"adults\" int4 NOT NULL,\n  \"checkIn\" date NOT NULL,\n  \"checkOut\" date NOT NULL,\n  \"children\" int4 NOT NULL,\n  \"clientKey\" text,\n  \"createdAt\" timestamptz(3) DEFAULT (now()) NOT NULL,\n  \"expiresAt\" timestamptz(3) NOT NULL,\n  \"id\" uuid NOT NULL,\n  \"propertyId\" uuid NOT NULL,\n  \"quotedTotalYen\" int4 NOT NULL,\n  \"ratePlanId\" uuid NOT NULL,\n  \"releaseReason\" text,\n  \"releasedAt\" timestamptz(3),\n  \"roomTypeId\" uuid NOT NULL,\n  \"rooms\" int4 NOT NULL,\n  \"status\" text NOT NULL,\n  \"updatedAt\" timestamptz(3) NOT NULL,\n  PRIMARY KEY (\"id\"),\n  CONSTRAINT \"Hold_releaseReason_check_fabdaefc\" CHECK (\"releaseReason\" IN ('expired', 'payment_failed', 'guest_abandoned', 'admin')),\n  CONSTRAINT \"Hold_status_check_b51965b0\" CHECK (\"status\" IN ('active', 'converted', 'released')),\n  CONSTRAINT \"hold_client_key_bb69e17e\" CHECK (\"clientKey\" IS NULL OR (\"status\" = 'active' AND \"clientKey\" ~ '^[0-9a-f]{64}$')),\n  CONSTRAINT \"hold_occupancy_f7b027f2\" CHECK (\"rooms\" >= 1 AND \"adults\" >= 1 AND \"children\" >= 0),\n  CONSTRAINT \"hold_quote_49aa6a74\" CHECK (\"quotedTotalYen\" >= 0),\n  CONSTRAINT \"hold_release_a82c1f32\" CHECK ((\"status\" = 'released') = (\"releasedAt\" IS NOT NULL AND \"releaseReason\" IS NOT NULL)),\n  CONSTRAINT \"hold_stay_895ca4da\" CHECK (\"checkOut\" > \"checkIn\")\n)",
+        "sql": "CREATE TABLE \"public\".\"Hold\" (\n  \"adults\" int4 NOT NULL,\n  \"checkIn\" date NOT NULL,\n  \"checkOut\" date NOT NULL,\n  \"children\" int4 NOT NULL,\n  \"clientKey\" text,\n  \"createdAt\" timestamptz(3) DEFAULT (now()) NOT NULL,\n  \"expiresAt\" timestamptz(3) NOT NULL,\n  \"id\" uuid NOT NULL,\n  \"policySnapshot\" jsonb,\n  \"propertyId\" uuid NOT NULL,\n  \"quotedCurrency\" text,\n  \"quotedTotal\" int8 NOT NULL,\n  \"ratePlanId\" uuid NOT NULL,\n  \"releaseReason\" text,\n  \"releasedAt\" timestamptz(3),\n  \"roomTypeId\" uuid NOT NULL,\n  \"rooms\" int4 NOT NULL,\n  \"status\" text NOT NULL,\n  \"updatedAt\" timestamptz(3) NOT NULL,\n  PRIMARY KEY (\"id\"),\n  CONSTRAINT \"Hold_releaseReason_check_56ea62d7\" CHECK (\"releaseReason\" IN ('expired', 'payment_failed', 'guest_abandoned', 'admin', 'price_changed')),\n  CONSTRAINT \"Hold_status_check_b51965b0\" CHECK (\"status\" IN ('active', 'converted', 'released')),\n  CONSTRAINT \"hold_client_key_bb69e17e\" CHECK (\"clientKey\" IS NULL OR (\"status\" = 'active' AND \"clientKey\" ~ '^[0-9a-f]{64}$')),\n  CONSTRAINT \"hold_occupancy_f7b027f2\" CHECK (\"rooms\" >= 1 AND \"adults\" >= 1 AND \"children\" >= 0),\n  CONSTRAINT \"hold_quote_0378b182\" CHECK (\"quotedTotal\" >= 0),\n  CONSTRAINT \"hold_quoted_currency_4f4ac143\" CHECK (\"quotedCurrency\" IS NULL OR \"quotedCurrency\" ~ '^[A-Z]{3}$'),\n  CONSTRAINT \"hold_release_a82c1f32\" CHECK ((\"status\" = 'released') = (\"releasedAt\" IS NOT NULL AND \"releaseReason\" IS NOT NULL)),\n  CONSTRAINT \"hold_stay_895ca4da\" CHECK (\"checkOut\" > \"checkIn\")\n)",
         "params": []
       }
     ],
@@ -388,7 +388,7 @@
     "execute": [
       {
         "description": "create table \"NearbyPlace\"",
-        "sql": "CREATE TABLE \"public\".\"NearbyPlace\" (\n  \"code\" text NOT NULL,\n  \"id\" uuid NOT NULL,\n  \"kind\" text NOT NULL,\n  \"latitude\" float8 NOT NULL,\n  \"longitude\" float8 NOT NULL,\n  \"minutes\" int4 NOT NULL,\n  \"mode\" text NOT NULL,\n  \"name\" jsonb NOT NULL,\n  \"propertyId\" uuid NOT NULL,\n  \"sortOrder\" int4 DEFAULT 0 NOT NULL,\n  PRIMARY KEY (\"id\"),\n  CONSTRAINT \"NearbyPlace_mode_check_8988916e\" CHECK (\"mode\" IN ('on_foot', 'drive')),\n  CONSTRAINT \"NearbyPlace_name_shape_56208f23\" CHECK (jsonb_path_match(\"name\", 'strict $.type() == \"object\" && exists($.keyvalue() ? (@.key == \"en\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"ja\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"ko\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"zhCN\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"zhTW\" && (@.value.type() == \"string\"))) && !exists($.keyvalue() ? (@.key != \"en\" && @.key != \"ja\" && @.key != \"ko\" && @.key != \"zhCN\" && @.key != \"zhTW\"))') IS TRUE),\n  CONSTRAINT \"nearby_place_in_japan_49405936\" CHECK (\"latitude\" BETWEEN 20 AND 46 AND \"longitude\" BETWEEN 122 AND 154),\n  CONSTRAINT \"nearby_place_kind_e1e111fa\" CHECK (\"kind\" ~ '^[a-z][a-z0-9_]{0,31}$'),\n  CONSTRAINT \"nearby_place_minutes_965633e5\" CHECK (\"minutes\" BETWEEN 1 AND 600)\n)",
+        "sql": "CREATE TABLE \"public\".\"NearbyPlace\" (\n  \"code\" text NOT NULL,\n  \"id\" uuid NOT NULL,\n  \"kind\" text NOT NULL,\n  \"latitude\" float8 NOT NULL,\n  \"longitude\" float8 NOT NULL,\n  \"minutes\" int4 NOT NULL,\n  \"mode\" text NOT NULL,\n  \"name\" jsonb NOT NULL,\n  \"propertyId\" uuid NOT NULL,\n  \"sortOrder\" int4 DEFAULT 0 NOT NULL,\n  PRIMARY KEY (\"id\"),\n  CONSTRAINT \"nearby_place_kind_e1e111fa\" CHECK (\"kind\" ~ '^[a-z][a-z0-9_]{0,31}$'),\n  CONSTRAINT \"nearby_place_location_2b5e29df\" CHECK (\"latitude\" BETWEEN -90 AND 90 AND \"longitude\" BETWEEN -180 AND 180),\n  CONSTRAINT \"nearby_place_minutes_965633e5\" CHECK (\"minutes\" BETWEEN 1 AND 600),\n  CONSTRAINT \"nearby_place_mode_c811af24\" CHECK (\"mode\" ~ '^[a-z][a-z0-9_]{0,31}$'),\n  CONSTRAINT \"nearby_place_name_text_e436b8a9\" CHECK (jsonb_typeof(\"name\") = 'object' AND \"name\" <> '{}'::jsonb AND NOT jsonb_path_exists(\"name\", 'strict $.keyvalue() ? (@.value.type() != \"string\" || !(@.key like_regex \"^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$\"))'))\n)",
         "params": []
       }
     ],
@@ -486,7 +486,7 @@
     "execute": [
       {
         "description": "create table \"OutboundMessage\"",
-        "sql": "CREATE TABLE \"public\".\"OutboundMessage\" (\n  \"attempts\" int4 DEFAULT 0 NOT NULL,\n  \"availableAt\" timestamptz(3) NOT NULL,\n  \"bookingId\" uuid,\n  \"claimedAt\" timestamptz(3),\n  \"createdAt\" timestamptz(3) DEFAULT (now()) NOT NULL,\n  \"dedupeKey\" text NOT NULL,\n  \"id\" uuid NOT NULL,\n  \"kind\" text NOT NULL,\n  \"lastError\" text,\n  \"locale\" text NOT NULL,\n  \"payload\" jsonb NOT NULL,\n  \"redactedAt\" timestamptz(3),\n  \"sentAt\" timestamptz(3),\n  \"status\" text NOT NULL,\n  \"toEmail\" text,\n  PRIMARY KEY (\"id\"),\n  CONSTRAINT \"OutboundMessage_kind_check_8236a803\" CHECK (\"kind\" IN ('booking_confirmation', 'booking_cancellation')),\n  CONSTRAINT \"OutboundMessage_locale_check_e3092892\" CHECK (\"locale\" IN ('en', 'ja', 'zh-CN', 'zh-TW', 'ko')),\n  CONSTRAINT \"OutboundMessage_status_check_b1c08d70\" CHECK (\"status\" IN ('pending', 'sending', 'sent', 'failed', 'cancelled')),\n  CONSTRAINT \"outbound_message_recipient_de0e04e0\" CHECK (\"status\" NOT IN ('pending', 'sending') OR \"toEmail\" IS NOT NULL),\n  CONSTRAINT \"outbound_message_redacted_f6da5753\" CHECK (\"redactedAt\" IS NULL OR (\"toEmail\" IS NULL AND \"payload\" = '{}'::jsonb))\n)",
+        "sql": "CREATE TABLE \"public\".\"OutboundMessage\" (\n  \"attempts\" int4 DEFAULT 0 NOT NULL,\n  \"availableAt\" timestamptz(3) NOT NULL,\n  \"bookingId\" uuid,\n  \"claimedAt\" timestamptz(3),\n  \"createdAt\" timestamptz(3) DEFAULT (now()) NOT NULL,\n  \"dedupeKey\" text NOT NULL,\n  \"id\" uuid NOT NULL,\n  \"kind\" text NOT NULL,\n  \"lastError\" text,\n  \"locale\" text NOT NULL,\n  \"payload\" jsonb NOT NULL,\n  \"redactedAt\" timestamptz(3),\n  \"sentAt\" timestamptz(3),\n  \"status\" text NOT NULL,\n  \"toEmail\" text,\n  PRIMARY KEY (\"id\"),\n  CONSTRAINT \"OutboundMessage_kind_check_8236a803\" CHECK (\"kind\" IN ('booking_confirmation', 'booking_cancellation')),\n  CONSTRAINT \"OutboundMessage_status_check_b1c08d70\" CHECK (\"status\" IN ('pending', 'sending', 'sent', 'failed', 'cancelled')),\n  CONSTRAINT \"outbound_message_locale_a0c8b5a1\" CHECK (\"locale\" ~ '^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$'),\n  CONSTRAINT \"outbound_message_recipient_de0e04e0\" CHECK (\"status\" NOT IN ('pending', 'sending') OR \"toEmail\" IS NOT NULL),\n  CONSTRAINT \"outbound_message_redacted_f6da5753\" CHECK (\"redactedAt\" IS NULL OR (\"toEmail\" IS NULL AND \"payload\" = '{}'::jsonb))\n)",
         "params": []
       }
     ],
@@ -535,7 +535,7 @@
     "execute": [
       {
         "description": "create table \"PaymentAttempt\"",
-        "sql": "CREATE TABLE \"public\".\"PaymentAttempt\" (\n  \"action\" jsonb,\n  \"amountYen\" int4 NOT NULL,\n  \"attemptNo\" int4 NOT NULL,\n  \"bookingId\" uuid NOT NULL,\n  \"completedAt\" timestamptz(3),\n  \"currency\" text DEFAULT 'JPY' NOT NULL,\n  \"declineCode\" text,\n  \"errorCode\" text,\n  \"errorMessage\" text,\n  \"id\" uuid NOT NULL,\n  \"idempotencyKey\" text NOT NULL,\n  \"method\" text NOT NULL,\n  \"operation\" text NOT NULL,\n  \"providerReference\" text,\n  \"providerResponse\" jsonb,\n  \"providerReturn\" jsonb,\n  \"requestedAt\" timestamptz(3) NOT NULL,\n  \"retryable\" bool DEFAULT false NOT NULL,\n  \"status\" text NOT NULL,\n  PRIMARY KEY (\"id\"),\n  CONSTRAINT \"PaymentAttempt_method_check_3b188593\" CHECK (\"method\" IN ('card', 'alipay', 'wechat_pay', 'kakao_pay')),\n  CONSTRAINT \"PaymentAttempt_operation_check_e7b5b2db\" CHECK (\"operation\" IN ('authorize', 'capture', 'cancel_authorization', 'refund')),\n  CONSTRAINT \"PaymentAttempt_status_check_81c8dde4\" CHECK (\"status\" IN ('pending', 'requires_action', 'succeeded', 'declined', 'timed_out', 'failed')),\n  CONSTRAINT \"payment_attempt_action_cc0cd498\" CHECK (\"status\" <> 'requires_action' OR \"action\" IS NOT NULL),\n  CONSTRAINT \"payment_attempt_amount_8653e37e\" CHECK (\"amountYen\" >= 0 AND \"attemptNo\" >= 1),\n  CONSTRAINT \"payment_attempt_jpy_f4ba42ed\" CHECK (\"currency\" = 'JPY'),\n  CONSTRAINT \"payment_attempt_provider_return_c9851c42\" CHECK (\"providerReturn\" IS NULL OR (\"operation\" = 'authorize' AND jsonb_typeof(\"providerReturn\") = 'object')),\n  CONSTRAINT \"payment_attempt_retryable_9dd2768b\" CHECK (NOT \"retryable\" OR \"status\" = 'failed')\n)",
+        "sql": "CREATE TABLE \"public\".\"PaymentAttempt\" (\n  \"action\" jsonb,\n  \"amount\" int8 NOT NULL,\n  \"attemptNo\" int4 NOT NULL,\n  \"bookingId\" uuid NOT NULL,\n  \"completedAt\" timestamptz(3),\n  \"currency\" text NOT NULL,\n  \"declineCode\" text,\n  \"errorCode\" text,\n  \"errorMessage\" text,\n  \"id\" uuid NOT NULL,\n  \"idempotencyKey\" text NOT NULL,\n  \"method\" text NOT NULL,\n  \"operation\" text NOT NULL,\n  \"paymentToken\" text,\n  \"providerReference\" text,\n  \"providerResponse\" jsonb,\n  \"providerReturn\" jsonb,\n  \"requestedAt\" timestamptz(3) NOT NULL,\n  \"retryable\" bool DEFAULT false NOT NULL,\n  \"status\" text NOT NULL,\n  PRIMARY KEY (\"id\"),\n  CONSTRAINT \"PaymentAttempt_operation_check_e7b5b2db\" CHECK (\"operation\" IN ('authorize', 'capture', 'cancel_authorization', 'refund')),\n  CONSTRAINT \"PaymentAttempt_status_check_81c8dde4\" CHECK (\"status\" IN ('pending', 'requires_action', 'succeeded', 'declined', 'timed_out', 'failed')),\n  CONSTRAINT \"payment_attempt_action_cc0cd498\" CHECK (\"status\" <> 'requires_action' OR \"action\" IS NOT NULL),\n  CONSTRAINT \"payment_attempt_amount_ac9ba361\" CHECK (\"amount\" >= 0 AND \"attemptNo\" >= 1),\n  CONSTRAINT \"payment_attempt_currency_bbe8c718\" CHECK (\"currency\" ~ '^[A-Z]{3}$'),\n  CONSTRAINT \"payment_attempt_method_2dd3e4a2\" CHECK (\"method\" ~ '^[a-z][a-z0-9_-]{0,31}$'),\n  CONSTRAINT \"payment_attempt_provider_return_c9851c42\" CHECK (\"providerReturn\" IS NULL OR (\"operation\" = 'authorize' AND jsonb_typeof(\"providerReturn\") = 'object')),\n  CONSTRAINT \"payment_attempt_retryable_9dd2768b\" CHECK (NOT \"retryable\" OR \"status\" = 'failed'),\n  CONSTRAINT \"payment_attempt_token_25efc7ac\" CHECK (\"paymentToken\" IS NULL OR \"operation\" = 'authorize')\n)",
         "params": []
       }
     ],
@@ -584,7 +584,7 @@
     "execute": [
       {
         "description": "create table \"Photo\"",
-        "sql": "CREATE TABLE \"public\".\"Photo\" (\n  \"alt\" jsonb NOT NULL,\n  \"credit\" text,\n  \"height\" int4 NOT NULL,\n  \"id\" uuid NOT NULL,\n  \"propertyId\" uuid NOT NULL,\n  \"roomTypeId\" uuid,\n  \"sortOrder\" int4 DEFAULT 0 NOT NULL,\n  \"src\" text NOT NULL,\n  \"width\" int4 NOT NULL,\n  PRIMARY KEY (\"id\"),\n  CONSTRAINT \"Photo_alt_shape_f32063c9\" CHECK (jsonb_path_match(\"alt\", 'strict $.type() == \"object\" && exists($.keyvalue() ? (@.key == \"en\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"ja\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"ko\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"zhCN\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"zhTW\" && (@.value.type() == \"string\"))) && !exists($.keyvalue() ? (@.key != \"en\" && @.key != \"ja\" && @.key != \"ko\" && @.key != \"zhCN\" && @.key != \"zhTW\"))') IS TRUE),\n  CONSTRAINT \"photo_size_40f8f4dd\" CHECK (\"width\" > 0 AND \"height\" > 0)\n)",
+        "sql": "CREATE TABLE \"public\".\"Photo\" (\n  \"alt\" jsonb NOT NULL,\n  \"credit\" text,\n  \"height\" int4 NOT NULL,\n  \"id\" uuid NOT NULL,\n  \"propertyId\" uuid NOT NULL,\n  \"roomTypeId\" uuid,\n  \"sortOrder\" int4 DEFAULT 0 NOT NULL,\n  \"src\" text NOT NULL,\n  \"width\" int4 NOT NULL,\n  PRIMARY KEY (\"id\"),\n  CONSTRAINT \"photo_alt_text_7e75f2b1\" CHECK (jsonb_typeof(\"alt\") = 'object' AND \"alt\" <> '{}'::jsonb AND NOT jsonb_path_exists(\"alt\", 'strict $.keyvalue() ? (@.value.type() != \"string\" || !(@.key like_regex \"^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$\"))')),\n  CONSTRAINT \"photo_size_40f8f4dd\" CHECK (\"width\" > 0 AND \"height\" > 0)\n)",
         "params": []
       }
     ],
@@ -633,7 +633,7 @@
     "execute": [
       {
         "description": "create table \"Property\"",
-        "sql": "CREATE TABLE \"public\".\"Property\" (\n  \"active\" bool DEFAULT true NOT NULL,\n  \"area\" text NOT NULL,\n  \"building\" text,\n  \"checkInTime\" text DEFAULT '15:00' NOT NULL,\n  \"checkOutTime\" text DEFAULT '11:00' NOT NULL,\n  \"consumptionTaxBasisPoints\" int4 DEFAULT 1000 NOT NULL,\n  \"createdAt\" timestamptz(3) DEFAULT (now()) NOT NULL,\n  \"description\" jsonb NOT NULL,\n  \"id\" uuid NOT NULL,\n  \"latitude\" float8 NOT NULL,\n  \"longitude\" float8 NOT NULL,\n  \"municipality\" text NOT NULL,\n  \"name\" jsonb NOT NULL,\n  \"postalCode\" text NOT NULL,\n  \"prefecture\" text NOT NULL,\n  \"region\" text NOT NULL,\n  \"romanizedAddress\" text NOT NULL,\n  \"slug\" text NOT NULL,\n  \"streetAddress\" text NOT NULL,\n  \"tagline\" jsonb NOT NULL,\n  \"timezone\" text DEFAULT 'Asia/Tokyo' NOT NULL,\n  \"updatedAt\" timestamptz(3) NOT NULL,\n  PRIMARY KEY (\"id\"),\n  CONSTRAINT \"Property_description_shape_23f3561b\" CHECK (jsonb_path_match(\"description\", 'strict $.type() == \"object\" && exists($.keyvalue() ? (@.key == \"en\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"ja\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"ko\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"zhCN\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"zhTW\" && (@.value.type() == \"string\"))) && !exists($.keyvalue() ? (@.key != \"en\" && @.key != \"ja\" && @.key != \"ko\" && @.key != \"zhCN\" && @.key != \"zhTW\"))') IS TRUE),\n  CONSTRAINT \"Property_name_shape_56208f23\" CHECK (jsonb_path_match(\"name\", 'strict $.type() == \"object\" && exists($.keyvalue() ? (@.key == \"en\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"ja\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"ko\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"zhCN\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"zhTW\" && (@.value.type() == \"string\"))) && !exists($.keyvalue() ? (@.key != \"en\" && @.key != \"ja\" && @.key != \"ko\" && @.key != \"zhCN\" && @.key != \"zhTW\"))') IS TRUE),\n  CONSTRAINT \"Property_tagline_shape_9aaceed4\" CHECK (jsonb_path_match(\"tagline\", 'strict $.type() == \"object\" && exists($.keyvalue() ? (@.key == \"en\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"ja\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"ko\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"zhCN\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"zhTW\" && (@.value.type() == \"string\"))) && !exists($.keyvalue() ? (@.key != \"en\" && @.key != \"ja\" && @.key != \"ko\" && @.key != \"zhCN\" && @.key != \"zhTW\"))') IS TRUE),\n  CONSTRAINT \"property_in_japan_49405936\" CHECK (\"latitude\" BETWEEN 20 AND 46 AND \"longitude\" BETWEEN 122 AND 154),\n  CONSTRAINT \"property_postal_code_95f97fa1\" CHECK (\"postalCode\" ~ '^[0-9]{3}-[0-9]{4}$'),\n  CONSTRAINT \"property_tax_rate_cb6fe272\" CHECK (\"consumptionTaxBasisPoints\" BETWEEN 0 AND 10000),\n  CONSTRAINT \"property_times_fb3f4580\" CHECK (\"checkInTime\" ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$' AND \"checkOutTime\" ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'),\n  CONSTRAINT \"property_timezone_tokyo_47f94be6\" CHECK (\"timezone\" = 'Asia/Tokyo')\n)",
+        "sql": "CREATE TABLE \"public\".\"Property\" (\n  \"active\" bool DEFAULT true NOT NULL,\n  \"addressForms\" jsonb,\n  \"addressLine1\" text NOT NULL,\n  \"addressLine2\" text,\n  \"administrativeArea\" text,\n  \"area\" text NOT NULL,\n  \"checkInTime\" text NOT NULL,\n  \"checkOutTime\" text NOT NULL,\n  \"countryCode\" text NOT NULL,\n  \"createdAt\" timestamptz(3) DEFAULT (now()) NOT NULL,\n  \"currency\" text NOT NULL,\n  \"description\" jsonb NOT NULL,\n  \"id\" uuid NOT NULL,\n  \"latitude\" float8 NOT NULL,\n  \"locality\" text,\n  \"longitude\" float8 NOT NULL,\n  \"name\" jsonb NOT NULL,\n  \"postalCode\" text,\n  \"pricesIncludeTax\" bool NOT NULL,\n  \"region\" text NOT NULL,\n  \"slug\" text NOT NULL,\n  \"tagline\" jsonb NOT NULL,\n  \"taxBasisPoints\" int4 NOT NULL,\n  \"taxName\" jsonb NOT NULL,\n  \"taxRounding\" text NOT NULL,\n  \"timezone\" text NOT NULL,\n  \"updatedAt\" timestamptz(3) NOT NULL,\n  PRIMARY KEY (\"id\"),\n  CONSTRAINT \"Property_taxRounding_check_cd93c435\" CHECK (\"taxRounding\" IN ('floor', 'half_up', 'ceil')),\n  CONSTRAINT \"property_address_72abb2ee\" CHECK (\"addressLine1\" <> ''),\n  CONSTRAINT \"property_address_forms_text_c4189ec5\" CHECK (\"addressForms\" IS NULL OR (jsonb_typeof(\"addressForms\") = 'object' AND \"addressForms\" <> '{}'::jsonb AND NOT jsonb_path_exists(\"addressForms\", 'strict $.keyvalue() ? (@.value.type() != \"string\" || !(@.key like_regex \"^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$\"))'))),\n  CONSTRAINT \"property_country_da38685a\" CHECK (\"countryCode\" ~ '^[A-Z]{2}$'),\n  CONSTRAINT \"property_currency_bbe8c718\" CHECK (\"currency\" ~ '^[A-Z]{3}$'),\n  CONSTRAINT \"property_description_text_a140de30\" CHECK (jsonb_typeof(\"description\") = 'object' AND \"description\" <> '{}'::jsonb AND NOT jsonb_path_exists(\"description\", 'strict $.keyvalue() ? (@.value.type() != \"string\" || !(@.key like_regex \"^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$\"))')),\n  CONSTRAINT \"property_location_2b5e29df\" CHECK (\"latitude\" BETWEEN -90 AND 90 AND \"longitude\" BETWEEN -180 AND 180),\n  CONSTRAINT \"property_name_text_e436b8a9\" CHECK (jsonb_typeof(\"name\") = 'object' AND \"name\" <> '{}'::jsonb AND NOT jsonb_path_exists(\"name\", 'strict $.keyvalue() ? (@.value.type() != \"string\" || !(@.key like_regex \"^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$\"))')),\n  CONSTRAINT \"property_postal_code_f0fec29f\" CHECK (\"postalCode\" IS NULL OR \"postalCode\" ~ '^[0-9A-Za-z][0-9A-Za-z -]{0,15}$'),\n  CONSTRAINT \"property_tagline_text_a4239995\" CHECK (jsonb_typeof(\"tagline\") = 'object' AND \"tagline\" <> '{}'::jsonb AND NOT jsonb_path_exists(\"tagline\", 'strict $.keyvalue() ? (@.value.type() != \"string\" || !(@.key like_regex \"^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$\"))')),\n  CONSTRAINT \"property_tax_name_text_0e2be811\" CHECK (jsonb_typeof(\"taxName\") = 'object' AND \"taxName\" <> '{}'::jsonb AND NOT jsonb_path_exists(\"taxName\", 'strict $.keyvalue() ? (@.value.type() != \"string\" || !(@.key like_regex \"^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$\"))')),\n  CONSTRAINT \"property_tax_rate_18bcdde9\" CHECK (\"taxBasisPoints\" BETWEEN 0 AND 10000),\n  CONSTRAINT \"property_times_fb3f4580\" CHECK (\"checkInTime\" ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$' AND \"checkOutTime\" ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'),\n  CONSTRAINT \"property_timezone_9628a011\" CHECK (\"timezone\" ~ '^[A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z0-9_+-]+)*$')\n)",
         "params": []
       }
     ],
@@ -731,7 +731,7 @@
     "execute": [
       {
         "description": "create table \"PropertyFee\"",
-        "sql": "CREATE TABLE \"public\".\"PropertyFee\" (\n  \"amountYen\" int4 NOT NULL,\n  \"code\" text NOT NULL,\n  \"id\" uuid NOT NULL,\n  \"kind\" text NOT NULL,\n  \"name\" jsonb NOT NULL,\n  \"propertyId\" uuid NOT NULL,\n  \"taxable\" bool NOT NULL,\n  PRIMARY KEY (\"id\"),\n  CONSTRAINT \"PropertyFee_kind_check_62b92882\" CHECK (\"kind\" IN ('per_stay', 'per_night', 'per_guest_night')),\n  CONSTRAINT \"PropertyFee_name_shape_56208f23\" CHECK (jsonb_path_match(\"name\", 'strict $.type() == \"object\" && exists($.keyvalue() ? (@.key == \"en\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"ja\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"ko\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"zhCN\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"zhTW\" && (@.value.type() == \"string\"))) && !exists($.keyvalue() ? (@.key != \"en\" && @.key != \"ja\" && @.key != \"ko\" && @.key != \"zhCN\" && @.key != \"zhTW\"))') IS TRUE),\n  CONSTRAINT \"property_fee_amount_e8f583a9\" CHECK (\"amountYen\" >= 0)\n)",
+        "sql": "CREATE TABLE \"public\".\"PropertyFee\" (\n  \"amount\" int8 NOT NULL,\n  \"code\" text NOT NULL,\n  \"id\" uuid NOT NULL,\n  \"kind\" text NOT NULL,\n  \"name\" jsonb NOT NULL,\n  \"propertyId\" uuid NOT NULL,\n  \"taxable\" bool NOT NULL,\n  PRIMARY KEY (\"id\"),\n  CONSTRAINT \"PropertyFee_kind_check_62b92882\" CHECK (\"kind\" IN ('per_stay', 'per_night', 'per_guest_night')),\n  CONSTRAINT \"property_fee_amount_b0224f56\" CHECK (\"amount\" >= 0),\n  CONSTRAINT \"property_fee_name_text_e436b8a9\" CHECK (jsonb_typeof(\"name\") = 'object' AND \"name\" <> '{}'::jsonb AND NOT jsonb_path_exists(\"name\", 'strict $.keyvalue() ? (@.value.type() != \"string\" || !(@.key like_regex \"^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$\"))'))\n)",
         "params": []
       }
     ],
@@ -780,7 +780,7 @@
     "execute": [
       {
         "description": "create table \"RateDay\"",
-        "sql": "CREATE TABLE \"public\".\"RateDay\" (\n  \"date\" date NOT NULL,\n  \"nightlyRateYen\" int4 NOT NULL,\n  \"ratePlanId\" uuid NOT NULL,\n  PRIMARY KEY (\"ratePlanId\", \"date\"),\n  CONSTRAINT \"rate_day_rate_7a187ec6\" CHECK (\"nightlyRateYen\" >= 0)\n)",
+        "sql": "CREATE TABLE \"public\".\"RateDay\" (\n  \"date\" date NOT NULL,\n  \"nightlyRate\" int8 NOT NULL,\n  \"ratePlanId\" uuid NOT NULL,\n  PRIMARY KEY (\"ratePlanId\", \"date\"),\n  CONSTRAINT \"rate_day_rate_e21ad32d\" CHECK (\"nightlyRate\" >= 0)\n)",
         "params": []
       }
     ],
@@ -829,7 +829,7 @@
     "execute": [
       {
         "description": "create table \"RatePlan\"",
-        "sql": "CREATE TABLE \"public\".\"RatePlan\" (\n  \"active\" bool DEFAULT true NOT NULL,\n  \"cancellationPolicyId\" uuid,\n  \"code\" text NOT NULL,\n  \"createdAt\" timestamptz(3) DEFAULT (now()) NOT NULL,\n  \"id\" uuid NOT NULL,\n  \"name\" jsonb NOT NULL,\n  \"nightlyRateYen\" int4 NOT NULL,\n  \"refundable\" bool NOT NULL,\n  \"roomTypeId\" uuid NOT NULL,\n  \"updatedAt\" timestamptz(3) NOT NULL,\n  PRIMARY KEY (\"id\"),\n  CONSTRAINT \"RatePlan_name_shape_56208f23\" CHECK (jsonb_path_match(\"name\", 'strict $.type() == \"object\" && exists($.keyvalue() ? (@.key == \"en\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"ja\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"ko\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"zhCN\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"zhTW\" && (@.value.type() == \"string\"))) && !exists($.keyvalue() ? (@.key != \"en\" && @.key != \"ja\" && @.key != \"ko\" && @.key != \"zhCN\" && @.key != \"zhTW\"))') IS TRUE),\n  CONSTRAINT \"rate_plan_policy_dff39c07\" CHECK (\"refundable\" = (\"cancellationPolicyId\" IS NOT NULL)),\n  CONSTRAINT \"rate_plan_rate_7a187ec6\" CHECK (\"nightlyRateYen\" >= 0)\n)",
+        "sql": "CREATE TABLE \"public\".\"RatePlan\" (\n  \"active\" bool DEFAULT true NOT NULL,\n  \"cancellationPolicyId\" uuid,\n  \"code\" text NOT NULL,\n  \"createdAt\" timestamptz(3) DEFAULT (now()) NOT NULL,\n  \"id\" uuid NOT NULL,\n  \"name\" jsonb NOT NULL,\n  \"nightlyRate\" int8 NOT NULL,\n  \"refundable\" bool NOT NULL,\n  \"roomTypeId\" uuid NOT NULL,\n  \"updatedAt\" timestamptz(3) NOT NULL,\n  PRIMARY KEY (\"id\"),\n  CONSTRAINT \"rate_plan_name_text_e436b8a9\" CHECK (jsonb_typeof(\"name\") = 'object' AND \"name\" <> '{}'::jsonb AND NOT jsonb_path_exists(\"name\", 'strict $.keyvalue() ? (@.value.type() != \"string\" || !(@.key like_regex \"^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$\"))')),\n  CONSTRAINT \"rate_plan_policy_dff39c07\" CHECK (\"refundable\" = (\"cancellationPolicyId\" IS NOT NULL)),\n  CONSTRAINT \"rate_plan_rate_e21ad32d\" CHECK (\"nightlyRate\" >= 0)\n)",
         "params": []
       }
     ],
@@ -878,7 +878,7 @@
     "execute": [
       {
         "description": "create table \"Region\"",
-        "sql": "CREATE TABLE \"public\".\"Region\" (\n  \"code\" text NOT NULL,\n  \"name\" jsonb NOT NULL,\n  \"sortOrder\" int4 DEFAULT 0 NOT NULL,\n  PRIMARY KEY (\"code\"),\n  CONSTRAINT \"Region_name_shape_56208f23\" CHECK (jsonb_path_match(\"name\", 'strict $.type() == \"object\" && exists($.keyvalue() ? (@.key == \"en\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"ja\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"ko\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"zhCN\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"zhTW\" && (@.value.type() == \"string\"))) && !exists($.keyvalue() ? (@.key != \"en\" && @.key != \"ja\" && @.key != \"ko\" && @.key != \"zhCN\" && @.key != \"zhTW\"))') IS TRUE),\n  CONSTRAINT \"region_code_ebb22e1a\" CHECK (\"code\" ~ '^[a-z][a-z0-9-]{0,39}$')\n)",
+        "sql": "CREATE TABLE \"public\".\"Region\" (\n  \"code\" text NOT NULL,\n  \"name\" jsonb NOT NULL,\n  \"sortOrder\" int4 DEFAULT 0 NOT NULL,\n  PRIMARY KEY (\"code\"),\n  CONSTRAINT \"region_code_ebb22e1a\" CHECK (\"code\" ~ '^[a-z][a-z0-9-]{0,39}$'),\n  CONSTRAINT \"region_name_text_e436b8a9\" CHECK (jsonb_typeof(\"name\") = 'object' AND \"name\" <> '{}'::jsonb AND NOT jsonb_path_exists(\"name\", 'strict $.keyvalue() ? (@.value.type() != \"string\" || !(@.key like_regex \"^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$\"))'))\n)",
         "params": []
       }
     ],
@@ -927,7 +927,7 @@
     "execute": [
       {
         "description": "create table \"Review\"",
-        "sql": "CREATE TABLE \"public\".\"Review\" (\n  \"authorCountry\" text,\n  \"authorDisplayName\" text NOT NULL,\n  \"body\" text NOT NULL,\n  \"bodyTranslations\" jsonb,\n  \"id\" uuid NOT NULL,\n  \"locale\" text NOT NULL,\n  \"propertyId\" uuid NOT NULL,\n  \"publishedAt\" timestamptz(3) NOT NULL,\n  \"rating\" int4 NOT NULL,\n  \"source\" text NOT NULL,\n  \"stayedOn\" date,\n  \"title\" text,\n  PRIMARY KEY (\"id\"),\n  CONSTRAINT \"Review_bodyTranslations_shape_ab528287\" CHECK (\"bodyTranslations\" IS NULL OR jsonb_path_match(\"bodyTranslations\", 'strict $.type() == \"null\" || ($.type() == \"object\" && exists($.keyvalue() ? (@.key == \"en\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"ja\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"ko\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"zhCN\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"zhTW\" && (@.value.type() == \"string\"))) && !exists($.keyvalue() ? (@.key != \"en\" && @.key != \"ja\" && @.key != \"ko\" && @.key != \"zhCN\" && @.key != \"zhTW\")))') IS TRUE),\n  CONSTRAINT \"Review_locale_check_e3092892\" CHECK (\"locale\" IN ('en', 'ja', 'zh-CN', 'zh-TW', 'ko')),\n  CONSTRAINT \"Review_source_check_696bed05\" CHECK (\"source\" IN ('sample', 'verified')),\n  CONSTRAINT \"review_rating_6b10de2b\" CHECK (\"rating\" BETWEEN 1 AND 10)\n)",
+        "sql": "CREATE TABLE \"public\".\"Review\" (\n  \"authorCountry\" text,\n  \"authorDisplayName\" text NOT NULL,\n  \"body\" text NOT NULL,\n  \"bodyTranslations\" jsonb,\n  \"id\" uuid NOT NULL,\n  \"locale\" text NOT NULL,\n  \"propertyId\" uuid NOT NULL,\n  \"publishedAt\" timestamptz(3) NOT NULL,\n  \"rating\" int4 NOT NULL,\n  \"source\" text NOT NULL,\n  \"stayedOn\" date,\n  \"title\" text,\n  PRIMARY KEY (\"id\"),\n  CONSTRAINT \"Review_source_check_696bed05\" CHECK (\"source\" IN ('sample', 'verified')),\n  CONSTRAINT \"review_body_translations_text_f810b29b\" CHECK (\"bodyTranslations\" IS NULL OR (jsonb_typeof(\"bodyTranslations\") = 'object' AND \"bodyTranslations\" <> '{}'::jsonb AND NOT jsonb_path_exists(\"bodyTranslations\", 'strict $.keyvalue() ? (@.value.type() != \"string\" || !(@.key like_regex \"^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$\"))'))),\n  CONSTRAINT \"review_locale_a0c8b5a1\" CHECK (\"locale\" ~ '^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$'),\n  CONSTRAINT \"review_rating_6b10de2b\" CHECK (\"rating\" BETWEEN 1 AND 10)\n)",
         "params": []
       }
     ],
@@ -976,7 +976,7 @@
     "execute": [
       {
         "description": "create table \"RoomTier\"",
-        "sql": "CREATE TABLE \"public\".\"RoomTier\" (\n  \"code\" text NOT NULL,\n  \"createdAt\" timestamptz(3) DEFAULT (now()) NOT NULL,\n  \"id\" uuid NOT NULL,\n  \"kind\" text NOT NULL,\n  \"name\" jsonb NOT NULL,\n  \"propertyId\" uuid NOT NULL,\n  \"rank\" int4 NOT NULL,\n  \"updatedAt\" timestamptz(3) NOT NULL,\n  PRIMARY KEY (\"id\"),\n  CONSTRAINT \"RoomTier_kind_check_6aea347c\" CHECK (\"kind\" IN ('double_king', 'suite', 'deluxe', 'superior', 'standard')),\n  CONSTRAINT \"RoomTier_name_shape_56208f23\" CHECK (jsonb_path_match(\"name\", 'strict $.type() == \"object\" && exists($.keyvalue() ? (@.key == \"en\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"ja\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"ko\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"zhCN\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"zhTW\" && (@.value.type() == \"string\"))) && !exists($.keyvalue() ? (@.key != \"en\" && @.key != \"ja\" && @.key != \"ko\" && @.key != \"zhCN\" && @.key != \"zhTW\"))') IS TRUE),\n  CONSTRAINT \"room_tier_double_king_top_a3d2c7ea\" CHECK ((\"kind\" = 'double_king') = (\"rank\" = 0)),\n  CONSTRAINT \"room_tier_rank_11cbf888\" CHECK (\"rank\" >= 0)\n)",
+        "sql": "CREATE TABLE \"public\".\"RoomTier\" (\n  \"code\" text NOT NULL,\n  \"createdAt\" timestamptz(3) DEFAULT (now()) NOT NULL,\n  \"id\" uuid NOT NULL,\n  \"kind\" text NOT NULL,\n  \"name\" jsonb NOT NULL,\n  \"propertyId\" uuid NOT NULL,\n  \"rank\" int4 NOT NULL,\n  \"updatedAt\" timestamptz(3) NOT NULL,\n  PRIMARY KEY (\"id\"),\n  CONSTRAINT \"RoomTier_kind_check_4df6a512\" CHECK (\"kind\" IN ('suite', 'deluxe', 'superior', 'standard')),\n  CONSTRAINT \"room_tier_name_text_e436b8a9\" CHECK (jsonb_typeof(\"name\") = 'object' AND \"name\" <> '{}'::jsonb AND NOT jsonb_path_exists(\"name\", 'strict $.keyvalue() ? (@.value.type() != \"string\" || !(@.key like_regex \"^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$\"))')),\n  CONSTRAINT \"room_tier_rank_11cbf888\" CHECK (\"rank\" >= 0)\n)",
         "params": []
       }
     ],
@@ -1025,7 +1025,7 @@
     "execute": [
       {
         "description": "create table \"RoomType\"",
-        "sql": "CREATE TABLE \"public\".\"RoomType\" (\n  \"active\" bool DEFAULT true NOT NULL,\n  \"code\" text NOT NULL,\n  \"createdAt\" timestamptz(3) DEFAULT (now()) NOT NULL,\n  \"description\" jsonb NOT NULL,\n  \"doubleBeds\" int4 DEFAULT 0 NOT NULL,\n  \"id\" uuid NOT NULL,\n  \"kingBeds\" int4 DEFAULT 0 NOT NULL,\n  \"maxGuests\" int4 NOT NULL,\n  \"name\" jsonb NOT NULL,\n  \"propertyId\" uuid NOT NULL,\n  \"queenBeds\" int4 DEFAULT 0 NOT NULL,\n  \"singleBeds\" int4 DEFAULT 0 NOT NULL,\n  \"sizeSqm\" int4 NOT NULL,\n  \"sofaBeds\" int4 DEFAULT 0 NOT NULL,\n  \"tierId\" uuid NOT NULL,\n  \"tierKind\" text NOT NULL,\n  \"updatedAt\" timestamptz(3) NOT NULL,\n  PRIMARY KEY (\"id\"),\n  CONSTRAINT \"RoomType_description_shape_23f3561b\" CHECK (jsonb_path_match(\"description\", 'strict $.type() == \"object\" && exists($.keyvalue() ? (@.key == \"en\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"ja\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"ko\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"zhCN\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"zhTW\" && (@.value.type() == \"string\"))) && !exists($.keyvalue() ? (@.key != \"en\" && @.key != \"ja\" && @.key != \"ko\" && @.key != \"zhCN\" && @.key != \"zhTW\"))') IS TRUE),\n  CONSTRAINT \"RoomType_name_shape_56208f23\" CHECK (jsonb_path_match(\"name\", 'strict $.type() == \"object\" && exists($.keyvalue() ? (@.key == \"en\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"ja\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"ko\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"zhCN\" && (@.value.type() == \"string\"))) && exists($.keyvalue() ? (@.key == \"zhTW\" && (@.value.type() == \"string\"))) && !exists($.keyvalue() ? (@.key != \"en\" && @.key != \"ja\" && @.key != \"ko\" && @.key != \"zhCN\" && @.key != \"zhTW\"))') IS TRUE),\n  CONSTRAINT \"RoomType_tierKind_check_c284f1f5\" CHECK (\"tierKind\" IN ('double_king', 'suite', 'deluxe', 'superior', 'standard')),\n  CONSTRAINT \"room_type_beds_966b96d3\" CHECK (\"kingBeds\" >= 0 AND \"queenBeds\" >= 0 AND \"doubleBeds\" >= 0 AND \"singleBeds\" >= 0 AND \"sofaBeds\" >= 0),\n  CONSTRAINT \"room_type_capacity_d0c810e5\" CHECK (\"maxGuests\" >= 1 AND \"sizeSqm\" > 0),\n  CONSTRAINT \"room_type_double_king_beds_a5bca94a\" CHECK (\"tierKind\" <> 'double_king' OR \"kingBeds\" = 2)\n)",
+        "sql": "CREATE TABLE \"public\".\"RoomType\" (\n  \"active\" bool DEFAULT true NOT NULL,\n  \"code\" text NOT NULL,\n  \"createdAt\" timestamptz(3) DEFAULT (now()) NOT NULL,\n  \"description\" jsonb NOT NULL,\n  \"doubleBeds\" int4 DEFAULT 0 NOT NULL,\n  \"id\" uuid NOT NULL,\n  \"kingBeds\" int4 DEFAULT 0 NOT NULL,\n  \"maxGuests\" int4 NOT NULL,\n  \"name\" jsonb NOT NULL,\n  \"propertyId\" uuid NOT NULL,\n  \"queenBeds\" int4 DEFAULT 0 NOT NULL,\n  \"singleBeds\" int4 DEFAULT 0 NOT NULL,\n  \"sizeSqm\" int4 NOT NULL,\n  \"sofaBeds\" int4 DEFAULT 0 NOT NULL,\n  \"tierId\" uuid NOT NULL,\n  \"updatedAt\" timestamptz(3) NOT NULL,\n  PRIMARY KEY (\"id\"),\n  CONSTRAINT \"room_type_beds_966b96d3\" CHECK (\"kingBeds\" >= 0 AND \"queenBeds\" >= 0 AND \"doubleBeds\" >= 0 AND \"singleBeds\" >= 0 AND \"sofaBeds\" >= 0),\n  CONSTRAINT \"room_type_capacity_d0c810e5\" CHECK (\"maxGuests\" >= 1 AND \"sizeSqm\" > 0),\n  CONSTRAINT \"room_type_description_text_a140de30\" CHECK (jsonb_typeof(\"description\") = 'object' AND \"description\" <> '{}'::jsonb AND NOT jsonb_path_exists(\"description\", 'strict $.keyvalue() ? (@.value.type() != \"string\" || !(@.key like_regex \"^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$\"))')),\n  CONSTRAINT \"room_type_name_text_e436b8a9\" CHECK (jsonb_typeof(\"name\") = 'object' AND \"name\" <> '{}'::jsonb AND NOT jsonb_path_exists(\"name\", 'strict $.keyvalue() ? (@.value.type() != \"string\" || !(@.key like_regex \"^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$\"))'))\n)",
         "params": []
       }
     ],
@@ -1767,49 +1767,49 @@
     ]
   },
   {
-    "id": "unique.RoomTier.RoomTier_id_propertyId_kind_key",
-    "label": "Add unique constraint on \"RoomTier\" (id, propertyId, kind)",
+    "id": "unique.RoomTier.RoomTier_id_propertyId_key",
+    "label": "Add unique constraint on \"RoomTier\" (id, propertyId)",
     "operationClass": "additive",
     "target": {
       "id": "postgres",
       "details": {
         "schema": "public",
         "objectType": "unique",
-        "name": "RoomTier_id_propertyId_kind_key",
+        "name": "RoomTier_id_propertyId_key",
         "table": "RoomTier"
       }
     },
     "precheck": [
       {
-        "description": "ensure constraint \"RoomTier_id_propertyId_kind_key\" does not exist",
+        "description": "ensure constraint \"RoomTier_id_propertyId_key\" does not exist",
         "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
         "params": [
-          "RoomTier_id_propertyId_kind_key",
+          "RoomTier_id_propertyId_key",
           "public",
           "\"public\".\"RoomTier\""
         ],
         "expectation": {
           "expects": "absent",
-          "object": "constraint \"RoomTier_id_propertyId_kind_key\" on \"RoomTier\""
+          "object": "constraint \"RoomTier_id_propertyId_key\" on \"RoomTier\""
         }
       }
     ],
     "execute": [
       {
-        "description": "add unique constraint \"RoomTier_id_propertyId_kind_key\"",
-        "sql": "ALTER TABLE \"public\".\"RoomTier\" ADD CONSTRAINT \"RoomTier_id_propertyId_kind_key\" UNIQUE (\"id\", \"propertyId\", \"kind\")"
+        "description": "add unique constraint \"RoomTier_id_propertyId_key\"",
+        "sql": "ALTER TABLE \"public\".\"RoomTier\" ADD CONSTRAINT \"RoomTier_id_propertyId_key\" UNIQUE (\"id\", \"propertyId\")"
       }
     ],
     "postcheck": [
       {
-        "description": "verify unique constraint \"RoomTier_id_propertyId_kind_key\" exists on (id, propertyId, kind)",
+        "description": "verify unique constraint \"RoomTier_id_propertyId_key\" exists on (id, propertyId)",
         "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb)) AS \"result\"",
         "params": [
-          "RoomTier_id_propertyId_kind_key",
+          "RoomTier_id_propertyId_key",
           "public",
           "\"public\".\"RoomTier\"",
           "u",
-          "[\"id\",\"propertyId\",\"kind\"]"
+          "[\"id\",\"propertyId\"]"
         ]
       }
     ]
@@ -3037,6 +3037,55 @@
     ]
   },
   {
+    "id": "index.PaymentAttempt.PaymentAttempt_status_requestedAt_idx_27ce3e29",
+    "label": "Create index \"PaymentAttempt_status_requestedAt_idx_27ce3e29\" on \"PaymentAttempt\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "PaymentAttempt_status_requestedAt_idx_27ce3e29",
+        "table": "PaymentAttempt"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"PaymentAttempt_status_requestedAt_idx_27ce3e29\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"PaymentAttempt_status_requestedAt_idx_27ce3e29\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"PaymentAttempt_status_requestedAt_idx_27ce3e29\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"PaymentAttempt_status_requestedAt_idx_27ce3e29\"",
+        "sql": "CREATE INDEX \"PaymentAttempt_status_requestedAt_idx_27ce3e29\" ON \"public\".\"PaymentAttempt\" (\"status\", \"requestedAt\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"PaymentAttempt_status_requestedAt_idx_27ce3e29\" exists on \"PaymentAttempt\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND ((\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND (SELECT coalesce(jsonb_agg(key_option.option ORDER BY key_option.position), '[]'::jsonb) FROM unnest(\"i\".\"indoption\"::int2[]) WITH ORDINALITY AS key_option(option, position)) = ($7)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"PaymentAttempt_status_requestedAt_idx_27ce3e29\"",
+          "i",
+          "I",
+          "\"public\".\"PaymentAttempt\"",
+          "btree",
+          "[\"status\",\"requestedAt\"]",
+          "[0,0]"
+        ]
+      }
+    ]
+  },
+  {
     "id": "index.Photo.Photo_propertyId_idx_4bcae41c",
     "label": "Create index \"Photo_propertyId_idx_4bcae41c\" on \"Photo\"",
     "operationClass": "additive",
@@ -3772,50 +3821,50 @@
     ]
   },
   {
-    "id": "index.RoomType.RoomType_tierId_propertyId_tierKind_idx_7ada64b4",
-    "label": "Create index \"RoomType_tierId_propertyId_tierKind_idx_7ada64b4\" on \"RoomType\"",
+    "id": "index.RoomType.RoomType_tierId_propertyId_idx_34d5271a",
+    "label": "Create index \"RoomType_tierId_propertyId_idx_34d5271a\" on \"RoomType\"",
     "operationClass": "additive",
     "target": {
       "id": "postgres",
       "details": {
         "schema": "public",
         "objectType": "index",
-        "name": "RoomType_tierId_propertyId_tierKind_idx_7ada64b4",
+        "name": "RoomType_tierId_propertyId_idx_34d5271a",
         "table": "RoomType"
       }
     },
     "precheck": [
       {
-        "description": "ensure index \"RoomType_tierId_propertyId_tierKind_idx_7ada64b4\" does not exist",
+        "description": "ensure index \"RoomType_tierId_propertyId_idx_34d5271a\" does not exist",
         "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
         "params": [
-          "\"public\".\"RoomType_tierId_propertyId_tierKind_idx_7ada64b4\""
+          "\"public\".\"RoomType_tierId_propertyId_idx_34d5271a\""
         ],
         "expectation": {
           "expects": "absent",
-          "object": "index \"RoomType_tierId_propertyId_tierKind_idx_7ada64b4\""
+          "object": "index \"RoomType_tierId_propertyId_idx_34d5271a\""
         }
       }
     ],
     "execute": [
       {
-        "description": "create index \"RoomType_tierId_propertyId_tierKind_idx_7ada64b4\"",
-        "sql": "CREATE INDEX \"RoomType_tierId_propertyId_tierKind_idx_7ada64b4\" ON \"public\".\"RoomType\" (\"tierId\", \"propertyId\", \"tierKind\")",
+        "description": "create index \"RoomType_tierId_propertyId_idx_34d5271a\"",
+        "sql": "CREATE INDEX \"RoomType_tierId_propertyId_idx_34d5271a\" ON \"public\".\"RoomType\" (\"tierId\", \"propertyId\")",
         "params": []
       }
     ],
     "postcheck": [
       {
-        "description": "verify index \"RoomType_tierId_propertyId_tierKind_idx_7ada64b4\" exists on \"RoomType\" with the planned definition",
+        "description": "verify index \"RoomType_tierId_propertyId_idx_34d5271a\" exists on \"RoomType\" with the planned definition",
         "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND ((\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND (SELECT coalesce(jsonb_agg(key_option.option ORDER BY key_option.position), '[]'::jsonb) FROM unnest(\"i\".\"indoption\"::int2[]) WITH ORDINALITY AS key_option(option, position)) = ($7)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
         "params": [
-          "\"public\".\"RoomType_tierId_propertyId_tierKind_idx_7ada64b4\"",
+          "\"public\".\"RoomType_tierId_propertyId_idx_34d5271a\"",
           "i",
           "I",
           "\"public\".\"RoomType\"",
           "btree",
-          "[\"tierId\",\"propertyId\",\"tierKind\"]",
-          "[0,0,0]"
+          "[\"tierId\",\"propertyId\"]",
+          "[0,0]"
         ]
       }
     ]
@@ -5427,53 +5476,53 @@
     ]
   },
   {
-    "id": "foreignKey.RoomType.RoomType_tierId_propertyId_tierKind_fkey",
-    "label": "Add foreign key \"RoomType_tierId_propertyId_tierKind_fkey\" on \"RoomType\"",
+    "id": "foreignKey.RoomType.RoomType_tierId_propertyId_fkey",
+    "label": "Add foreign key \"RoomType_tierId_propertyId_fkey\" on \"RoomType\"",
     "operationClass": "additive",
     "target": {
       "id": "postgres",
       "details": {
         "schema": "public",
         "objectType": "foreignKey",
-        "name": "RoomType_tierId_propertyId_tierKind_fkey",
+        "name": "RoomType_tierId_propertyId_fkey",
         "table": "RoomType"
       }
     },
     "precheck": [
       {
-        "description": "ensure FK \"RoomType_tierId_propertyId_tierKind_fkey\" does not exist",
+        "description": "ensure FK \"RoomType_tierId_propertyId_fkey\" does not exist",
         "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
         "params": [
-          "RoomType_tierId_propertyId_tierKind_fkey",
+          "RoomType_tierId_propertyId_fkey",
           "public",
           "\"public\".\"RoomType\""
         ],
         "expectation": {
           "expects": "absent",
-          "object": "FK \"RoomType_tierId_propertyId_tierKind_fkey\" on \"RoomType\""
+          "object": "FK \"RoomType_tierId_propertyId_fkey\" on \"RoomType\""
         }
       }
     ],
     "execute": [
       {
-        "description": "add FK \"RoomType_tierId_propertyId_tierKind_fkey\"",
-        "sql": "ALTER TABLE \"public\".\"RoomType\"\nADD CONSTRAINT \"RoomType_tierId_propertyId_tierKind_fkey\"\nFOREIGN KEY (\"tierId\", \"propertyId\", \"tierKind\")\nREFERENCES \"public\".\"RoomTier\" (\"id\", \"propertyId\", \"kind\")\nON UPDATE CASCADE"
+        "description": "add FK \"RoomType_tierId_propertyId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"RoomType\"\nADD CONSTRAINT \"RoomType_tierId_propertyId_fkey\"\nFOREIGN KEY (\"tierId\", \"propertyId\")\nREFERENCES \"public\".\"RoomTier\" (\"id\", \"propertyId\")"
       }
     ],
     "postcheck": [
       {
-        "description": "verify FK \"RoomType_tierId_propertyId_tierKind_fkey\" exists with the planned columns, referenced table and actions",
+        "description": "verify FK \"RoomType_tierId_propertyId_fkey\" exists with the planned columns, referenced table and actions",
         "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
         "params": [
-          "RoomType_tierId_propertyId_tierKind_fkey",
+          "RoomType_tierId_propertyId_fkey",
           "public",
           "\"public\".\"RoomType\"",
           "f",
-          "[\"tierId\",\"propertyId\",\"tierKind\"]",
+          "[\"tierId\",\"propertyId\"]",
           "\"public\".\"RoomTier\"",
-          "[\"id\",\"propertyId\",\"kind\"]",
+          "[\"id\",\"propertyId\"]",
           "a",
-          "c"
+          "a"
         ]
       }
     ]

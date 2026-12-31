@@ -1,5 +1,5 @@
 // Every entry point in package.json resolves to a source barrel whose runtime exports are defined.
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   thehotelContractPath,
@@ -30,12 +30,10 @@ describe('package entry points', () => {
 
   it('points the consumer prisma config at the shipped contract and migrations', () => {
     expect(readFileSync(thehotelContractPath, 'utf8')).toContain('model Booking');
-    expect(
-      readFileSync(
-        new URL(`file://${thehotelMigrationsDir}/app/20261229T2222_init/migration.json`),
-        'utf8',
-      ),
-    ).toContain('"to"');
+    const migrations = `${thehotelMigrationsDir}/app`;
+    const [first] = readdirSync(migrations).sort();
+    const initial = JSON.parse(readFileSync(`${migrations}/${first}/migration.json`, 'utf8'));
+    expect(initial).toMatchObject({ from: null });
     expect(
       thehotelOrmConfig({ connection: 'postgresql://user:password@127.0.0.1/db' }),
     ).toBeDefined();

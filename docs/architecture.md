@@ -664,13 +664,10 @@ reads a date or a time in the process's zone instead of the property's shows the
 
 `scripts/test-db.sh` starts a throwaway Postgres on 127.0.0.1, applies `migrations/` to an empty
 database (the template) and verifies it against the contract; the URL reaches every command
-through the environment, never argv. A migration that rewrites stored values is tested on rows
-written before it: `src/db/migrations.db.test.ts` migrates an empty database of its own up to the
-migration before, writes rows of that shape with SQL, applies the rest and checks every row is kept
-and reads back through the services. Each
-`describeDb` block clones the template into its own database (`CREATE DATABASE ... TEMPLATE`), so
-files run in parallel and concurrency tests can use many connections. Without `TEST_DATABASE_URL`,
-DB tests fail when `CI=true` and are skipped otherwise.
+through the environment, never argv. Each `describeDb` block clones the template into its own
+database (`CREATE DATABASE ... TEMPLATE`), so files run in parallel and concurrency tests can use
+many connections. Without `TEST_DATABASE_URL`, DB tests fail when `CI=true` and are skipped
+otherwise.
 
 Tests use `createTestClock` (fixed at 2028-02-24 22:00Z, which is already 10:00 on the 25th in the
 fixtures' default zone `Etc/GMT-12`, a fixed UTC+12 chosen only so that the local date runs ahead of

@@ -45,7 +45,7 @@ export interface PriceLine {
   code: string;
   /**
    * The fee's name on fee lines and the tax's name on the tax line; null on room nights (which the
-   * site labels) and on tax lines of quotes made before tax names were stored.
+   * site labels).
    */
   name: LocalizedText | null;
   /** The night for room_night lines; null otherwise. */

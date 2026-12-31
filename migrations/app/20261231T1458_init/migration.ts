@@ -1,6 +1,6 @@
 #!/usr/bin/env -S node
-import type { Contract as End } from '../../snapshots/9fa5ca7be150609166fc3969666c9790c7c3b051b72da94d1babf802e6524b72/contract';
-import endContract from '../../snapshots/9fa5ca7be150609166fc3969666c9790c7c3b051b72da94d1babf802e6524b72/contract.json' with { type: 'json' };
+import type { Contract as End } from '../../snapshots/5bef98e733e90b74c044ce760adb2823fa4db9e6e935f683abb3899808ebf8a4/contract';
+import endContract from '../../snapshots/5bef98e733e90b74c044ce760adb2823fa4db9e6e935f683abb3899808ebf8a4/contract.json' with { type: 'json' };
 import {
   Migration,
   MigrationCLI,
@@ -35,8 +35,8 @@ export default class M extends Migration<never, End> {
         constraints: [
           primaryKey(['id']),
           checkExpression(
-            'Amenity_name_shape_56208f23',
-            sql`jsonb_path_match("name", 'strict $.type() == "object" && exists($.keyvalue() ? (@.key == "en" && (@.value.type() == "string"))) && exists($.keyvalue() ? (@.key == "ja" && (@.value.type() == "string"))) && exists($.keyvalue() ? (@.key == "ko" && (@.value.type() == "string"))) && exists($.keyvalue() ? (@.key == "zhCN" && (@.value.type() == "string"))) && exists($.keyvalue() ? (@.key == "zhTW" && (@.value.type() == "string"))) && !exists($.keyvalue() ? (@.key != "en" && @.key != "ja" && @.key != "ko" && @.key != "zhCN" && @.key != "zhTW"))') IS TRUE`,
+            'amenity_name_text_e436b8a9',
+            sql`jsonb_typeof("name") = 'object' AND "name" <> '{}'::jsonb AND NOT jsonb_path_exists("name", 'strict $.keyvalue() ? (@.value.type() != "string" || !(@.key like_regex "^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$"))')`,
           ),
         ],
       }),
@@ -55,11 +55,11 @@ export default class M extends Migration<never, End> {
         ],
         constraints: [
           primaryKey(['regionCode', 'code']),
-          checkExpression(
-            'Area_name_shape_56208f23',
-            sql`jsonb_path_match("name", 'strict $.type() == "object" && exists($.keyvalue() ? (@.key == "en" && (@.value.type() == "string"))) && exists($.keyvalue() ? (@.key == "ja" && (@.value.type() == "string"))) && exists($.keyvalue() ? (@.key == "ko" && (@.value.type() == "string"))) && exists($.keyvalue() ? (@.key == "zhCN" && (@.value.type() == "string"))) && exists($.keyvalue() ? (@.key == "zhTW" && (@.value.type() == "string"))) && !exists($.keyvalue() ? (@.key != "en" && @.key != "ja" && @.key != "ko" && @.key != "zhCN" && @.key != "zhTW"))') IS TRUE`,
-          ),
           checkExpression('area_code_ebb22e1a', sql`"code" ~ '^[a-z][a-z0-9-]{0,39}$'`),
+          checkExpression(
+            'area_name_text_e436b8a9',
+            sql`jsonb_typeof("name") = 'object' AND "name" <> '{}'::jsonb AND NOT jsonb_path_exists("name", 'strict $.keyvalue() ? (@.value.type() != "string" || !(@.key like_regex "^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$"))')`,
+          ),
         ],
       }),
       this.createTable({
@@ -71,7 +71,7 @@ export default class M extends Migration<never, End> {
             codecRef: { codecId: 'pg/timestamptz-date@1', typeParams: { precision: 3 } },
           }),
           col('cancellationCode', 'text', { codecRef: { codecId: 'pg/text@1' } }),
-          col('cancellationFeeYen', 'int4', { codecRef: { codecId: 'pg/int4@1' } }),
+          col('cancellationFee', 'int8', { codecRef: { codecId: 'pg/int8number@1' } }),
           col('cancellationReason', 'text', { codecRef: { codecId: 'pg/text@1' } }),
           col('cancelledAt', 'timestamptz(3)', {
             codecRef: { codecId: 'pg/timestamptz-date@1', typeParams: { precision: 3 } },
@@ -98,7 +98,8 @@ export default class M extends Migration<never, End> {
             default: fn(sql`now()`),
             codecRef: { codecId: 'pg/timestamptz-date@1', typeParams: { precision: 3 } },
           }),
-          col('feesYen', 'int4', { notNull: true, codecRef: { codecId: 'pg/int4@1' } }),
+          col('currency', 'text', { notNull: true, codecRef: { codecId: 'pg/text@1' } }),
+          col('feeTotal', 'int8', { notNull: true, codecRef: { codecId: 'pg/int8number@1' } }),
           col('guestEmail', 'text', { codecRef: { codecId: 'pg/text@1' } }),
           col('guestFamilyName', 'text', { codecRef: { codecId: 'pg/text@1' } }),
           col('guestFamilyNameLatin', 'text', { codecRef: { codecId: 'pg/text@1' } }),
@@ -109,15 +110,25 @@ export default class M extends Migration<never, End> {
           col('holdId', 'uuid', { notNull: true, codecRef: { codecId: 'pg/uuid@1' } }),
           col('id', 'uuid', { notNull: true, codecRef: { codecId: 'pg/uuid@1' } }),
           col('locale', 'text', { notNull: true, codecRef: { codecId: 'pg/text@1' } }),
+          col('marketingEmailConsent', 'bool', {
+            notNull: true,
+            default: lit(false),
+            codecRef: { codecId: 'pg/bool@1' },
+          }),
           col('nights', 'int4', { notNull: true, codecRef: { codecId: 'pg/int4@1' } }),
           col('noShowAt', 'timestamptz(3)', {
             codecRef: { codecId: 'pg/timestamptz-date@1', typeParams: { precision: 3 } },
           }),
-          col('paidYen', 'int4', {
+          col('paidAmount', 'int8', {
             notNull: true,
-            default: lit(0),
-            codecRef: { codecId: 'pg/int4@1' },
+            default: lit('0'),
+            codecRef: { codecId: 'pg/int8number@1' },
           }),
+          col('paymentDeadline', 'timestamptz(3)', {
+            notNull: true,
+            codecRef: { codecId: 'pg/timestamptz-date@1', typeParams: { precision: 3 } },
+          }),
+          col('paymentDescription', 'text', { codecRef: { codecId: 'pg/text@1' } }),
           col('paymentMethod', 'text', { notNull: true, codecRef: { codecId: 'pg/text@1' } }),
           col('policyLocale', 'text', { notNull: true, codecRef: { codecId: 'pg/text@1' } }),
           col('policySnapshot', 'jsonb', { notNull: true, codecRef: { codecId: 'pg/jsonb@1' } }),
@@ -126,18 +137,19 @@ export default class M extends Migration<never, End> {
           col('propertyId', 'uuid', { notNull: true, codecRef: { codecId: 'pg/uuid@1' } }),
           col('ratePlanId', 'uuid', { notNull: true, codecRef: { codecId: 'pg/uuid@1' } }),
           col('reference', 'text', { notNull: true, codecRef: { codecId: 'pg/text@1' } }),
-          col('refundedYen', 'int4', {
+          col('refundedAmount', 'int8', {
             notNull: true,
-            default: lit(0),
-            codecRef: { codecId: 'pg/int4@1' },
+            default: lit('0'),
+            codecRef: { codecId: 'pg/int8number@1' },
           }),
-          col('roomSubtotalYen', 'int4', { notNull: true, codecRef: { codecId: 'pg/int4@1' } }),
+          col('roomSubtotal', 'int8', { notNull: true, codecRef: { codecId: 'pg/int8number@1' } }),
           col('roomTypeId', 'uuid', { notNull: true, codecRef: { codecId: 'pg/uuid@1' } }),
           col('rooms', 'int4', { notNull: true, codecRef: { codecId: 'pg/int4@1' } }),
           col('specialRequests', 'text', { codecRef: { codecId: 'pg/text@1' } }),
           col('status', 'text', { notNull: true, codecRef: { codecId: 'pg/text@1' } }),
-          col('taxYen', 'int4', { notNull: true, codecRef: { codecId: 'pg/int4@1' } }),
-          col('totalYen', 'int4', { notNull: true, codecRef: { codecId: 'pg/int4@1' } }),
+          col('taxAmount', 'int8', { notNull: true, codecRef: { codecId: 'pg/int8number@1' } }),
+          col('taxIncluded', 'bool', { notNull: true, codecRef: { codecId: 'pg/bool@1' } }),
+          col('total', 'int8', { notNull: true, codecRef: { codecId: 'pg/int8number@1' } }),
           col('updatedAt', 'timestamptz(3)', {
             notNull: true,
             codecRef: { codecId: 'pg/timestamptz-date@1', typeParams: { precision: 3 } },
@@ -154,24 +166,12 @@ export default class M extends Migration<never, End> {
             sql`"cancelledBy" IN ('guest', 'admin', 'system')`,
           ),
           checkExpression(
-            'Booking_locale_check_e3092892',
-            sql`"locale" IN ('en', 'ja', 'zh-CN', 'zh-TW', 'ko')`,
-          ),
-          checkExpression(
-            'Booking_paymentMethod_check_a45dfed3',
-            sql`"paymentMethod" IN ('card', 'alipay', 'wechat_pay', 'kakao_pay')`,
-          ),
-          checkExpression(
-            'Booking_policyLocale_check_0dbbe2b2',
-            sql`"policyLocale" IN ('en', 'ja', 'zh-CN', 'zh-TW', 'ko')`,
-          ),
-          checkExpression(
             'Booking_status_check_46265bd0',
             sql`"status" IN ('pending', 'confirmed', 'cancelled', 'no_show', 'checked_in', 'checked_out')`,
           ),
           checkExpression(
-            'booking_anonymized_445829ef',
-            sql`"anonymizedAt" IS NULL OR ("guestGivenName" IS NULL AND "guestFamilyName" IS NULL AND "guestGivenNameLatin" IS NULL AND "guestFamilyNameLatin" IS NULL AND "guestEmail" IS NULL AND "guestPhoneE164" IS NULL AND "specialRequests" IS NULL)`,
+            'booking_anonymized_f2c32bcf',
+            sql`"anonymizedAt" IS NULL OR ("guestGivenName" IS NULL AND "guestFamilyName" IS NULL AND "guestGivenNameLatin" IS NULL AND "guestFamilyNameLatin" IS NULL AND "guestEmail" IS NULL AND "guestPhoneE164" IS NULL AND "specialRequests" IS NULL AND "cancellationReason" IS NULL AND NOT "marketingEmailConsent")`,
           ),
           checkExpression(
             'booking_cancelled_5d64be3a',
@@ -189,9 +189,14 @@ export default class M extends Migration<never, End> {
             'booking_confirmed_at_765b3a92',
             sql`"status" = 'pending' OR "confirmedAt" IS NOT NULL OR "status" = 'cancelled'`,
           ),
+          checkExpression('booking_currency_bbe8c718', sql`"currency" ~ '^[A-Z]{3}$'`),
           checkExpression(
-            'booking_money_d2fc9fed',
-            sql`"paidYen" >= 0 AND "refundedYen" >= 0 AND "refundedYen" <= "paidYen"`,
+            'booking_locale_a0c8b5a1',
+            sql`"locale" ~ '^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$'`,
+          ),
+          checkExpression(
+            'booking_money_e3184b2a',
+            sql`"paidAmount" >= 0 AND "refundedAmount" >= 0 AND "refundedAmount" <= "paidAmount"`,
           ),
           checkExpression(
             'booking_no_show_00beeedc',
@@ -202,12 +207,20 @@ export default class M extends Migration<never, End> {
             sql`"rooms" >= 1 AND "adults" >= 1 AND "children" >= 0`,
           ),
           checkExpression(
+            'booking_payment_method_8772f8fe',
+            sql`"paymentMethod" ~ '^[a-z][a-z0-9_-]{0,31}$'`,
+          ),
+          checkExpression(
+            'booking_policy_locale_bef14867',
+            sql`"policyLocale" ~ '^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$'`,
+          ),
+          checkExpression(
             'booking_stay_05817290',
             sql`"checkOut" > "checkIn" AND "nights" = ("checkOut" - "checkIn")`,
           ),
           checkExpression(
-            'booking_total_a64e9ba8',
-            sql`"roomSubtotalYen" >= 0 AND "feesYen" >= 0 AND "taxYen" >= 0 AND "totalYen" = "roomSubtotalYen" + "feesYen" + "taxYen"`,
+            'booking_total_114ced4e',
+            sql`"roomSubtotal" >= 0 AND "feeTotal" >= 0 AND "taxAmount" >= 0 AND "total" = "roomSubtotal" + "feeTotal" + (CASE WHEN "taxIncluded" THEN 0 ELSE "taxAmount" END) AND (NOT "taxIncluded" OR "taxAmount" <= "total")`,
           ),
         ],
       }),
@@ -233,12 +246,12 @@ export default class M extends Migration<never, End> {
         constraints: [
           primaryKey(['id']),
           checkExpression(
-            'CancellationPolicy_name_shape_56208f23',
-            sql`jsonb_path_match("name", 'strict $.type() == "object" && exists($.keyvalue() ? (@.key == "en" && (@.value.type() == "string"))) && exists($.keyvalue() ? (@.key == "ja" && (@.value.type() == "string"))) && exists($.keyvalue() ? (@.key == "ko" && (@.value.type() == "string"))) && exists($.keyvalue() ? (@.key == "zhCN" && (@.value.type() == "string"))) && exists($.keyvalue() ? (@.key == "zhTW" && (@.value.type() == "string"))) && !exists($.keyvalue() ? (@.key != "en" && @.key != "ja" && @.key != "ko" && @.key != "zhCN" && @.key != "zhTW"))') IS TRUE`,
-          ),
-          checkExpression(
             'CancellationPolicy_rules_shape_a1bc2c75',
             sql`jsonb_path_match("rules", 'strict $.type() == "array" && !exists($[*] ? (!((@.type() == "object" && exists(@.keyvalue() ? (@.key == "chargeBasisPoints" && (@.value.type() == "number"))) && exists(@.keyvalue() ? (@.key == "hoursBeforeCheckIn" && (@.value.type() == "number"))) && !exists(@.keyvalue() ? (@.key != "chargeBasisPoints" && @.key != "hoursBeforeCheckIn"))))))') IS TRUE`,
+          ),
+          checkExpression(
+            'cancellation_policy_name_text_e436b8a9',
+            sql`jsonb_typeof("name") = 'object' AND "name" <> '{}'::jsonb AND NOT jsonb_path_exists("name", 'strict $.keyvalue() ? (@.value.type() != "string" || !(@.key like_regex "^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$"))')`,
           ),
         ],
       }),
@@ -284,14 +297,6 @@ export default class M extends Migration<never, End> {
         constraints: [
           primaryKey(['id']),
           checkExpression(
-            'GuestProfile_nameScript_check_ac9a956b',
-            sql`"nameScript" IN ('latin', 'han', 'kana', 'hangul', 'mixed', 'other')`,
-          ),
-          checkExpression(
-            'GuestProfile_preferredLocale_check_4a1a6729',
-            sql`"preferredLocale" IN ('en', 'ja', 'zh-CN', 'zh-TW', 'ko')`,
-          ),
-          checkExpression(
             'guest_profile_anonymized_e862eeae',
             sql`"anonymizedAt" IS NULL OR ("email" IS NULL AND "phoneE164" IS NULL AND "phoneCountry" IS NULL AND "givenName" IS NULL AND "familyName" IS NULL AND "givenNameLatin" IS NULL AND "familyNameLatin" IS NULL AND "marketingEmailConsent" = false)`,
           ),
@@ -302,6 +307,14 @@ export default class M extends Migration<never, End> {
           checkExpression(
             'guest_profile_email_required_f0a795bb',
             sql`"anonymizedAt" IS NOT NULL OR "email" IS NOT NULL`,
+          ),
+          checkExpression(
+            'guest_profile_locale_2d95549a',
+            sql`"preferredLocale" ~ '^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$'`,
+          ),
+          checkExpression(
+            'guest_profile_name_script_b6d1905f',
+            sql`"nameScript" IS NULL OR "nameScript" ~ '^[A-Z][a-z]{3}$'`,
           ),
           checkExpression(
             'guest_profile_phone_e164_908815bd',
@@ -328,8 +341,10 @@ export default class M extends Migration<never, End> {
             codecRef: { codecId: 'pg/timestamptz-date@1', typeParams: { precision: 3 } },
           }),
           col('id', 'uuid', { notNull: true, codecRef: { codecId: 'pg/uuid@1' } }),
+          col('policySnapshot', 'jsonb', { codecRef: { codecId: 'pg/jsonb@1' } }),
           col('propertyId', 'uuid', { notNull: true, codecRef: { codecId: 'pg/uuid@1' } }),
-          col('quotedTotalYen', 'int4', { notNull: true, codecRef: { codecId: 'pg/int4@1' } }),
+          col('quotedCurrency', 'text', { codecRef: { codecId: 'pg/text@1' } }),
+          col('quotedTotal', 'int8', { notNull: true, codecRef: { codecId: 'pg/int8number@1' } }),
           col('ratePlanId', 'uuid', { notNull: true, codecRef: { codecId: 'pg/uuid@1' } }),
           col('releaseReason', 'text', { codecRef: { codecId: 'pg/text@1' } }),
           col('releasedAt', 'timestamptz(3)', {
@@ -346,8 +361,8 @@ export default class M extends Migration<never, End> {
         constraints: [
           primaryKey(['id']),
           checkExpression(
-            'Hold_releaseReason_check_fabdaefc',
-            sql`"releaseReason" IN ('expired', 'payment_failed', 'guest_abandoned', 'admin')`,
+            'Hold_releaseReason_check_56ea62d7',
+            sql`"releaseReason" IN ('expired', 'payment_failed', 'guest_abandoned', 'admin', 'price_changed')`,
           ),
           checkExpression(
             'Hold_status_check_b51965b0',
@@ -361,7 +376,11 @@ export default class M extends Migration<never, End> {
             'hold_occupancy_f7b027f2',
             sql`"rooms" >= 1 AND "adults" >= 1 AND "children" >= 0`,
           ),
-          checkExpression('hold_quote_49aa6a74', sql`"quotedTotalYen" >= 0`),
+          checkExpression('hold_quote_0378b182', sql`"quotedTotal" >= 0`),
+          checkExpression(
+            'hold_quoted_currency_4f4ac143',
+            sql`"quotedCurrency" IS NULL OR "quotedCurrency" ~ '^[A-Z]{3}$'`,
+          ),
           checkExpression(
             'hold_release_a82c1f32',
             sql`("status" = 'released') = ("releasedAt" IS NOT NULL AND "releaseReason" IS NOT NULL)`,
@@ -421,17 +440,17 @@ export default class M extends Migration<never, End> {
         ],
         constraints: [
           primaryKey(['id']),
-          checkExpression('NearbyPlace_mode_check_8988916e', sql`"mode" IN ('on_foot', 'drive')`),
-          checkExpression(
-            'NearbyPlace_name_shape_56208f23',
-            sql`jsonb_path_match("name", 'strict $.type() == "object" && exists($.keyvalue() ? (@.key == "en" && (@.value.type() == "string"))) && exists($.keyvalue() ? (@.key == "ja" && (@.value.type() == "string"))) && exists($.keyvalue() ? (@.key == "ko" && (@.value.type() == "string"))) && exists($.keyvalue() ? (@.key == "zhCN" && (@.value.type() == "string"))) && exists($.keyvalue() ? (@.key == "zhTW" && (@.value.type() == "string"))) && !exists($.keyvalue() ? (@.key != "en" && @.key != "ja" && @.key != "ko" && @.key != "zhCN" && @.key != "zhTW"))') IS TRUE`,
-          ),
-          checkExpression(
-            'nearby_place_in_japan_49405936',
-            sql`"latitude" BETWEEN 20 AND 46 AND "longitude" BETWEEN 122 AND 154`,
-          ),
           checkExpression('nearby_place_kind_e1e111fa', sql`"kind" ~ '^[a-z][a-z0-9_]{0,31}$'`),
+          checkExpression(
+            'nearby_place_location_2b5e29df',
+            sql`"latitude" BETWEEN -90 AND 90 AND "longitude" BETWEEN -180 AND 180`,
+          ),
           checkExpression('nearby_place_minutes_965633e5', sql`"minutes" BETWEEN 1 AND 600`),
+          checkExpression('nearby_place_mode_c811af24', sql`"mode" ~ '^[a-z][a-z0-9_]{0,31}$'`),
+          checkExpression(
+            'nearby_place_name_text_e436b8a9',
+            sql`jsonb_typeof("name") = 'object' AND "name" <> '{}'::jsonb AND NOT jsonb_path_exists("name", 'strict $.keyvalue() ? (@.value.type() != "string" || !(@.key like_regex "^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$"))')`,
+          ),
         ],
       }),
       this.createTable({
@@ -504,12 +523,12 @@ export default class M extends Migration<never, End> {
             sql`"kind" IN ('booking_confirmation', 'booking_cancellation')`,
           ),
           checkExpression(
-            'OutboundMessage_locale_check_e3092892',
-            sql`"locale" IN ('en', 'ja', 'zh-CN', 'zh-TW', 'ko')`,
-          ),
-          checkExpression(
             'OutboundMessage_status_check_b1c08d70',
             sql`"status" IN ('pending', 'sending', 'sent', 'failed', 'cancelled')`,
+          ),
+          checkExpression(
+            'outbound_message_locale_a0c8b5a1',
+            sql`"locale" ~ '^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$'`,
           ),
           checkExpression(
             'outbound_message_recipient_de0e04e0',
@@ -526,17 +545,13 @@ export default class M extends Migration<never, End> {
         table: 'PaymentAttempt',
         columns: [
           col('action', 'jsonb', { codecRef: { codecId: 'pg/jsonb@1' } }),
-          col('amountYen', 'int4', { notNull: true, codecRef: { codecId: 'pg/int4@1' } }),
+          col('amount', 'int8', { notNull: true, codecRef: { codecId: 'pg/int8number@1' } }),
           col('attemptNo', 'int4', { notNull: true, codecRef: { codecId: 'pg/int4@1' } }),
           col('bookingId', 'uuid', { notNull: true, codecRef: { codecId: 'pg/uuid@1' } }),
           col('completedAt', 'timestamptz(3)', {
             codecRef: { codecId: 'pg/timestamptz-date@1', typeParams: { precision: 3 } },
           }),
-          col('currency', 'text', {
-            notNull: true,
-            default: lit('JPY'),
-            codecRef: { codecId: 'pg/text@1' },
-          }),
+          col('currency', 'text', { notNull: true, codecRef: { codecId: 'pg/text@1' } }),
           col('declineCode', 'text', { codecRef: { codecId: 'pg/text@1' } }),
           col('errorCode', 'text', { codecRef: { codecId: 'pg/text@1' } }),
           col('errorMessage', 'text', { codecRef: { codecId: 'pg/text@1' } }),
@@ -544,6 +559,7 @@ export default class M extends Migration<never, End> {
           col('idempotencyKey', 'text', { notNull: true, codecRef: { codecId: 'pg/text@1' } }),
           col('method', 'text', { notNull: true, codecRef: { codecId: 'pg/text@1' } }),
           col('operation', 'text', { notNull: true, codecRef: { codecId: 'pg/text@1' } }),
+          col('paymentToken', 'text', { codecRef: { codecId: 'pg/text@1' } }),
           col('providerReference', 'text', { codecRef: { codecId: 'pg/text@1' } }),
           col('providerResponse', 'jsonb', { codecRef: { codecId: 'pg/jsonb@1' } }),
           col('providerReturn', 'jsonb', { codecRef: { codecId: 'pg/jsonb@1' } }),
@@ -561,10 +577,6 @@ export default class M extends Migration<never, End> {
         constraints: [
           primaryKey(['id']),
           checkExpression(
-            'PaymentAttempt_method_check_3b188593',
-            sql`"method" IN ('card', 'alipay', 'wechat_pay', 'kakao_pay')`,
-          ),
-          checkExpression(
             'PaymentAttempt_operation_check_e7b5b2db',
             sql`"operation" IN ('authorize', 'capture', 'cancel_authorization', 'refund')`,
           ),
@@ -577,10 +589,14 @@ export default class M extends Migration<never, End> {
             sql`"status" <> 'requires_action' OR "action" IS NOT NULL`,
           ),
           checkExpression(
-            'payment_attempt_amount_8653e37e',
-            sql`"amountYen" >= 0 AND "attemptNo" >= 1`,
+            'payment_attempt_amount_ac9ba361',
+            sql`"amount" >= 0 AND "attemptNo" >= 1`,
           ),
-          checkExpression('payment_attempt_jpy_f4ba42ed', sql`"currency" = 'JPY'`),
+          checkExpression('payment_attempt_currency_bbe8c718', sql`"currency" ~ '^[A-Z]{3}$'`),
+          checkExpression(
+            'payment_attempt_method_2dd3e4a2',
+            sql`"method" ~ '^[a-z][a-z0-9_-]{0,31}$'`,
+          ),
           checkExpression(
             'payment_attempt_provider_return_c9851c42',
             sql`"providerReturn" IS NULL OR ("operation" = 'authorize' AND jsonb_typeof("providerReturn") = 'object')`,
@@ -588,6 +604,10 @@ export default class M extends Migration<never, End> {
           checkExpression(
             'payment_attempt_retryable_9dd2768b',
             sql`NOT "retryable" OR "status" = 'failed'`,
+          ),
+          checkExpression(
+            'payment_attempt_token_25efc7ac',
+            sql`"paymentToken" IS NULL OR "operation" = 'authorize'`,
           ),
         ],
       }),
@@ -612,8 +632,8 @@ export default class M extends Migration<never, End> {
         constraints: [
           primaryKey(['id']),
           checkExpression(
-            'Photo_alt_shape_f32063c9',
-            sql`jsonb_path_match("alt", 'strict $.type() == "object" && exists($.keyvalue() ? (@.key == "en" && (@.value.type() == "string"))) && exists($.keyvalue() ? (@.key == "ja" && (@.value.type() == "string"))) && exists($.keyvalue() ? (@.key == "ko" && (@.value.type() == "string"))) && exists($.keyvalue() ? (@.key == "zhCN" && (@.value.type() == "string"))) && exists($.keyvalue() ? (@.key == "zhTW" && (@.value.type() == "string"))) && !exists($.keyvalue() ? (@.key != "en" && @.key != "ja" && @.key != "ko" && @.key != "zhCN" && @.key != "zhTW"))') IS TRUE`,
+            'photo_alt_text_7e75f2b1',
+            sql`jsonb_typeof("alt") = 'object' AND "alt" <> '{}'::jsonb AND NOT jsonb_path_exists("alt", 'strict $.keyvalue() ? (@.value.type() != "string" || !(@.key like_regex "^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$"))')`,
           ),
           checkExpression('photo_size_40f8f4dd', sql`"width" > 0 AND "height" > 0`),
         ],
@@ -627,46 +647,35 @@ export default class M extends Migration<never, End> {
             default: lit(true),
             codecRef: { codecId: 'pg/bool@1' },
           }),
+          col('addressForms', 'jsonb', { codecRef: { codecId: 'pg/jsonb@1' } }),
+          col('addressLine1', 'text', { notNull: true, codecRef: { codecId: 'pg/text@1' } }),
+          col('addressLine2', 'text', { codecRef: { codecId: 'pg/text@1' } }),
+          col('administrativeArea', 'text', { codecRef: { codecId: 'pg/text@1' } }),
           col('area', 'text', { notNull: true, codecRef: { codecId: 'pg/text@1' } }),
-          col('building', 'text', { codecRef: { codecId: 'pg/text@1' } }),
-          col('checkInTime', 'text', {
-            notNull: true,
-            default: lit('15:00'),
-            codecRef: { codecId: 'pg/text@1' },
-          }),
-          col('checkOutTime', 'text', {
-            notNull: true,
-            default: lit('11:00'),
-            codecRef: { codecId: 'pg/text@1' },
-          }),
-          col('consumptionTaxBasisPoints', 'int4', {
-            notNull: true,
-            default: lit(1000),
-            codecRef: { codecId: 'pg/int4@1' },
-          }),
+          col('checkInTime', 'text', { notNull: true, codecRef: { codecId: 'pg/text@1' } }),
+          col('checkOutTime', 'text', { notNull: true, codecRef: { codecId: 'pg/text@1' } }),
+          col('countryCode', 'text', { notNull: true, codecRef: { codecId: 'pg/text@1' } }),
           col('createdAt', 'timestamptz(3)', {
             notNull: true,
             default: fn(sql`now()`),
             codecRef: { codecId: 'pg/timestamptz-date@1', typeParams: { precision: 3 } },
           }),
+          col('currency', 'text', { notNull: true, codecRef: { codecId: 'pg/text@1' } }),
           col('description', 'jsonb', { notNull: true, codecRef: { codecId: 'pg/jsonb@1' } }),
           col('id', 'uuid', { notNull: true, codecRef: { codecId: 'pg/uuid@1' } }),
           col('latitude', 'float8', { notNull: true, codecRef: { codecId: 'pg/float8@1' } }),
+          col('locality', 'text', { codecRef: { codecId: 'pg/text@1' } }),
           col('longitude', 'float8', { notNull: true, codecRef: { codecId: 'pg/float8@1' } }),
-          col('municipality', 'text', { notNull: true, codecRef: { codecId: 'pg/text@1' } }),
           col('name', 'jsonb', { notNull: true, codecRef: { codecId: 'pg/jsonb@1' } }),
-          col('postalCode', 'text', { notNull: true, codecRef: { codecId: 'pg/text@1' } }),
-          col('prefecture', 'text', { notNull: true, codecRef: { codecId: 'pg/text@1' } }),
+          col('postalCode', 'text', { codecRef: { codecId: 'pg/text@1' } }),
+          col('pricesIncludeTax', 'bool', { notNull: true, codecRef: { codecId: 'pg/bool@1' } }),
           col('region', 'text', { notNull: true, codecRef: { codecId: 'pg/text@1' } }),
-          col('romanizedAddress', 'text', { notNull: true, codecRef: { codecId: 'pg/text@1' } }),
           col('slug', 'text', { notNull: true, codecRef: { codecId: 'pg/text@1' } }),
-          col('streetAddress', 'text', { notNull: true, codecRef: { codecId: 'pg/text@1' } }),
           col('tagline', 'jsonb', { notNull: true, codecRef: { codecId: 'pg/jsonb@1' } }),
-          col('timezone', 'text', {
-            notNull: true,
-            default: lit('Asia/Tokyo'),
-            codecRef: { codecId: 'pg/text@1' },
-          }),
+          col('taxBasisPoints', 'int4', { notNull: true, codecRef: { codecId: 'pg/int4@1' } }),
+          col('taxName', 'jsonb', { notNull: true, codecRef: { codecId: 'pg/jsonb@1' } }),
+          col('taxRounding', 'text', { notNull: true, codecRef: { codecId: 'pg/text@1' } }),
+          col('timezone', 'text', { notNull: true, codecRef: { codecId: 'pg/text@1' } }),
           col('updatedAt', 'timestamptz(3)', {
             notNull: true,
             codecRef: { codecId: 'pg/timestamptz-date@1', typeParams: { precision: 3 } },
@@ -675,34 +684,49 @@ export default class M extends Migration<never, End> {
         constraints: [
           primaryKey(['id']),
           checkExpression(
-            'Property_description_shape_23f3561b',
-            sql`jsonb_path_match("description", 'strict $.type() == "object" && exists($.keyvalue() ? (@.key == "en" && (@.value.type() == "string"))) && exists($.keyvalue() ? (@.key == "ja" && (@.value.type() == "string"))) && exists($.keyvalue() ? (@.key == "ko" && (@.value.type() == "string"))) && exists($.keyvalue() ? (@.key == "zhCN" && (@.value.type() == "string"))) && exists($.keyvalue() ? (@.key == "zhTW" && (@.value.type() == "string"))) && !exists($.keyvalue() ? (@.key != "en" && @.key != "ja" && @.key != "ko" && @.key != "zhCN" && @.key != "zhTW"))') IS TRUE`,
+            'Property_taxRounding_check_cd93c435',
+            sql`"taxRounding" IN ('floor', 'half_up', 'ceil')`,
+          ),
+          checkExpression('property_address_72abb2ee', sql`"addressLine1" <> ''`),
+          checkExpression(
+            'property_address_forms_text_c4189ec5',
+            sql`"addressForms" IS NULL OR (jsonb_typeof("addressForms") = 'object' AND "addressForms" <> '{}'::jsonb AND NOT jsonb_path_exists("addressForms", 'strict $.keyvalue() ? (@.value.type() != "string" || !(@.key like_regex "^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$"))'))`,
+          ),
+          checkExpression('property_country_da38685a', sql`"countryCode" ~ '^[A-Z]{2}$'`),
+          checkExpression('property_currency_bbe8c718', sql`"currency" ~ '^[A-Z]{3}$'`),
+          checkExpression(
+            'property_description_text_a140de30',
+            sql`jsonb_typeof("description") = 'object' AND "description" <> '{}'::jsonb AND NOT jsonb_path_exists("description", 'strict $.keyvalue() ? (@.value.type() != "string" || !(@.key like_regex "^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$"))')`,
           ),
           checkExpression(
-            'Property_name_shape_56208f23',
-            sql`jsonb_path_match("name", 'strict $.type() == "object" && exists($.keyvalue() ? (@.key == "en" && (@.value.type() == "string"))) && exists($.keyvalue() ? (@.key == "ja" && (@.value.type() == "string"))) && exists($.keyvalue() ? (@.key == "ko" && (@.value.type() == "string"))) && exists($.keyvalue() ? (@.key == "zhCN" && (@.value.type() == "string"))) && exists($.keyvalue() ? (@.key == "zhTW" && (@.value.type() == "string"))) && !exists($.keyvalue() ? (@.key != "en" && @.key != "ja" && @.key != "ko" && @.key != "zhCN" && @.key != "zhTW"))') IS TRUE`,
+            'property_location_2b5e29df',
+            sql`"latitude" BETWEEN -90 AND 90 AND "longitude" BETWEEN -180 AND 180`,
           ),
           checkExpression(
-            'Property_tagline_shape_9aaceed4',
-            sql`jsonb_path_match("tagline", 'strict $.type() == "object" && exists($.keyvalue() ? (@.key == "en" && (@.value.type() == "string"))) && exists($.keyvalue() ? (@.key == "ja" && (@.value.type() == "string"))) && exists($.keyvalue() ? (@.key == "ko" && (@.value.type() == "string"))) && exists($.keyvalue() ? (@.key == "zhCN" && (@.value.type() == "string"))) && exists($.keyvalue() ? (@.key == "zhTW" && (@.value.type() == "string"))) && !exists($.keyvalue() ? (@.key != "en" && @.key != "ja" && @.key != "ko" && @.key != "zhCN" && @.key != "zhTW"))') IS TRUE`,
+            'property_name_text_e436b8a9',
+            sql`jsonb_typeof("name") = 'object' AND "name" <> '{}'::jsonb AND NOT jsonb_path_exists("name", 'strict $.keyvalue() ? (@.value.type() != "string" || !(@.key like_regex "^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$"))')`,
           ),
           checkExpression(
-            'property_in_japan_49405936',
-            sql`"latitude" BETWEEN 20 AND 46 AND "longitude" BETWEEN 122 AND 154`,
+            'property_postal_code_f0fec29f',
+            sql`"postalCode" IS NULL OR "postalCode" ~ '^[0-9A-Za-z][0-9A-Za-z -]{0,15}$'`,
           ),
           checkExpression(
-            'property_postal_code_95f97fa1',
-            sql`"postalCode" ~ '^[0-9]{3}-[0-9]{4}$'`,
+            'property_tagline_text_a4239995',
+            sql`jsonb_typeof("tagline") = 'object' AND "tagline" <> '{}'::jsonb AND NOT jsonb_path_exists("tagline", 'strict $.keyvalue() ? (@.value.type() != "string" || !(@.key like_regex "^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$"))')`,
           ),
           checkExpression(
-            'property_tax_rate_cb6fe272',
-            sql`"consumptionTaxBasisPoints" BETWEEN 0 AND 10000`,
+            'property_tax_name_text_0e2be811',
+            sql`jsonb_typeof("taxName") = 'object' AND "taxName" <> '{}'::jsonb AND NOT jsonb_path_exists("taxName", 'strict $.keyvalue() ? (@.value.type() != "string" || !(@.key like_regex "^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$"))')`,
           ),
+          checkExpression('property_tax_rate_18bcdde9', sql`"taxBasisPoints" BETWEEN 0 AND 10000`),
           checkExpression(
             'property_times_fb3f4580',
             sql`"checkInTime" ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$' AND "checkOutTime" ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'`,
           ),
-          checkExpression('property_timezone_tokyo_47f94be6', sql`"timezone" = 'Asia/Tokyo'`),
+          checkExpression(
+            'property_timezone_9628a011',
+            sql`"timezone" ~ '^[A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z0-9_+-]+)*$'`,
+          ),
         ],
       }),
       this.createTable({
@@ -718,7 +742,7 @@ export default class M extends Migration<never, End> {
         schema: 'public',
         table: 'PropertyFee',
         columns: [
-          col('amountYen', 'int4', { notNull: true, codecRef: { codecId: 'pg/int4@1' } }),
+          col('amount', 'int8', { notNull: true, codecRef: { codecId: 'pg/int8number@1' } }),
           col('code', 'text', { notNull: true, codecRef: { codecId: 'pg/text@1' } }),
           col('id', 'uuid', { notNull: true, codecRef: { codecId: 'pg/uuid@1' } }),
           col('kind', 'text', { notNull: true, codecRef: { codecId: 'pg/text@1' } }),
@@ -732,11 +756,11 @@ export default class M extends Migration<never, End> {
             'PropertyFee_kind_check_62b92882',
             sql`"kind" IN ('per_stay', 'per_night', 'per_guest_night')`,
           ),
+          checkExpression('property_fee_amount_b0224f56', sql`"amount" >= 0`),
           checkExpression(
-            'PropertyFee_name_shape_56208f23',
-            sql`jsonb_path_match("name", 'strict $.type() == "object" && exists($.keyvalue() ? (@.key == "en" && (@.value.type() == "string"))) && exists($.keyvalue() ? (@.key == "ja" && (@.value.type() == "string"))) && exists($.keyvalue() ? (@.key == "ko" && (@.value.type() == "string"))) && exists($.keyvalue() ? (@.key == "zhCN" && (@.value.type() == "string"))) && exists($.keyvalue() ? (@.key == "zhTW" && (@.value.type() == "string"))) && !exists($.keyvalue() ? (@.key != "en" && @.key != "ja" && @.key != "ko" && @.key != "zhCN" && @.key != "zhTW"))') IS TRUE`,
+            'property_fee_name_text_e436b8a9',
+            sql`jsonb_typeof("name") = 'object' AND "name" <> '{}'::jsonb AND NOT jsonb_path_exists("name", 'strict $.keyvalue() ? (@.value.type() != "string" || !(@.key like_regex "^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$"))')`,
           ),
-          checkExpression('property_fee_amount_e8f583a9', sql`"amountYen" >= 0`),
         ],
       }),
       this.createTable({
@@ -744,12 +768,12 @@ export default class M extends Migration<never, End> {
         table: 'RateDay',
         columns: [
           col('date', 'date', { notNull: true, codecRef: { codecId: 'pg/date-string@1' } }),
-          col('nightlyRateYen', 'int4', { notNull: true, codecRef: { codecId: 'pg/int4@1' } }),
+          col('nightlyRate', 'int8', { notNull: true, codecRef: { codecId: 'pg/int8number@1' } }),
           col('ratePlanId', 'uuid', { notNull: true, codecRef: { codecId: 'pg/uuid@1' } }),
         ],
         constraints: [
           primaryKey(['ratePlanId', 'date']),
-          checkExpression('rate_day_rate_7a187ec6', sql`"nightlyRateYen" >= 0`),
+          checkExpression('rate_day_rate_e21ad32d', sql`"nightlyRate" >= 0`),
         ],
       }),
       this.createTable({
@@ -770,7 +794,7 @@ export default class M extends Migration<never, End> {
           }),
           col('id', 'uuid', { notNull: true, codecRef: { codecId: 'pg/uuid@1' } }),
           col('name', 'jsonb', { notNull: true, codecRef: { codecId: 'pg/jsonb@1' } }),
-          col('nightlyRateYen', 'int4', { notNull: true, codecRef: { codecId: 'pg/int4@1' } }),
+          col('nightlyRate', 'int8', { notNull: true, codecRef: { codecId: 'pg/int8number@1' } }),
           col('refundable', 'bool', { notNull: true, codecRef: { codecId: 'pg/bool@1' } }),
           col('roomTypeId', 'uuid', { notNull: true, codecRef: { codecId: 'pg/uuid@1' } }),
           col('updatedAt', 'timestamptz(3)', {
@@ -781,14 +805,14 @@ export default class M extends Migration<never, End> {
         constraints: [
           primaryKey(['id']),
           checkExpression(
-            'RatePlan_name_shape_56208f23',
-            sql`jsonb_path_match("name", 'strict $.type() == "object" && exists($.keyvalue() ? (@.key == "en" && (@.value.type() == "string"))) && exists($.keyvalue() ? (@.key == "ja" && (@.value.type() == "string"))) && exists($.keyvalue() ? (@.key == "ko" && (@.value.type() == "string"))) && exists($.keyvalue() ? (@.key == "zhCN" && (@.value.type() == "string"))) && exists($.keyvalue() ? (@.key == "zhTW" && (@.value.type() == "string"))) && !exists($.keyvalue() ? (@.key != "en" && @.key != "ja" && @.key != "ko" && @.key != "zhCN" && @.key != "zhTW"))') IS TRUE`,
+            'rate_plan_name_text_e436b8a9',
+            sql`jsonb_typeof("name") = 'object' AND "name" <> '{}'::jsonb AND NOT jsonb_path_exists("name", 'strict $.keyvalue() ? (@.value.type() != "string" || !(@.key like_regex "^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$"))')`,
           ),
           checkExpression(
             'rate_plan_policy_dff39c07',
             sql`"refundable" = ("cancellationPolicyId" IS NOT NULL)`,
           ),
-          checkExpression('rate_plan_rate_7a187ec6', sql`"nightlyRateYen" >= 0`),
+          checkExpression('rate_plan_rate_e21ad32d', sql`"nightlyRate" >= 0`),
         ],
       }),
       this.createTable({
@@ -805,11 +829,11 @@ export default class M extends Migration<never, End> {
         ],
         constraints: [
           primaryKey(['code']),
-          checkExpression(
-            'Region_name_shape_56208f23',
-            sql`jsonb_path_match("name", 'strict $.type() == "object" && exists($.keyvalue() ? (@.key == "en" && (@.value.type() == "string"))) && exists($.keyvalue() ? (@.key == "ja" && (@.value.type() == "string"))) && exists($.keyvalue() ? (@.key == "ko" && (@.value.type() == "string"))) && exists($.keyvalue() ? (@.key == "zhCN" && (@.value.type() == "string"))) && exists($.keyvalue() ? (@.key == "zhTW" && (@.value.type() == "string"))) && !exists($.keyvalue() ? (@.key != "en" && @.key != "ja" && @.key != "ko" && @.key != "zhCN" && @.key != "zhTW"))') IS TRUE`,
-          ),
           checkExpression('region_code_ebb22e1a', sql`"code" ~ '^[a-z][a-z0-9-]{0,39}$'`),
+          checkExpression(
+            'region_name_text_e436b8a9',
+            sql`jsonb_typeof("name") = 'object' AND "name" <> '{}'::jsonb AND NOT jsonb_path_exists("name", 'strict $.keyvalue() ? (@.value.type() != "string" || !(@.key like_regex "^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$"))')`,
+          ),
         ],
       }),
       this.createTable({
@@ -834,15 +858,15 @@ export default class M extends Migration<never, End> {
         ],
         constraints: [
           primaryKey(['id']),
-          checkExpression(
-            'Review_bodyTranslations_shape_ab528287',
-            sql`"bodyTranslations" IS NULL OR jsonb_path_match("bodyTranslations", 'strict $.type() == "null" || ($.type() == "object" && exists($.keyvalue() ? (@.key == "en" && (@.value.type() == "string"))) && exists($.keyvalue() ? (@.key == "ja" && (@.value.type() == "string"))) && exists($.keyvalue() ? (@.key == "ko" && (@.value.type() == "string"))) && exists($.keyvalue() ? (@.key == "zhCN" && (@.value.type() == "string"))) && exists($.keyvalue() ? (@.key == "zhTW" && (@.value.type() == "string"))) && !exists($.keyvalue() ? (@.key != "en" && @.key != "ja" && @.key != "ko" && @.key != "zhCN" && @.key != "zhTW")))') IS TRUE`,
-          ),
-          checkExpression(
-            'Review_locale_check_e3092892',
-            sql`"locale" IN ('en', 'ja', 'zh-CN', 'zh-TW', 'ko')`,
-          ),
           checkExpression('Review_source_check_696bed05', sql`"source" IN ('sample', 'verified')`),
+          checkExpression(
+            'review_body_translations_text_f810b29b',
+            sql`"bodyTranslations" IS NULL OR (jsonb_typeof("bodyTranslations") = 'object' AND "bodyTranslations" <> '{}'::jsonb AND NOT jsonb_path_exists("bodyTranslations", 'strict $.keyvalue() ? (@.value.type() != "string" || !(@.key like_regex "^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$"))'))`,
+          ),
+          checkExpression(
+            'review_locale_a0c8b5a1',
+            sql`"locale" ~ '^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$'`,
+          ),
           checkExpression('review_rating_6b10de2b', sql`"rating" BETWEEN 1 AND 10`),
         ],
       }),
@@ -869,16 +893,12 @@ export default class M extends Migration<never, End> {
         constraints: [
           primaryKey(['id']),
           checkExpression(
-            'RoomTier_kind_check_6aea347c',
-            sql`"kind" IN ('double_king', 'suite', 'deluxe', 'superior', 'standard')`,
+            'RoomTier_kind_check_4df6a512',
+            sql`"kind" IN ('suite', 'deluxe', 'superior', 'standard')`,
           ),
           checkExpression(
-            'RoomTier_name_shape_56208f23',
-            sql`jsonb_path_match("name", 'strict $.type() == "object" && exists($.keyvalue() ? (@.key == "en" && (@.value.type() == "string"))) && exists($.keyvalue() ? (@.key == "ja" && (@.value.type() == "string"))) && exists($.keyvalue() ? (@.key == "ko" && (@.value.type() == "string"))) && exists($.keyvalue() ? (@.key == "zhCN" && (@.value.type() == "string"))) && exists($.keyvalue() ? (@.key == "zhTW" && (@.value.type() == "string"))) && !exists($.keyvalue() ? (@.key != "en" && @.key != "ja" && @.key != "ko" && @.key != "zhCN" && @.key != "zhTW"))') IS TRUE`,
-          ),
-          checkExpression(
-            'room_tier_double_king_top_a3d2c7ea',
-            sql`("kind" = 'double_king') = ("rank" = 0)`,
+            'room_tier_name_text_e436b8a9',
+            sql`jsonb_typeof("name") = 'object' AND "name" <> '{}'::jsonb AND NOT jsonb_path_exists("name", 'strict $.keyvalue() ? (@.value.type() != "string" || !(@.key like_regex "^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$"))')`,
           ),
           checkExpression('room_tier_rank_11cbf888', sql`"rank" >= 0`),
         ],
@@ -930,7 +950,6 @@ export default class M extends Migration<never, End> {
             codecRef: { codecId: 'pg/int4@1' },
           }),
           col('tierId', 'uuid', { notNull: true, codecRef: { codecId: 'pg/uuid@1' } }),
-          col('tierKind', 'text', { notNull: true, codecRef: { codecId: 'pg/text@1' } }),
           col('updatedAt', 'timestamptz(3)', {
             notNull: true,
             codecRef: { codecId: 'pg/timestamptz-date@1', typeParams: { precision: 3 } },
@@ -939,25 +958,17 @@ export default class M extends Migration<never, End> {
         constraints: [
           primaryKey(['id']),
           checkExpression(
-            'RoomType_description_shape_23f3561b',
-            sql`jsonb_path_match("description", 'strict $.type() == "object" && exists($.keyvalue() ? (@.key == "en" && (@.value.type() == "string"))) && exists($.keyvalue() ? (@.key == "ja" && (@.value.type() == "string"))) && exists($.keyvalue() ? (@.key == "ko" && (@.value.type() == "string"))) && exists($.keyvalue() ? (@.key == "zhCN" && (@.value.type() == "string"))) && exists($.keyvalue() ? (@.key == "zhTW" && (@.value.type() == "string"))) && !exists($.keyvalue() ? (@.key != "en" && @.key != "ja" && @.key != "ko" && @.key != "zhCN" && @.key != "zhTW"))') IS TRUE`,
-          ),
-          checkExpression(
-            'RoomType_name_shape_56208f23',
-            sql`jsonb_path_match("name", 'strict $.type() == "object" && exists($.keyvalue() ? (@.key == "en" && (@.value.type() == "string"))) && exists($.keyvalue() ? (@.key == "ja" && (@.value.type() == "string"))) && exists($.keyvalue() ? (@.key == "ko" && (@.value.type() == "string"))) && exists($.keyvalue() ? (@.key == "zhCN" && (@.value.type() == "string"))) && exists($.keyvalue() ? (@.key == "zhTW" && (@.value.type() == "string"))) && !exists($.keyvalue() ? (@.key != "en" && @.key != "ja" && @.key != "ko" && @.key != "zhCN" && @.key != "zhTW"))') IS TRUE`,
-          ),
-          checkExpression(
-            'RoomType_tierKind_check_c284f1f5',
-            sql`"tierKind" IN ('double_king', 'suite', 'deluxe', 'superior', 'standard')`,
-          ),
-          checkExpression(
             'room_type_beds_966b96d3',
             sql`"kingBeds" >= 0 AND "queenBeds" >= 0 AND "doubleBeds" >= 0 AND "singleBeds" >= 0 AND "sofaBeds" >= 0`,
           ),
           checkExpression('room_type_capacity_d0c810e5', sql`"maxGuests" >= 1 AND "sizeSqm" > 0`),
           checkExpression(
-            'room_type_double_king_beds_a5bca94a',
-            sql`"tierKind" <> 'double_king' OR "kingBeds" = 2`,
+            'room_type_description_text_a140de30',
+            sql`jsonb_typeof("description") = 'object' AND "description" <> '{}'::jsonb AND NOT jsonb_path_exists("description", 'strict $.keyvalue() ? (@.value.type() != "string" || !(@.key like_regex "^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$"))')`,
+          ),
+          checkExpression(
+            'room_type_name_text_e436b8a9',
+            sql`jsonb_typeof("name") = 'object' AND "name" <> '{}'::jsonb AND NOT jsonb_path_exists("name", 'strict $.keyvalue() ? (@.value.type() != "string" || !(@.key like_regex "^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8})*$"))')`,
           ),
         ],
       }),
@@ -1057,8 +1068,8 @@ export default class M extends Migration<never, End> {
       this.addUnique({
         schema: 'public',
         table: 'RoomTier',
-        constraint: 'RoomTier_id_propertyId_kind_key',
-        columns: ['id', 'propertyId', 'kind'],
+        constraint: 'RoomTier_id_propertyId_key',
+        columns: ['id', 'propertyId'],
       }),
       this.addUnique({
         schema: 'public',
@@ -1214,6 +1225,12 @@ export default class M extends Migration<never, End> {
       }),
       this.createIndex({
         schema: 'public',
+        table: 'PaymentAttempt',
+        index: 'PaymentAttempt_status_requestedAt_idx_27ce3e29',
+        columns: ['status', 'requestedAt'],
+      }),
+      this.createIndex({
+        schema: 'public',
         table: 'Photo',
         index: 'Photo_propertyId_idx_4bcae41c',
         columns: ['propertyId'],
@@ -1305,8 +1322,8 @@ export default class M extends Migration<never, End> {
       this.createIndex({
         schema: 'public',
         table: 'RoomType',
-        index: 'RoomType_tierId_propertyId_tierKind_idx_7ada64b4',
-        columns: ['tierId', 'propertyId', 'tierKind'],
+        index: 'RoomType_tierId_propertyId_idx_34d5271a',
+        columns: ['tierId', 'propertyId'],
       }),
       this.createIndex({
         schema: 'public',
@@ -1599,14 +1616,9 @@ export default class M extends Migration<never, End> {
         schema: 'public',
         table: 'RoomType',
         foreignKey: {
-          name: 'RoomType_tierId_propertyId_tierKind_fkey',
-          columns: ['tierId', 'propertyId', 'tierKind'],
-          references: {
-            schema: 'public',
-            table: 'RoomTier',
-            columns: ['id', 'propertyId', 'kind'],
-          },
-          onUpdate: 'cascade',
+          name: 'RoomType_tierId_propertyId_fkey',
+          columns: ['tierId', 'propertyId'],
+          references: { schema: 'public', table: 'RoomTier', columns: ['id', 'propertyId'] },
         },
       }),
       this.addForeignKey({

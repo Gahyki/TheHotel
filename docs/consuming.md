@@ -309,10 +309,6 @@ that tier and the ones above it, other properties keep tiers of the same class o
 with one property can offer that property's tiers by name; give the tiers of later properties
 classes that line up with it.
 
-Upgrading from a commit before property-named tiers: the migration gives a tier of the former class
-`double_king` the class `suite` and keeps its name and rank, and drops `RoomType.tierKind`. A seed
-passes `tiers` (top first) to `buildPropertyFixture` instead of `lowerTiers` and `topTierName`.
-
 ## Mounting the handlers in Next.js
 
 ```ts
@@ -599,70 +595,6 @@ export.
   `onError` is the place to log an attempt the resolver could not settle (its adapter threw); a
   later run tries it again, after the attempts that waited longer.
 
-## Upgrading to per-property zones, currencies and taxes
-
-Migration `20261230T2220_generic_properties` keeps every row. Rows written before it were all in
-Asia/Tokyo, priced in JPY with the tax added on top, so it sets each existing property's
-`countryCode` to `JP`, `currency` to `JPY`, `pricesIncludeTax` to false, `taxRounding` to `floor`
-and `taxName` to `{ en: 'Tax' }`, and each booking's `currency` to `JPY`; set your own tax name
-(and anything else) afterwards. It renames the yen columns to `nightlyRate`, `amount`,
-`quotedTotal`, `roomSubtotal`, `feeTotal`, `taxAmount`, `total`, `paidAmount`, `refundedAmount` and
-`cancellationFee`, and the address columns to `administrativeArea`, `locality`, `addressLine1`,
-`addressLine2`. The address forms keep what each language's emails showed: the romanized address
-under `en` and `ko`, the Japanese one-line form (`〒<postal code> <prefecture><municipality><street>
-<building>`) under `ja`, `zh-CN` and `zh-TW`. LocalizedText keys `zhCN` and `zhTW` become `zh-CN`
-and `zh-TW`. Stored quotes and email payloads move to version 2 (the same amounts under the new
-names, the tax line `tax`, `taxIncluded: false`); the empty payloads of erased guests' emails stay
-empty. Policy snapshots already carried their zone and stay as they are. Migration
-`20261231T0006_open_name_scripts_and_travel_modes` then turns each stored `nameScript` into its ISO
-15924 code (`latin` Latn, `han` Hani, `kana` Hrkt, `hangul` Hang; `mixed` and `other` become Zyyy,
-undetermined, until the profile's next confirmed booking), and lets `NearbyPlace.mode` take any id
-of the site's (`on_foot` and `drive` rows are kept).
-
-The settings had defaults that matched the one site the library served; now the site says them.
-To keep today's behaviour, pass:
-
-```ts
-settings: {
-  i18n: {
-    locales: ['en', 'ja', 'zh-CN', 'zh-TW', 'ko'],
-    defaultLocale: 'en',
-    dateTime: { time: { hour: '2-digit', hourCycle: 'h23' } },
-  },
-  paymentMethods: ['card', 'alipay', 'wechat_pay', 'kakao_pay'],
-  guestNames: { latinForm: 'required', familyName: 'required' },
-}
-```
-
-Without `paymentMethods`, `createHotelDeps` throws; without `i18n`, guests in any locale but `en`
-are refused at `guest.locale`; without `guestNames.latinForm: 'required'`, a name in another script
-books without a Latin form; without `dateTime`, times follow each locale's clock ("3:00 PM" in `en`,
-"下午3:00" in `zh-TW`) where they were 24-hour in every locale. The shipped wording no longer names
-Japan: the policy text ended "All times are Japan Standard Time (JST, Asia/Tokyo)" and named JST
-after every time, and "Japan time" was in `STAY_IN_PAST`; a site that keeps that wording passes it
-in `messages` (`{zone}` after a deadline, with a `timeZones` label). Code that reads the JSON of the
-HTTP API or the service results gets `undefined`, not a type error, for a renamed field, so rename
-these:
-
-| Before                                                                                                | Now                                                                                                                |
-| ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `fromTotalYen` (search hit)                                                                           | `fromTotal`, with the hit's `currency`                                                                             |
-| `fromNightlyYen` (calendar)                                                                           | `fromNightly` before or with the tax as entered, `fromNightlyTax`, `taxIncluded`                                   |
-| `paidYen`, `refundedYen` (payment)                                                                    | `paidAmount`, `refundedAmount`, with the booking's `currency`                                                      |
-| `amountYen` (payment attempt)                                                                         | `amount`, `currency`                                                                                               |
-| `cancellation.feeYen`                                                                                 | `cancellation.fee`                                                                                                 |
-| quote `roomSubtotalYen`, `feesYen`, `taxableYen`, `taxYen`, `totalYen`, lines' `unitYen`, `amountYen` | `roomSubtotal`, `feeTotal`, `taxableAmount`, `taxAmount`, `total`, `unitAmount`, `amount`                          |
-| `PRICE_CHANGED` details `priceChanged.quotedTotalYen`, `totalYen`                                     | `quotedTotal`, `total`, `currency`                                                                                 |
-| detail `address.prefecture`, `municipality`, `streetAddress`, `building`, `romanized`                 | `administrativeArea`, `locality`, `addressLine1`, `addressLine2`, `forms` (by locale), `countryCode`, `postalCode` |
-| `nameScript` `latin`, `han`, `kana`, `hangul`, `mixed`, `other`                                       | ISO 15924 codes (above)                                                                                            |
-
-`/client` no longer exports `formatYen`, `formatHotelDate`, `formatHotelTime`,
-`formatHotelDateTime`, `localize`, `negotiateLocale`, `isLocale`, `errorMessage`, `errorMessages`,
-`declineMessage`, `LOCALES` or `DEFAULT_LOCALE`: build an I18n with `createI18n(settings.i18n)`
-for the lookups (`localize`, `negotiate`, `isLocale`, `errorMessage`, `declineMessage`, ...), and
-use `formatMoney` with the property's currency, `formatDate` and `formatTime`, and `formatDateTime`
-with the property's zone.
-
 ## What was proven
 
 On the integrated library (every section merged, no stubs), a throwaway Next.js 16.5 app installed
@@ -678,12 +610,14 @@ answered `confirmed`, with no email or phone in the body; the same request again
 `confirmed` for the same booking, and `/admin` with a guard returning `null` answered 403. The
 booking and the new profile both kept the guest's marketing consent.
 
-These runs predate per-property zones, currencies and taxes. Runs on earlier contracts also proved
-`prisma db migrate` with `prisma migration status`, that a forged admin principal fails to compile,
-and `requireAdmin` in a Server Component refusing a cross-site request and a foreign `Host`.
-Installing from GitHub itself (`git+https://github.com/...#<sha>`) was not part of these runs, and
-they predate `guestAccess` (`src/http/api.test.ts` and the HTTP tests over the demo seed check it,
-with percent-encoded and doubled-slash paths).
+These runs used an earlier commit of the library; runs on earlier commits also proved that a forged
+admin principal fails to compile, and `requireAdmin` in a Server Component refusing a cross-site
+request and a foreign `Host`. On this commit, `prisma db migrate --no-advance-ref` applied the one
+initial migration to an empty Postgres 17, `prisma migration status` reported it applied and up to
+date, and `prisma db verify` matched (`scripts/test-db.sh` migrates and verifies the same way before
+the DB tests). Installing from GitHub itself (`git+https://github.com/...#<sha>`) was not part of
+these runs, and they predate `guestAccess` (`src/http/api.test.ts` and the HTTP tests over the demo
+seed check it, with percent-encoded and doubled-slash paths).
 
 ## Later: tables of the site's own
 
